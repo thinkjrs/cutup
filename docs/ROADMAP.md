@@ -779,8 +779,8 @@ releases it needs.
 Goal: `pip install cutup` gives Python users everything the crate does, faster than the cvxpy
 libraries, in an API they already know.
 
-- **Package.** `cutup` on PyPI, free as of 2026-11-30, held with a placeholder release until
-  the first alpha (open decision 6). Built with PyO3 and maturin as `abi3-py310` wheels, so one wheel per platform covers CPython 3.10
+- **Package.** `cutup` on PyPI, held since 2026-11-30 by a placeholder, 0.0.1, until the
+  first alpha. Built with PyO3 and maturin as `abi3-py310` wheels, so one wheel per platform covers CPython 3.10
   to 3.14, plus free-threaded builds for 3.13t and 3.14t.
 - **Platforms.** manylinux_2_28 (RHEL 8 and later) on x86_64 and aarch64, musllinux, macOS
   on arm64 and x86_64, Windows on x64 and arm64, Pyodide for the docs site's runners, and an
@@ -814,10 +814,10 @@ libraries, in an API they already know.
 
 ### Track B: JavaScript and TypeScript
 
-- **Package.** `cutup` on npm belongs to an unrelated package: one 0.1.0 from 2015, with
-  about 25 downloads a month. So `@cutup/core`, under an npm organization named `cutup`,
-  while npm's dispute process is asked for the bare name (open decision 6). It grows out of
-  `apps/campaigns/wasm`.
+- **Package.** `@cutup/core`, under the npm organization `cutup`, held since 2026-11-30.
+  The bare `cutup` belongs to an unrelated package, one 0.1.0 from 2015 with about 25
+  downloads a month, and npm's dispute process could still bring it over (open decision 6).
+  It grows out of `apps/campaigns/wasm`.
 - **Shape.** ESM, typed by the ts-rs types, with the JSON method objects as the API and typed
   helpers over them; a Web Worker wrapper, so a solve never blocks a page; for browsers,
   Node, Deno, Bun and edge runtimes.
@@ -1131,7 +1131,7 @@ fleet across three clouds, MIT kept, and Starlight for the docs.
 | 3 | Linear algebra | nalgebra 0.35; faer; LAPACK as a feature | Decide on the benchmark VM's numbers for accuracy, speed and determinism: faer if it wins from 500 assets and a fixed-kernel mode keeps the guarantee | 1.2 |
 | 4 | Integer problems | out of scope, as 1.0 said; in-house branch and bound | In, with documented limits and gaps. Desks expect cardinality, and skfolio, Riskfolio-Lib and MATLAB have it | 1.9 |
 | 5 | Evaluation in the crate | in; a separate crate; out | In, as pure computation, with no feeds or simulator | 1.17 |
-| 6 | Names | PyPI `cutup` (free); npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Hold `cutup` on PyPI with a placeholder; create the npm organization `cutup` and ask npm's dispute process for the bare name; buy a short domain | Phase 0 |
+| 6 | Names | PyPI `cutup`; npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Done on 2026-11-30: `cutup` on PyPI, held by a placeholder, 0.0.1, and the npm organization `cutup`, for `@cutup/core`. Still to do: buy a short domain, and ask npm's dispute process for the bare name if it's wanted | Phase 0 |
 | 7 | Docs stack | Starlight; Docusaurus; Nextra; mdBook | Decided: Starlight on Vercel | Done |
 | 8 | Repository layout | one repository; several | One, with the bindings, apps, docs and benchmarks, so a change and its bindings land together | Phase 0 |
 | 9 | Benchmark spend | one VM; three clouds; metal | Decided: one basic VM, created for each run, and a university HPC cluster if access comes through | Done |
