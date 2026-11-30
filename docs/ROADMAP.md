@@ -404,8 +404,8 @@ itself:
 
 1. The CHANGELOG entry under the release's one theme, and the README's features, method guide
    and size limits.
-2. The docs site's pages for everything new, the migration guides and the parity matrix
-   (Track F).
+2. The release's docs and examples tasks merged: the site's pages, the migration guides and
+   the parity matrix updated, and the new examples running in CI.
 3. The Python and JavaScript packages exposing everything new, in the same release or their
    next (Tracks A and B).
 4. The checks: the suite on stable and the MSRV, clippy and docs with `-D warnings`, the
@@ -490,7 +490,14 @@ Tasks:
 - **1.1.14 Limits and cancellation (M).** `allocate_with` and `Limits`: iteration budgets, a
   cancellation flag and a clock the caller passes in for deadlines, checked in every solver's
   loop, with an error for each, and tests on wasm.
-- **1.1.15 Release.**
+- **1.1.15 Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev,
+  getting started in Rust, the method reference and "Choosing a method" from the README, the
+  validation page from `reference/README.md`, and pages for reports, shadow prices and limits.
+  CI builds it and runs its snippets.
+- **1.1.16 Examples (M).** `examples/report.rs`: a report, its shadow prices, and an infeasible
+  problem explained. The CLI's first version (Track D): `allocate`, `frontier` and `stats` on
+  CSV.
+- **1.1.17 Release.**
 
 ### 1.2: numerics: linear algebra, determinism and MSRV 1.89 (L)
 
@@ -543,7 +550,11 @@ Tasks:
   across targets.
 - **1.2.8 MSRV 1.89 and nalgebra 0.35 (S).** `rust-version`, the CI matrix, the README's
   policy, nalgebra 0.35 behind its feature, and `deny.toml` without the `paste` exception.
-- **1.2.9 Release.**
+- **1.2.9 Docs (S).** The determinism guarantee as a concepts page, the benchmark pages from
+  the VM's first runs, and the README's size limits from the VM.
+- **1.2.10 Examples (M).** The playground's first version, on the npm package's first build
+  (Track B).
+- **1.2.11 Release.**
 
 ### 1.3: factor models and scale (L)
 
@@ -596,7 +607,12 @@ Tasks:
   `FactorModelCovariance`.
 - **1.3.10 Scale benchmarks (S).** 1,000 to 10,000 assets on 20 to 100 factors, against the
   one-second target.
-- **1.3.11 Release.**
+- **1.3.11 Docs (M).** A factor-model tutorial and recipes (a vendor's model, a statistical
+  one, exposure limits), getting started in Python with the beta (Track A), and the first
+  migration guide, from PyPortfolioOpt, for what exists.
+- **1.3.12 Examples (M).** `examples/factor_model.rs`, and the first notebooks: a quickstart,
+  each method, and a factor model.
+- **1.3.13 Release.**
 
 ### 1.4: constraints everywhere (L)
 
@@ -649,7 +665,11 @@ Tasks:
   and serde.
 - **1.4.12 Compatibility table (S).** Every method against every family of constraints,
   tested exhaustively and printed in the docs.
-- **1.4.13 Release.**
+- **1.4.13 Docs (M).** A constraints guide with the compatibility table, recipes (cap a group,
+  130/30, market neutral, constraints as text), and the service's pages with its OpenAPI.
+- **1.4.14 Examples (M).** `examples/constraints.rs`, and the allocation service's first
+  version (Track E), with compose and Helm.
+- **1.4.15 Release.**
 
 ### 1.5: risk measures (L)
 
@@ -696,7 +716,11 @@ Tasks:
   PyPortfolioOpt for theirs, and HiGHS on the full programs.
 - **1.5.12 Conic prototype, not shipped (S).** Clarabel on EVaR and EDaR problems, for open
   decision 2.
-- **1.5.13 Release.**
+- **1.5.13 Docs (M).** A page per risk measure (its math, when it fits, references, and what
+  it's verified against), and a guide to choosing one.
+- **1.5.14 Examples (M).** `examples/risk_measures.rs`, comparing them on one data set, and the
+  portfolio dashboard.
+- **1.5.15 Release.**
 
 ### 1.6: every objective for every measure (L)
 
@@ -741,7 +765,11 @@ Tasks:
   subgradients for the non-smooth measures.
 - **1.6.11 Reference fixtures (M).** Riskfolio-Lib's objectives and `rp_optimization` for each
   measure, and skfolio's `MAXIMIZE_RATIO`.
-- **1.6.12 Release.**
+- **1.6.12 Docs (M).** Pages for the objectives, frontiers and risk budgeting, and the
+  PyPortfolioOpt migration guide extended.
+- **1.6.13 Examples (S).** `examples/frontiers.rs`: a frontier per measure and the critical
+  line algorithm. A frontiers notebook.
+- **1.6.14 Release.**
 
 ### 1.7: estimators (M)
 
@@ -784,7 +812,10 @@ Tasks:
   you pass in.
 - **1.7.11 Reference fixtures (M).** scikit-learn, PyPortfolioOpt, Riskfolio-Lib, skfolio, and
   Ledoit and Wolf's code; the MCD compared by its determinant, since scikit-learn's is random.
-- **1.7.12 Release.**
+- **1.7.12 Docs (M).** A guide to choosing a covariance estimator, with each estimator's page.
+- **1.7.13 Examples (S).** `examples/estimators.rs`, comparing estimators out of sample, and
+  its notebook.
+- **1.7.14 Release.**
 
 ### 1.8: benchmark-relative portfolios (M)
 
@@ -814,7 +845,11 @@ Tasks:
   factor.
 - **1.8.8 Reference fixtures (M).** PyPortfolioOpt's tracking-error objectives, skfolio's
   `BenchmarkTracker`, and Riskfolio-Lib's constraint.
-- **1.8.9 Release.**
+- **1.8.9 Docs (S).** Benchmark-relative recipes: track an index, cap tracking error, maximize
+  the information ratio.
+- **1.8.10 Examples (M).** `examples/tracking.rs`, and the integration samples through the C
+  ABI (Track C): C++, Java, C# and Go.
+- **1.8.11 Release.**
 
 ### 1.9: integer decisions (XL)
 
@@ -853,7 +888,11 @@ Tasks:
 - **1.9.9 Size limits (S).** Measured, saying where exact stops.
 - **1.9.10 Reference fixtures (M).** Enumeration on small problems, SCIP or HiGHS through
   skfolio and Riskfolio-Lib on medium ones, and PyPortfolioOpt's greedy allocation.
-- **1.9.11 Release.**
+- **1.9.11 Docs (M).** Pages for the integer decisions, with their size limits and gaps, and
+  the validation pack's first version (Track J).
+- **1.9.12 Examples (M).** `examples/cardinality.rs` and `examples/discrete_allocation.rs`, and
+  the Excel add-in's beta.
+- **1.9.13 Release.**
 
 ### 1.10: conic risk and robust optimization (L)
 
@@ -884,7 +923,10 @@ Tasks:
 - **1.10.8 Market impact (S).** Trades to the power 3/2, for 1.16.
 - **1.10.9 Reference fixtures (M).** Riskfolio-Lib with Clarabel at tight tolerance, MOSEK
   where a licence allows, and skfolio.
-- **1.10.10 Release.**
+- **1.10.10 Docs (S).** Pages for the conic measures and robust optimization, with each one's
+  tolerance, and the migration guide from Riskfolio-Lib.
+- **1.10.11 Examples (M).** `examples/robust.rs`, and the forecast-ensemble app.
+- **1.10.12 Release.**
 
 ### 1.11: views and priors (L)
 
@@ -909,7 +951,10 @@ Tasks:
 - **1.11.6 Black-Litterman on factor views (M).** Augmented and Bayesian.
 - **1.11.7 Black-Litterman on any prior (S).**
 - **1.11.8 Reference fixtures (M).** Riskfolio-Lib, skfolio and Meucci's code.
-- **1.11.9 Release.**
+- **1.11.9 Docs (S).** Pages for priors, entropy pooling and Black-Litterman's new forms, and
+  the migration guide from skfolio.
+- **1.11.10 Examples (S).** `examples/views.rs`, and an entropy-pooling notebook.
+- **1.11.11 Release.**
 
 ### 1.12: hierarchical methods (L)
 
@@ -938,7 +983,10 @@ Tasks:
 - **1.12.6 Schur complementary allocation (M).**
 - **1.12.7 HCAA (S).**
 - **1.12.8 Reference fixtures (M).** Riskfolio-Lib, skfolio and SciPy.
-- **1.12.9 Release.**
+- **1.12.9 Docs (S).** Pages for codependence, linkage, NCO, Schur complementary allocation and
+  HCAA.
+- **1.12.10 Examples (M).** `examples/hierarchical.rs`, and the rebalancer.
+- **1.12.11 Release.**
 
 ### 1.13: resampling, uncertainty sets and baselines (M)
 
@@ -969,7 +1017,11 @@ Tasks:
 - **1.13.7 Random portfolios (S).** Uniform over the constraints, by hit-and-run.
 - **1.13.8 Near-optimal centering: a study (S).**
 - **1.13.9 Reference fixtures (M).** Riskfolio-Lib, skfolio and Finalytics.
-- **1.13.10 Release.**
+- **1.13.10 Docs (S).** Pages for resampling and uncertainty sets, and how seeds reproduce
+  results.
+- **1.13.11 Examples (M).** `examples/resampling.rs`, and the campaign allocator's second
+  version.
+- **1.13.12 Release.**
 
 ### 1.14: performance (L)
 
@@ -1009,7 +1061,9 @@ Tasks:
 - **1.14.7 wasm (S).** SIMD128 builds, and the 1 MB budget.
 - **1.14.8 The targets (S).** Measured on the benchmark VM, with the README's size limits
   redone.
-- **1.14.9 Release.**
+- **1.14.9 Docs (S).** Pages for batches, sessions and `parallel`, and the size limits redone.
+- **1.14.10 Examples (M).** `examples/batch.rs`, and the risk report from the CLI and Python.
+- **1.14.11 Release.**
 
 ### 1.15: data handling (M)
 
@@ -1034,7 +1088,10 @@ Tasks:
 - **1.15.5 Arrow (M).** Record batches in and out without copies, behind `arrow`, for the
   Python package.
 - **1.15.6 Reference fixtures (S).** pandas' pairwise covariance, and each policy by hand.
-- **1.15.7 Release.**
+- **1.15.7 Docs (S).** Pages for missing values, the period index and Arrow.
+- **1.15.8 Examples (S).** `examples/missing_data.rs`, and a notebook loading pandas and polars
+  data.
+- **1.15.9 Release.**
 
 ### 1.16: trading costs and turnover everywhere (M)
 
@@ -1061,7 +1118,10 @@ Tasks:
   portfolio's value.
 - **1.16.8 No-trade bands (S).**
 - **1.16.9 Reference fixtures (M).** cvxportfolio, PyPortfolioOpt, and MATLAB's semantics.
-- **1.16.10 Release.**
+- **1.16.10 Docs (S).** Trading recipes: costs, turnover, no-trade bands and participation.
+- **1.16.11 Examples (S).** `examples/rebalance.rs` extended to the new costs, and the
+  rebalancer using them.
+- **1.16.12 Release.**
 
 ### 1.17: evaluation and model selection (L)
 
@@ -1101,7 +1161,10 @@ Tasks:
   probabilistic and deflated Sharpe ratios, and the effective number of bets.
 - **1.17.8 Realized factor attribution (S).**
 - **1.17.9 Reference fixtures (M).** skfolio, cvxportfolio, and the published formulas.
-- **1.17.10 Release.**
+- **1.17.10 Docs (M).** A walk-forward tutorial, pages for cross-validation and the new
+  statistics, and the second comparison report on the benchmark pages.
+- **1.17.11 Examples (M).** `examples/evaluate.rs`, and the evaluation notebooks.
+- **1.17.12 Release.**
 
 ### 1.18: extension points (M)
 
@@ -1126,7 +1189,9 @@ Tasks:
   cutup's constraints.
 - **1.18.5 Built-ins through the traits (S).** One of each reimplemented and compared bit for
   bit.
-- **1.18.6 Release.**
+- **1.18.6 Docs (S).** An extension guide: your own estimator, risk measure and objective.
+- **1.18.7 Examples (S).** `examples/custom_measure.rs`.
+- **1.18.8 Release.**
 
 ### Then
 
@@ -1171,7 +1236,8 @@ matches the RFCs exactly. 1.x gets security and correctness fixes for 12 months 
 ## Tracks
 
 Work outside the crate's releases. Each track ships on its own cadence, tied to the crate
-releases it needs.
+releases it needs. The docs site (Track F) and the apps (Track G) are scheduled as each
+release's docs and examples tasks; the other tracks by [phase](#phases).
 
 ### Track A: Python
 
@@ -1179,8 +1245,8 @@ Goal: `pip install cutup` gives Python users everything the crate does, faster t
 libraries, in an API they already know.
 
 - **Package.** `cutup` on PyPI, held since 2026-11-30 by a placeholder, 0.0.1, until the
-  first alpha. Built with PyO3 and maturin as `abi3-py310` wheels, so one wheel per platform covers CPython 3.10
-  to 3.14, plus free-threaded builds for 3.13t and 3.14t.
+  first alpha. Built with PyO3 and maturin as `abi3-py310` wheels, so one wheel per platform
+  covers CPython 3.10 to 3.14, plus free-threaded builds for 3.13t and 3.14t.
 - **Platforms.** manylinux_2_28 (RHEL 8 and later) on x86_64 and aarch64, musllinux, macOS
   on arm64 and x86_64, Windows on x64 and arm64, Pyodide for the docs site's runners, and an
   sdist. conda-forge after 1.0. manylinux2014, for RHEL 7, only if someone needs it (open
