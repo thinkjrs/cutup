@@ -883,7 +883,7 @@ The forms:
 
 | Removed | Replacement |
 | --- | --- |
-| `allocator.ew_allocation()` | `allocator.allocate(&EqualWeight)?` |
+| `allocator.ew_allocation()` | `data.allocate(&EqualWeight)?` |
 | `inverse_volatility_allocation()` | `allocate(&InverseVolatility)` |
 | `inverse_variance_allocation()` | `allocate(&InverseVariance)` |
 | `min_variance_allocation()` | `allocate(&MinVariance::default().allow_short())` |
@@ -899,7 +899,7 @@ The forms:
 | `max_diversification_allocation()`, `_with_config(&c)` | `allocate(&MaxDiversification::default())`, `.covariance(c)` |
 | `risk_parity_allocation()`, `_with_config(&config)` | `allocate(&RiskParity::default())` |
 | `hrp_allocation()`, `_with_config(&config)` | `allocate(&Hrp::default())` |
-| `hrp_cluster_order(&config)` | `Hrp::default().linkage(l).cluster_order(&allocator)` |
+| `hrp_cluster_order(&config)` | `Hrp::default().linkage(l).cluster_order(&data)` |
 | `herc_allocation()`, `_with_config(&config)` | `allocate(&Herc::default())` |
 | `run_portfolio_allocation(prices)` | `Returns::from_prices(&prices)?.allocate(&MinVariance::default().allow_short())` |
 
