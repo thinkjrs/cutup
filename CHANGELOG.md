@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A golden corpus in the tests records every method's results on every reference dataset,
+  bit for bit, in one file per target, so CI fails on a change to any of them. The refactors
+  planned for 1.1 have to reproduce it exactly. `tests/golden/README.md` says when it may
+  change and how to update it.
+
 ## [1.0.0] - 2026-11-30
 
 The API freeze: nothing breaks until 2.0. **Breaking:** the removal below is the only change
