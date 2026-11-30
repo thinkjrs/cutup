@@ -163,6 +163,8 @@ cutup = { version = "1.0.0", features = ["ts-rs"] }
 ts-rs = "12"
 ```
 
+The `nalgebra` and `ts-rs` features follow those crates' versions. After 1.0, moving either to a version that breaks its own API is a minor cutup release, as raising the MSRV is, and the CHANGELOG says so. To stay on a nalgebra or ts-rs version, pin cutup's minor version, such as `cutup = "~1.0"`. The rest of the API, including the JSON the `serde` feature reads and writes, breaks only in 2.0.
+
 Then export each type, with the types it uses, from a build script or a test:
 
 ```rust,ignore
