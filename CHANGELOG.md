@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
+The API freeze: nothing breaks until 2.0. Against 0.3.13 the only change to the public API
+is the removal below, and no weights change. The README's
+[Upgrading from 0.3](https://github.com/thinkjrs/cutup#upgrading-from-03) has the replacements.
+
 ### Removed
 
 - `PortfolioAllocator`, the name `Returns` had before 0.3.0, and `Returns::from_returns`,
@@ -1252,7 +1258,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/0.3.13...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.0...HEAD
+[1.0.0]: https://github.com/thinkjrs/cutup/compare/0.3.13...1.0.0
 [0.3.13]: https://github.com/thinkjrs/cutup/compare/0.3.12...0.3.13
 [0.3.12]: https://github.com/thinkjrs/cutup/compare/0.3.11...0.3.12
 [0.3.11]: https://github.com/thinkjrs/cutup/compare/0.3.10...0.3.11
