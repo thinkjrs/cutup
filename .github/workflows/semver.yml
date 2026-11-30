@@ -13,14 +13,11 @@ name: Semver
 # merge into main without a PR. The release type depends on the branch:
 # - main: from the version in Cargo.toml, which on main is always a release's.
 #   tgrf pushes develop, main and the tag, never the release branch, so main is
-#   where a release is checked: merged as 0.3.14 it's checked at minor, and
-#   fails on anything breaking, such as the removal develop carries; merged as
-#   1.0.0, at major. It's checked once pushed, after its tag, so a failure
-#   there comes before cargo publish, not before tgrf.
-# - a release/0.x branch: minor, for the times one is pushed before tgrf.
-# - develop and anything else: major until 1.0.0 is out, since develop
-#   carries the removal while its version still names 0.3.13; after 1.0.0,
-#   minor, for 1.x. The roadmap has that as a step of the release.
+#   where a release is checked: merged as 1.0.1 or 1.1.0 it's checked at that
+#   level, and anything breaking fails there. It's checked once pushed, after
+#   its tag, so a failure there comes before cargo publish, not before tgrf.
+# - develop and anything else: minor, since every 1.x is additive. Up to
+#   1.0.0 develop was at major, while it carried the removal 1.0.0 shipped.
 
 on:
   pull_request:
@@ -65,5 +62,5 @@ jobs:
           # An empty release type leaves it unset, so the tool reads it from the version.
           # The empty string is written last: in these expressions it's false, so
           # `cond && '' || x` would always give x.
-          release-type: ${{ startsWith(github.ref_name, 'release/0.') && 'minor' || (github.ref_name != 'main' && 'major' || '') }}
+          release-type: ${{ github.ref_name != 'main' && 'minor' || '' }}
           feature-group: ${{ matrix.feature-group }}
