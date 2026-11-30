@@ -25,8 +25,14 @@ Here are some of the allocation methods included in this library:
 - **Minimum mean absolute deviation (MAD)**, or the least mean shortfall below a threshold
 - **Minimum CDaR (conditional drawdown at risk)**, from the path of the returns
 - **Black-Litterman expected returns**, to feed mean-variance or max Sharpe
+- **Bounds and group limits**: caps and floors on each asset and on groups of assets
 - **Rebalancing** from current weights: turnover caps, turnover penalties and transaction costs
+- **Efficient frontier and target volatility** for mean-variance
+- **Estimators**: exponentially weighted, CAPM, James-Stein and Bayes-Stein means; Ledoit-Wolf shrinkage, exponentially weighted covariance and semicovariance, or a covariance of your own
+- **Rolling allocation** over windows of the data
+- **Portfolio statistics** for any weights: expected return, volatility, Sharpe ratio, risk contributions, CVaR, MAD and drawdowns
 - **Asset labels**, such as tickers, on the data and the weights, and in every per-asset setting
+- **JSON and TypeScript** with the `serde` and `ts-rs` features, and WebAssembly builds
 
 Inputs are plain Rust slices, so you don't need a matrix library. cutup uses `nalgebra` internally, and its optional `nalgebra` feature accepts `DMatrix` input directly.
 
@@ -872,7 +878,7 @@ The forms:
 
 ### Upgrading from 0.3
 
-1.0.0 removes the two names that 0.3.0 deprecated. Everything else in 0.3.x is unchanged, and no weights change.
+1.0.0 breaks one thing: it removes the two names that 0.3.0 deprecated. Code that builds on 0.3.13 without deprecation warnings builds on 1.0.0 unchanged, and no weights change.
 
 | Removed | Replacement |
 | --- | --- |
