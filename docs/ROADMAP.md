@@ -1,6 +1,6 @@
 # cutup release plan: 0.3.x to 1.0.0
 
-Status: draft · Last updated: 2026-11-27 · Current release: 0.3.13
+Status: draft · Last updated: 2026-11-30 · Current release: 1.0.0
 
 This plans the releases from 0.3.0 to 1.0.0.
 
@@ -989,10 +989,31 @@ to 0.3.9.
   - at major it fails nothing, so every PR is now checked at minor against
     its base commit instead, which the removal's PR couldn't be: its
     removal was the break that check catches;
-  - after 1.0.0, develop's pushes go back to minor, as part of the release.
+  - after 1.0.0, develop's pushes go back to minor, as part of the release,
+    once 1.0.0 is on crates.io: `tgrf` pushes develop before `cargo publish`,
+    and at minor that push would be checked against 0.3.13 and fail on the
+    removal.
 - **Audit:** `cargo public-api` diffed against the last 0.3.x before
   tagging. Run after the removal: against 0.3.13 the only changes are the
   two removed names. It runs again on the release branch.
+
+### As built
+
+- **Doctests (#100):** an asserted example on 180 of the 182 public items,
+  from 39, and `BlackLitterman::tau`'s docs corrected: `τ` cancels from the
+  posterior returns when every view's variance follows it.
+- **The removal (#101):** `src/deprecated.rs`, with `PortfolioAllocator` and
+  `Returns::from_returns`.
+- **The semver check (#102):** each PR checked at minor against its base
+  commit, and main's pushes at the level of their version.
+- **The release's checks:**
+  - the public API on the release branch, with every feature and with none,
+    against 0.3.13 on crates.io: the two removed names, and nothing else;
+  - mutation: the full run on the release's code, 48 missed of 3,259 viable,
+    the same 48 that `docs/MUTATION.md` lists;
+  - fuzzing: four targets for 30 minutes each, 57 million inputs between
+    them, and no crash. The code it ran differs from the release's only in
+    the manifest's `homepage`.
 
 ## After 1.0.0
 
