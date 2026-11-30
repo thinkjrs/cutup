@@ -33,6 +33,9 @@ is the removal below, and no weights change. The README's
   0.3.x merged into main fails on anything breaking, where it was checked at major.
 - The crate's `homepage` is gone from its manifest: it was the repository's URL, which
   `repository` already gives, and cargo warned about it on every build.
+- The README's guide to upgrading from 0.2 moved to
+  [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md),
+  and the README links to it. The README keeps the guide to upgrading from 0.3.
 
 ### Fixed
 
@@ -818,8 +821,9 @@ is the removal below, and no weights change. The README's
   `PortfolioAllocator::hrp_cluster_order`, `run_portfolio_allocation`, and the config
   structs only they took: `MeanVarianceConfig`, `MeanVarianceObjective`,
   `MaxSharpeConfig`, `RiskParityConfig`, `HrpConfig` and `HercConfig`. Use
-  `Returns::allocate` with the method values, and `Hrp::cluster_order`; the
-  README's "Upgrading from 0.2" section maps each one to its replacement.
+  `Returns::allocate` with the method values, and `Hrp::cluster_order`;
+  [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md),
+  the README's "Upgrading from 0.2" section until 1.0.0, maps each one to its replacement.
 - `Weights::to_hashmap`, left over from when methods returned a `HashMap`. Use
   `weights.iter().copied().enumerate().collect::<HashMap<_, _>>()`, or `as_slice()`.
 
