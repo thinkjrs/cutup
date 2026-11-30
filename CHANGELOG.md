@@ -36,6 +36,9 @@ is the removal below, and no weights change. The README's
 - The README's guide to upgrading from 0.2 moved to
   [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md),
   and the README links to it. The README keeps the guide to upgrading from 0.3.
+- The README says what 1.0 promises for the `nalgebra` and `ts-rs` features: moving either
+  to a version that breaks its own API is a minor release, as raising the MSRV is. nalgebra
+  0.35 needs Rust 1.89, so cutup stays on 0.33 until a 1.x raises the MSRV.
 
 ### Fixed
 
