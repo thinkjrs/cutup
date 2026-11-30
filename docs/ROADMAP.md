@@ -1021,7 +1021,9 @@ to 0.3.9.
   - A fix that changes the weights for some input is allowed only when the old
     weights were wrong, and the CHANGELOG says which inputs are affected.
 - **1.x minors:** additive changes, meaning new methods, estimators, setters,
-  features and error variants, plus MSRV bumps.
+  features and error variants, plus MSRV bumps and new nalgebra or ts-rs
+  versions behind their features. nalgebra 0.35 needs Rust 1.89, so it waits
+  for a minor that raises the MSRV.
 - **Deprecations:**
   - a deprecated item stays for at least one minor release, with a note naming
     its replacement;
