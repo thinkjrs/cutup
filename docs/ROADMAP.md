@@ -815,9 +815,8 @@ libraries, in an API they already know.
 ### Track B: JavaScript and TypeScript
 
 - **Package.** `@cutup/core`, under the npm organization `cutup`, held since 2026-11-30.
-  The bare `cutup` belongs to an unrelated package, one 0.1.0 from 2015 with about 25
-  downloads a month, and npm's dispute process could still bring it over (open decision 6).
-  It grows out of `apps/campaigns/wasm`.
+  The bare `cutup` belongs to an unrelated package from 2015, and stays with it. It grows out
+  of `apps/campaigns/wasm`.
 - **Shape.** ESM, typed by the ts-rs types, with the JSON method objects as the API and typed
   helpers over them; a Web Worker wrapper, so a solve never blocks a page; for browsers,
   Node, Deno, Bun and edge runtimes.
@@ -869,7 +868,8 @@ language, and a reviewer finds the math, the tests and the limits of every metho
 
 - **Stack.** Starlight (Astro) on Vercel, decided: MDX with interactive islands for the wasm
   demos, KaTeX for the math, Pagefind search, and static pages.
-- **Domain.** Such as cutup.dev (open decision 6).
+- **Domain.** cutup.thinkjrs.dev for now: a CNAME to Vercel where thinkjrs.dev's DNS is, and
+  no domain to buy. A domain of its own can come later, with redirects.
 - **Sections:**
   - **Get started:** Rust, Python, JavaScript, the CLI and Docker, each to a first allocation
     in five minutes.
@@ -1111,7 +1111,7 @@ benchmark infrastructure are new kinds of work. Re-plan at the end of each phase
 
 | Phase | When | Crate | Tracks | Done when |
 | --- | --- | --- | --- | --- |
-| 0. Setup | December 2026 | | Open decisions 6 and 8; CI on Windows, macOS and arm64; trusted publishing from CI; governance files; the benchmark harness's skeleton; the names held | The decisions are recorded here |
+| 0. Setup | December 2026 | | Open decision 8; CI on Windows, macOS and arm64; trusted publishing from CI; governance files; the benchmark harness's skeleton; the names held | The decisions are recorded here |
 | 1. Reach | Q1 2027 | 1.1, 1.2 | The Python beta, on 1.0's features and reports; the docs site and playground; the CLI; the benchmark VM's first run | `pip install cutup` works on every tier-1 platform, the docs are live, and the first benchmark report is out |
 | 2. Desk essentials | Q2 2027 | 1.3 to 1.6 | Python 1.0; npm 1.0; the service; notebooks; the dashboard; the PyPortfolioOpt shim for what exists; the first comparison report | A desk-style problem runs end to end from Python: 5,000 assets on a vendor-style factor model, with linear constraints and neutrality |
 | 3. Breadth | Q3 2027 | 1.7 to 1.10 | The C ABI and samples; the Excel add-in's beta; the validation pack; a JOSS submission | PyPortfolioOpt parity, except cvxpy's custom objectives (1.18), and the migration guide complete |
@@ -1131,7 +1131,7 @@ fleet across three clouds, MIT kept, and Starlight for the docs.
 | 3 | Linear algebra | nalgebra 0.35; faer; LAPACK as a feature | Decide on the benchmark VM's numbers for accuracy, speed and determinism: faer if it wins from 500 assets and a fixed-kernel mode keeps the guarantee | 1.2 |
 | 4 | Integer problems | out of scope, as 1.0 said; in-house branch and bound | In, with documented limits and gaps. Desks expect cardinality, and skfolio, Riskfolio-Lib and MATLAB have it | 1.9 |
 | 5 | Evaluation in the crate | in; a separate crate; out | In, as pure computation, with no feeds or simulator | 1.17 |
-| 6 | Names | PyPI `cutup`; npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Done on 2026-11-30: `cutup` on PyPI, held by a placeholder, 0.0.1, and the npm organization `cutup`, for `@cutup/core`. Still to do: buy a short domain, and ask npm's dispute process for the bare name if it's wanted | Phase 0 |
+| 6 | Names | PyPI `cutup`; npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Decided on 2026-11-30: `cutup` on PyPI, held by a placeholder, 0.0.1; `@cutup/core` under the npm organization `cutup`, without asking for the bare name; the docs at cutup.thinkjrs.dev for now | Done |
 | 7 | Docs stack | Starlight; Docusaurus; Nextra; mdBook | Decided: Starlight on Vercel | Done |
 | 8 | Repository layout | one repository; several | One, with the bindings, apps, docs and benchmarks, so a change and its bindings land together | Phase 0 |
 | 9 | Benchmark spend | one VM; three clouds; metal | Decided: one basic VM, created for each run, and a university HPC cluster if access comes through | Done |
