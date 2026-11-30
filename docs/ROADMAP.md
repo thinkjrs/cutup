@@ -1015,4 +1015,5 @@ to 0.3.9.
 
 ## Open decisions
 
-- **0.3.13's scope:** settled when it starts, from what the analysis finds.
+None. 0.3.13's scope was settled from what the analysis found: see
+[0.3.13](#0313-security-analysis-and-refactoring).
