@@ -992,7 +992,7 @@ to 0.3.9.
   - after 1.0.0, develop's pushes go back to minor, as part of the release,
     once 1.0.0 is on crates.io: `tgrf` pushes develop before `cargo publish`,
     and at minor that push would be checked against 0.3.13 and fail on the
-    removal.
+    removal. Done after 1.0.0 was published.
 - **Audit:** `cargo public-api` diffed against the last 0.3.x before
   tagging. Run after the removal: against 0.3.13 the only changes are the
   two removed names. It runs again on the release branch.
