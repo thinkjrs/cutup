@@ -1,8 +1,9 @@
 # cutup release plan: 0.3.x to 1.0.0
 
-Status: draft · Last updated: 2026-11-30 · Current release: 1.0.0
+Status: done · Last updated: 2026-11-30 · Shipped: 1.0.0
 
-This plans the releases from 0.3.0 to 1.0.0.
+This plans the releases from 0.3.0 to 1.0.0. They've all shipped, so it's kept as a record.
+The plan from 1.0.0 to 2.0.0 is [`ROADMAP.md`](ROADMAP.md).
 
 ## Release rules
 
