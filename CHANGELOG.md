@@ -8,9 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0] - 2026-11-30
 
-The API freeze: nothing breaks until 2.0. Against 0.3.13 the only change to the public API
-is the removal below, and no weights change. The README's
-[Upgrading from 0.3](https://github.com/thinkjrs/cutup#upgrading-from-03) has the replacements.
+The API freeze: nothing breaks until 2.0. **Breaking:** the removal below is the only change
+to the public API against 0.3.13, so code that builds on 0.3.13 without deprecation warnings
+builds on 1.0.0 unchanged, and no weights change. The README's
+[Upgrading from 0.3](https://github.com/thinkjrs/cutup#upgrading-from-03) has the replacements,
+and [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md)
+covers code written for 0.2.
 
 ### Removed
 
