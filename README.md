@@ -138,7 +138,7 @@ Add `cutup` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-cutup = "1.0.0"
+cutup = "1.0.1"
 ```
 
 cutup 1.0 and 0.3 need Rust 1.85 or newer, and CI tests every change on 1.85 with every feature and with none. cutup 0.2 needs 1.78. The minimum supported Rust version (MSRV) changes only by these rules:
@@ -151,21 +151,21 @@ To pass nalgebra matrices in and get `DVector` weights out, turn on the `nalgebr
 
 ```toml
 [dependencies]
-cutup = { version = "1.0.0", features = ["nalgebra"] }
+cutup = { version = "1.0.1", features = ["nalgebra"] }
 ```
 
 To read methods from JSON and write weights to it, turn on the `serde` feature: see [JSON with `serde`](#json-with-serde).
 
 ```toml
 [dependencies]
-cutup = { version = "1.0.0", features = ["serde"] }
+cutup = { version = "1.0.1", features = ["serde"] }
 ```
 
 For TypeScript types that match that JSON, turn on the `ts-rs` feature, which turns on `serde` too. Every type that serializes then implements [ts-rs](https://docs.rs/ts-rs)' `TS`. Exporting them takes ts-rs 12 as a dependency of your own, for its `TS` trait and its `Config`. A key that's left out is optional in TypeScript, and a value JSON writes as `null`, such as no cap, is `number | null`.
 
 ```toml
 [dependencies]
-cutup = { version = "1.0.0", features = ["ts-rs"] }
+cutup = { version = "1.0.1", features = ["ts-rs"] }
 ts-rs = "12"
 ```
 
