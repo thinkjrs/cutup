@@ -7,10 +7,11 @@
 //! under the refactors planned for 1.1 in `docs/ROADMAP.md`, which mustn't change a single
 //! result.
 //!
-//! A platform's maths library rounds `exp` and `ln` its own way, so results can differ in their
-//! last bits between platforms, and each target has its own file in `tests/golden/`. A target
-//! without one skips the check. `tests/golden/README.md` says when the corpus may change and
-//! how to update it.
+//! Results can differ in their last bits between platforms: a platform's maths library rounds
+//! `exp` and `ln` its own way, and nalgebra's larger matrix products fuse each multiply and add
+//! on some CPUs and not on others. So each target has its own file in `tests/golden/`. A target
+//! without one, or x86_64 on a CPU without FMA and AVX2, skips the check.
+//! `tests/golden/README.md` says when the corpus may change and how to update it.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -28,23 +29,45 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 const DATASETS: &str = include_str!("fixtures/datasets.json");
 
 /// The committed corpus for the target the test runs on, with its file's name, or `None` for a
-/// target that has no file.
+/// target that has no file, or for x86_64 on a CPU without FMA and AVX2.
 fn committed() -> Option<(&'static str, &'static str)> {
-    if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
+    if cfg!(all(
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    )) {
+        // matrixmultiply picks its kernel when it runs: on a CPU with FMA and AVX2, as CI's
+        // are, it fuses each multiply and add of a matrix product. Without them, as under
+        // emulation or on a virtual machine's baseline CPU, it doesn't, and products round
+        // differently.
+        #[cfg(target_arch = "x86_64")]
+        if !(std::is_x86_feature_detected!("fma") && std::is_x86_feature_detected!("avx2")) {
+            return None;
+        }
         Some(("x86_64-linux.txt", include_str!("golden/x86_64-linux.txt")))
     } else if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
         Some((
             "aarch64-macos.txt",
             include_str!("golden/aarch64-macos.txt"),
         ))
-    } else if cfg!(target_arch = "wasm32") {
+    } else if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
         Some(("wasm32.txt", include_str!("golden/wasm32.txt")))
     } else {
         None
     }
 }
 
+// A target without a file shows as ignored rather than passing. The run-time check for x86_64's
+// CPU in `committed()` can't, so it passes, and says why only with `--nocapture`.
 #[test]
+#[cfg_attr(
+    not(any(
+        all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"),
+        all(target_arch = "aarch64", target_os = "macos"),
+        all(target_arch = "wasm32", target_os = "unknown"),
+    )),
+    ignore = "no golden corpus for this target"
+)]
 fn golden_corpus() {
     let corpus = corpus();
     let mut names = BTreeMap::new();
@@ -57,7 +80,7 @@ fn golden_corpus() {
     }
 
     let Some((file, committed)) = committed() else {
-        println!("This target has no golden corpus, so it isn't checked.");
+        println!("This target, or this CPU, has no golden corpus, so it isn't checked.");
         return;
     };
     if update(file, &corpus) {
@@ -131,7 +154,8 @@ fn compare(committed: &str, corpus: &[String]) -> String {
     report
 }
 
-/// How a case's result changed: which numbers and by how much, or what it was and is.
+/// How a case's result changed: how many of its numbers did, and the first of them and by
+/// how much, or what it was and is.
 fn difference(was: &str, now: &str) -> String {
     let (Some(was_bits), Some(now_bits)) = (numbers(was), numbers(now)) else {
         return format!("was `{was}`, now `{now}`");
@@ -142,7 +166,10 @@ fn difference(was: &str, now: &str) -> String {
     let changed: Vec<usize> = (0..was_bits.len())
         .filter(|&i| was_bits[i] != now_bits[i])
         .collect();
-    let first = changed[0];
+    // The same bits written another way, such as with a trailing space from a copied log.
+    let Some(&first) = changed.first() else {
+        return format!("the same numbers, written differently: was `{was}`, now `{now}`");
+    };
     let (a, b) = (
         f64::from_bits(was_bits[first]),
         f64::from_bits(now_bits[first]),
@@ -164,7 +191,7 @@ fn numbers(result: &str) -> Option<Vec<u64>> {
         .collect()
 }
 
-/// How many representable values lie between two numbers of the same sign.
+/// How many representable values apart two numbers of the same sign are: 1 for neighbors.
 fn ulps(a: f64, b: f64) -> String {
     if a.is_sign_negative() == b.is_sign_negative() {
         format!("{} ULPs apart", a.to_bits().abs_diff(b.to_bits()))
