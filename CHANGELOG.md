@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A target return the current weights already meet:** with transaction costs, a target is
+  checked against the highest net return a linear program finds within the bounds and the cap.
+  That program meets the budget exactly only by trading what rounding leaves of it, at a cost,
+  and the rounding allowed the target scaled only with the net return's terms. With expected
+  returns of exactly 0 there are none, so a target of 0, which not trading meets, was
+  `TargetReturnOutOfRange` with a highest of −5.6e-20, even with a turnover cap of 0. The
+  rounding allowed now counts that trade, and such a target returns the current weights.
 - **Ties in the simplex method:** the linear programs behind `MinCvar`, `MinMad` and
   `MinCdar`, turnover caps and trading costs, and target returns within group limits break
   ties between equal steps by the lowest index, but compared the steps with `total_cmp`, which
