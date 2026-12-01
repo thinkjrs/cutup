@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- CI checks that cutup builds, on Rust 1.85 with every feature and with none, at the oldest
+  versions of its dependencies that `Cargo.toml` allows: nalgebra 0.33.2, serde 1.0.219 and
+  ts-rs 12.0.1. A project pinned to any of them builds cutup with that version, and until now
+  only the newest were built.
+
 ## [1.0.1] - 2026-12-01
 
 Four fixes and a golden corpus in the tests, with no change to the public API.
