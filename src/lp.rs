@@ -701,8 +701,10 @@ impl Problem {
             // The step at which each variable reaches a bound, the entering one included, by
             // variable index: the smallest step wins, and among equal steps the lowest index.
             // Changes within rounding of zero don't block, so that a pivot is never on noise.
-            let own = (self.upper[j] - self.lower[j])
-                .is_finite()
+            // The entering variable blocks itself at its other bound whenever both are finite.
+            // Bounds more than `f64::MAX` apart give a range of infinity, which blocks only if
+            // nothing else does: it still isn't unbounded.
+            let own = (self.lower[j].is_finite() && self.upper[j].is_finite())
                 .then(|| (self.upper[j] - self.lower[j], j, None));
             // A step is never negative, and a step of zero is +0. `total_cmp` puts -0 before
             // +0, and `f64::max(-0.0, 0.0)` is either zero depending on the target, the
@@ -1185,6 +1187,23 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(solution.x.as_slice(), &[1.2e308, 1.0]);
+    }
+
+    #[test]
+    fn an_entering_variable_whose_range_overflows_stops_at_its_other_bound() {
+        // x₀, in no row, runs from −1.5e308 to 1.5e308. Its range overflows, but both bounds
+        // are finite, so nothing else blocking it isn't unboundedness: it stops at its cap.
+        let solution = optimal(
+            solve(
+                &dvector![-1.0, 0.0],
+                &dmatrix![0.0, 1.0],
+                &dvector![1.0],
+                &dvector![-1.5e308, 0.0],
+                &dvector![1.5e308, INF],
+            )
+            .unwrap(),
+        );
+        assert_eq!(solution.x.as_slice(), &[1.5e308, 1.0]);
     }
 
     #[test]
