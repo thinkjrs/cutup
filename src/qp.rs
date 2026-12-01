@@ -819,10 +819,11 @@ fn solve_piecewise_in_units(
             }
         })
         .collect();
-    let slope_amax = segments
+    // Each variable's largest slope: a rate is measured against its own variable's terms.
+    let slope_amax: Vec<f64> = segments
         .iter()
-        .flat_map(|s| s.slopes.iter())
-        .fold(0.0f64, |m, s| m.max(s.abs()));
+        .map(|s| s.slopes.iter().fold(0.0f64, |m, s| m.max(s.abs())))
+        .collect();
     // Variables that were released and then blocked at once without x moving. Releasing them
     // again would loop, so they stay in the active set until x moves.
     let mut refused = vec![false; n];
@@ -1033,11 +1034,12 @@ fn solve_piecewise_in_units(
         // but the solver can't make progress on it.
         let gradient = q * &x - c;
         let pushback = e * &multipliers;
-        // Like the step, each rate is a difference of terms up to this size, and of its own
-        // variable's share of the multipliers. Not of the largest share in the problem: a
-        // variable whose entry in a constraint is far larger than the others' has a share that
-        // much larger, next to which every other variable's rate would pass for rounding.
-        let terms = q.amax() * x.rows(0, originals).amax() + c.amax().max(slope_amax);
+        // Each rate is a difference of its own variable's terms: its row of Q times the
+        // largest variable, its linear term or its slopes, and its share of the multipliers.
+        // Not of the largest in the problem: in these units a variable of near-zero variance
+        // has a linear term, slopes and share that many times larger, next to which every
+        // other variable's rate would pass for rounding.
+        let largest = x.rows(0, originals).amax();
         let wrong: Vec<(f64, usize, usize)> = (0..n)
             .filter(|&i| !fixed[i])
             .filter_map(|i| {
@@ -1046,6 +1048,7 @@ fn solve_piecewise_in_units(
                 };
                 let s = &segments[i];
                 let nu = gradient[i] + pushback[i];
+                let terms = q.row(i).amax() * largest + c[i].abs().max(slope_amax[i]);
                 let scale = terms.max(pushback[i].abs());
                 // The objective's rate of decrease moving up into segment p, and down into
                 // segment p − 1.
@@ -2768,25 +2771,42 @@ mod tests {
 
     #[test]
     fn a_rate_of_exactly_1e_9_of_its_terms_leaves_a_variable_held() {
-        // x₀ is kept at 0.5 by its constraint. x₁ is in no constraint, and is held at a bound
-        // of 0 with only its own linear term to pull it off: a rate of |c₁|, against terms of
-        // |Q|·|x| + |c| = 0.5 + 0.5. From a floor it would go up, and from a cap down.
-        let q = DMatrix::identity(2, 2);
+        // x₀ is kept at 0.5 by its constraint. x₁ is in no constraint and has no linear term,
+        // and is held at a bound of 0 with only its entry of Q, q, to pull it off through x₀: a
+        // rate of |q|·0.5, against its own terms of max|Q₁ⱼ|·max|x| = 1 · 0.5. From a floor a
+        // q < 0 would send it up, and from a cap a q > 0 down.
         let e = dmatrix![1.0; 0.0];
         let b = dvector![0.5];
         let floor = Bounds::nonnegative(2);
         let cap = Bounds::new(dvector![0.0, -1.0], dvector![1.0, 0.0]);
-        for (bounds, sign) in [(&floor, 1.0), (&cap, -1.0)] {
-            let solve = |rate: f64| {
-                let c = dvector![0.5, sign * rate];
+        for (bounds, sign) in [(&floor, -1.0), (&cap, 1.0)] {
+            let solve = |pull: f64| {
+                let q = dmatrix![1.0, sign * pull; sign * pull, 1.0];
+                let c = dvector![0.5, 0.0];
                 solve_bounded(&q, &c, &e, &b, bounds, dvector![0.5, 0.0]).unwrap()
             };
-            // Exactly 1e-9 of the terms is still rounding.
+            // A rate of exactly 1e-9 of the terms, 5e-10, is still rounding.
             assert_eq!(solve(1e-9)[1], 0.0, "{sign}");
-            // The next rate up isn't, and x₁ goes where its term sends it.
+            // The next one up isn't, and x₁ goes where Q sends it, to -q·0.5.
             let past = f64::from_bits(1e-9f64.to_bits() + 1);
-            assert!((solve(past)[1] - sign * past).abs() < 1e-20, "{sign}");
+            assert!((solve(past)[1] + sign * past * 0.5).abs() < 1e-20, "{sign}");
         }
+    }
+
+    #[test]
+    fn another_variables_terms_dont_hold_a_variable() {
+        // x₂ is fixed at 0 with a linear term of 1e12, as a variable of near-zero variance has
+        // in the solver's units, and x₁ is held at its floor with a linear term of 1e-6 to pull
+        // it up. That's 2e-6 of x₁'s own terms, 0.5 + 1e-6, and not rounding, though it's far
+        // below 1e-9 of x₂'s. So x₁ goes up, to c₁.
+        let q = DMatrix::identity(3, 3);
+        let c = dvector![0.5, 1e-6, 1e12];
+        let e = dmatrix![1.0; 0.0; 0.0];
+        let b = dvector![0.5];
+        let bounds = Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 0.0]);
+        let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![0.5, 0.0, 0.0]).unwrap();
+        assert!((x[1] - 1e-6).abs() < 1e-20, "{x:?}");
+        assert_eq!(x[2], 0.0);
     }
 
     #[test]

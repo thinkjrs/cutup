@@ -637,6 +637,57 @@ mod tests {
     }
 
     #[test]
+    fn a_cap_trades_beside_an_asset_of_near_zero_variance() {
+        // scales4's volatilities run from 1e-2 to 1e-10. In the solver's units, where every
+        // variance is 1, the cap's slope on the 1e-10 asset is about 1e10 times the others',
+        // and measured against it the first asset's rate passed for rounding: the cap kept the
+        // current weights, though trading 0.3 of them, within the cap, earns far more.
+        let data = crate::test_support::datasets()
+            .into_iter()
+            .find(|(name, _)| name == "scales4")
+            .unwrap()
+            .1;
+        let mean = crate::test_support::sample_mean(&data);
+        let utility = |w: &[f64]| {
+            let weights = Weights::from(w.to_vec());
+            mean.dot(&DVector::from_column_slice(w))
+                - 5.0 * crate::test_support::portfolio_variance(&data, &weights)
+        };
+        let method = MeanVariance::risk_aversion(10.0)
+            .current_weights([0.25; 4])
+            .max_turnover(0.3);
+        let weights = data.allocate(&method).unwrap();
+        let better = [0.1, 0.25, 0.25, 0.4];
+        assert!(
+            utility(weights.as_slice()) >= utility(&better),
+            "{weights:?}: {} against {}",
+            utility(weights.as_slice()),
+            utility(&better)
+        );
+        // Costs of 0.0014 kept the current weights the same way, though the trade the
+        // method makes at costs of 0.00139 nets more at 0.0014 too.
+        let net = |w: &[f64], cost: f64| {
+            utility(w) - cost * w.iter().map(|x| (x - 0.25).abs()).sum::<f64>()
+        };
+        let at = |cost: f64| {
+            data.allocate(
+                &MeanVariance::risk_aversion(10.0)
+                    .current_weights([0.25; 4])
+                    .transaction_costs(cost),
+            )
+            .unwrap()
+        };
+        let trade = at(0.00139);
+        let weights = at(0.0014);
+        assert!(
+            net(weights.as_slice(), 0.0014) >= net(trade.as_slice(), 0.0014),
+            "{weights:?}: {} against {trade:?}: {}",
+            net(weights.as_slice(), 0.0014),
+            net(trade.as_slice(), 0.0014)
+        );
+    }
+
+    #[test]
     fn settings_need_current_weights() {
         let allocator = allocator();
         for method in [
