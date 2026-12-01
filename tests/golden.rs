@@ -201,13 +201,18 @@ fn ulps(a: f64, b: f64) -> String {
 }
 
 /// Each case's line: its name, then `ok` and the bits of each number it returned in hex, or
-/// `err` and the error. An `ok` with no numbers is a `None`.
+/// `err` and the error, or `text` and some text, such as labels. An `ok` with no numbers is a
+/// `None`.
 #[derive(Default)]
 struct Corpus {
     lines: Vec<String>,
 }
 
 impl Corpus {
+    fn text(&mut self, name: &str, text: &str) {
+        self.lines.push(format!("{name} text {text}"));
+    }
+
     fn record(&mut self, name: &str, result: Result<Vec<f64>, CutupError>) {
         let line = match result {
             Ok(values) => {
@@ -335,6 +340,14 @@ impl Dataset {
         let assets_and_groups = WeightBounds::uniform(0.0, 0.6)
             .asset(0usize, 0.05, 0.5)
             .group(half.clone(), 0.2, 0.7);
+        let per_asset = WeightBounds::per_asset(
+            (0..n)
+                .map(|i| if i == 0 { 0.05 } else { 0.0 })
+                .collect::<Vec<f64>>(),
+            (0..n)
+                .map(|i| (0.5 + 0.1 * i as f64).min(1.0))
+                .collect::<Vec<f64>>(),
+        );
         let given: Vec<Vec<f64>> = (0..n)
             .map(|i| {
                 (0..n)
@@ -431,6 +444,28 @@ impl Dataset {
                         .turnover_penalty(1e-4),
                 ),
             ),
+            (
+                "min_variance/short_max_turnover",
+                Box::new(
+                    MinVariance::default()
+                        .allow_short()
+                        .current_weights(equal.clone())
+                        .max_turnover(0.2),
+                ),
+            ),
+            (
+                "min_variance/groups_max_turnover",
+                Box::new(
+                    MinVariance::default()
+                        .bounds(assets_and_groups.clone())
+                        .current_weights(equal.clone())
+                        .max_turnover(0.3),
+                ),
+            ),
+            (
+                "min_variance/per_asset_bounds",
+                Box::new(MinVariance::default().bounds(per_asset.clone())),
+            ),
             ("mean_variance", Box::new(MeanVariance::risk_aversion(10.0))),
             (
                 "mean_variance/short",
@@ -447,6 +482,10 @@ impl Dataset {
             (
                 "mean_variance/target_volatility",
                 Box::new(MeanVariance::target_volatility(target_volatility)),
+            ),
+            (
+                "mean_variance/target_volatility_short",
+                Box::new(MeanVariance::target_volatility(target_volatility).allow_short()),
             ),
             (
                 "mean_variance/capped",
@@ -499,6 +538,59 @@ impl Dataset {
                         .current_weights(equal.clone())
                         .transaction_costs(0.0005),
                 ),
+            ),
+            (
+                "mean_variance/target_return_max_turnover",
+                Box::new(
+                    MeanVariance::target_return(target_return)
+                        .current_weights(equal.clone())
+                        .max_turnover(0.3),
+                ),
+            ),
+            (
+                "mean_variance/target_return_turnover_penalty",
+                Box::new(
+                    MeanVariance::target_return(target_return)
+                        .current_weights(equal.clone())
+                        .turnover_penalty(1e-4),
+                ),
+            ),
+            (
+                "mean_variance/target_return_groups",
+                Box::new(
+                    MeanVariance::target_return(target_return).bounds(assets_and_groups.clone()),
+                ),
+            ),
+            (
+                "mean_variance/short_max_turnover",
+                Box::new(
+                    MeanVariance::risk_aversion(10.0)
+                        .allow_short()
+                        .current_weights(equal.clone())
+                        .max_turnover(0.3),
+                ),
+            ),
+            (
+                "mean_variance/short_transaction_costs",
+                Box::new(
+                    MeanVariance::risk_aversion(10.0)
+                        .allow_short()
+                        .current_weights(equal.clone())
+                        .transaction_costs(0.001),
+                ),
+            ),
+            (
+                "mean_variance/groups_transaction_costs",
+                Box::new(
+                    MeanVariance::risk_aversion(10.0)
+                        .bounds(assets_and_groups.clone())
+                        .current_weights(equal.clone())
+                        .transaction_costs(0.001),
+                ),
+            ),
+            (
+                "mean_variance/per_asset_bounds",
+                Box::new(MeanVariance::risk_aversion(10.0).bounds(per_asset.clone())),
             ),
             (
                 "mean_variance/invalid_risk_aversion",
@@ -578,8 +670,8 @@ impl Dataset {
             ),
             ("herc/two_clusters", Box::new(Herc::default().clusters(2))),
             (
-                "herc/at_most_three_clusters",
-                Box::new(Herc::default().max_clusters(3)),
+                "herc/at_most_one_cluster",
+                Box::new(Herc::default().max_clusters(1)),
             ),
             ("herc/shrinkage", Box::new(Herc::default().shrinkage(0.1))),
             ("min_cvar", Box::new(MinCvar::default())),
@@ -603,6 +695,10 @@ impl Dataset {
             (
                 "min_mad/downside",
                 Box::new(MinMad::default().downside(0.0)),
+            ),
+            (
+                "min_mad/downside_threshold",
+                Box::new(MinMad::default().downside(0.001)),
             ),
             (
                 "min_mad/capped",
@@ -660,10 +756,10 @@ impl Dataset {
             );
         }
 
-        // Black-Litterman: an absolute view and a relative one with a confidence.
+        // Black-Litterman: an absolute view, and a relative one with a confidence.
         let model = BlackLitterman::new(equal.clone(), 2.5)
             .view(View::absolute(0usize, 0.001))
-            .view(View::relative(1usize, 0usize, 0.0005).confidence(0.5));
+            .view(View::relative(1usize, 0usize, 0.0005).confidence(0.7));
         let posterior = model.expected_returns(data);
         corpus.record(&name("black_litterman/prior"), model.prior_returns(data));
         corpus.record(&name("black_litterman/posterior"), posterior.clone());
@@ -683,6 +779,26 @@ impl Dataset {
                         .covariance(covariance),
                 )
             }),
+        );
+        // And a portfolio view with a variance of its own, with tau and a risk-free rate set.
+        let spread: Vec<f64> = (0..n)
+            .map(|i| match i {
+                0 => 0.5,
+                1 => -0.5,
+                _ => 0.0,
+            })
+            .collect();
+        let settings = BlackLitterman::new(equal.clone(), 2.5)
+            .tau(0.1)
+            .risk_free_rate(0.0001)
+            .view(View::portfolio(spread, 0.0002).variance(1e-6));
+        corpus.record(
+            &name("black_litterman/settings/prior"),
+            settings.prior_returns(data),
+        );
+        corpus.record(
+            &name("black_litterman/settings/posterior"),
+            settings.expected_returns(data),
         );
 
         // The frontier: each point's weights, then its return and volatility.
@@ -739,6 +855,10 @@ impl Dataset {
                 corpus.record(&name("stats/volatility"), one(stats.volatility()));
                 corpus.record(&name("stats/sharpe_ratio"), maybe(stats.sharpe_ratio(0.0)));
                 corpus.record(
+                    &name("stats/sharpe_ratio_rate"),
+                    maybe(stats.sharpe_ratio(0.0001)),
+                );
+                corpus.record(
                     &name("stats/diversification_ratio"),
                     maybe(stats.diversification_ratio()),
                 );
@@ -761,12 +881,24 @@ impl Dataset {
                     &name("stats/downside_mad"),
                     stats.downside_mad(0.0).map(|v| vec![v]),
                 );
+                corpus.record(
+                    &name("stats/downside_mad_threshold"),
+                    stats.downside_mad(0.001).map(|v| vec![v]),
+                );
             }
             Err(error) => corpus.record(&name("stats"), Err(error)),
         }
         match data.stats_with(&equal_weights, &CovarianceConfig::default().shrinkage(0.1)) {
             Ok(stats) => {
                 corpus.record(&name("stats_with/volatility"), one(stats.volatility()));
+                corpus.record(
+                    &name("stats_with/sharpe_ratio"),
+                    maybe(stats.sharpe_ratio(0.0001)),
+                );
+                corpus.record(
+                    &name("stats_with/diversification_ratio"),
+                    maybe(stats.diversification_ratio()),
+                );
                 corpus.record(
                     &name("stats_with/risk_contributions"),
                     Ok(stats
@@ -790,6 +922,10 @@ impl Dataset {
             data.downside_mad(&equal_weights, 0.0).map(|v| vec![v]),
         );
         corpus.record(
+            &name("measure/downside_mad_threshold"),
+            data.downside_mad(&equal_weights, 0.001).map(|v| vec![v]),
+        );
+        corpus.record(
             &name("measure/cdar"),
             data.cdar(&equal_weights, 0.95).map(|v| vec![v]),
         );
@@ -805,24 +941,25 @@ impl Dataset {
             data.allocate(&MinVariance::default())
                 .and_then(|weights| weights.clean(0.05)),
         );
-        let labels: Vec<String> = (0..n).map(|i| format!("a{i}")).collect();
-        let labeled = data.clone().labeled(labels.clone());
-        let by_label: Vec<(&str, f64)> = labels
-            .iter()
-            .map(String::as_str)
-            .zip(mu.iter().copied())
-            .collect();
-        corpus.weights(
-            &name("labeled/min_variance"),
-            labeled.clone().and_then(|labeled| {
-                labeled.allocate(
-                    &MinVariance::default()
-                        .bounds(WeightBounds::uniform(0.0, 0.6).asset("a0", 0.05, 0.5))
-                        .current_weights([("a0", 0.5), ("a1", 0.5)])
-                        .max_turnover(0.5),
-                )
-            }),
-        );
+        // Labels in reverse column order, so that a label resolved by its position would show.
+        let labels: Vec<String> = (0..n).rev().map(|i| format!("a{i}")).collect();
+        let labeled = data.clone().labeled(labels);
+        let by_label: Vec<(String, f64)> = (0..n).map(|i| (format!("a{i}"), mu[i])).collect();
+        let labeled_min_variance = labeled.clone().and_then(|labeled| {
+            labeled.allocate(
+                &MinVariance::default()
+                    .bounds(WeightBounds::uniform(0.0, 0.6).asset("a0", 0.05, 0.5))
+                    .current_weights([("a0", 0.5), ("a1", 0.5)])
+                    .max_turnover(0.5),
+            )
+        });
+        if let Ok(weights) = &labeled_min_variance {
+            corpus.text(
+                &name("labeled/min_variance/labels"),
+                &weights.labels().join(" "),
+            );
+        }
+        corpus.weights(&name("labeled/min_variance"), labeled_min_variance);
         corpus.weights(
             &name("labeled/mean_variance"),
             labeled.and_then(|labeled| {
