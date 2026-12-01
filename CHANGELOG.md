@@ -9,19 +9,21 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - A golden corpus in the tests records every method's results on every reference dataset,
-  bit for bit, in one file per target, so CI fails on a change to any of them. The refactors
-  planned for 1.1 have to reproduce it exactly. `tests/golden/README.md` says when it may
-  change and how to update it.
+  bit for bit, in one file per target, so CI on Linux and wasm, and a local run on macOS, fail
+  on a change to any of them. The refactors planned for 1.1 have to reproduce it exactly.
+  `tests/golden/README.md` says when it may change and how to update it.
 
 ### Fixed
 
 - **Ties in the simplex method:** the linear programs behind `MinCvar`, `MinMad` and
-  `MinCdar` break ties between equal steps by the lowest index, but compared the steps with
-  `total_cmp`, which puts -0 before +0, and a step of zero could be either: `f64::max(-0.0,
-  0.0)` is -0 on x86_64 with Rust 1.92 and +0 on arm64. So a problem with more than one optimal
-  portfolio could return a different one of them on another platform or Rust version. A step of
-  zero is now always +0. Only which optimum such a problem returns changes, never how good it
-  is. The golden corpus found it: `MinMad` below 0 on a dataset with fewer periods than assets.
+  `MinCdar`, turnover caps and trading costs, and target returns within group limits break
+  ties between equal steps by the lowest index, but compared the steps with `total_cmp`, which
+  puts -0 before +0, and a step of zero could be either. `f64::max(-0.0, 0.0)` depends on the
+  target, the Rust version and the optimization level: it's -0 in unoptimized builds on x86_64
+  and wasm with Rust 1.92, and +0 on arm64. So a problem with more than one optimal portfolio
+  could return a different one of them on another platform or Rust version. A step of zero is
+  now always +0. Only which optimum such a problem returns changes, never how good it is. The
+  golden corpus found it: `MinMad` below 0 on a dataset with fewer periods than assets.
 
 ## [1.0.0] - 2026-11-30
 
