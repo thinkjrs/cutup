@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-01
+
+Four fixes and a golden corpus in the tests, with no change to the public API.
+
 ### Changed
 
 - A golden corpus in the tests records every method's results on every reference dataset,
@@ -1310,7 +1314,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.0...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.1...HEAD
+[1.0.1]: https://github.com/thinkjrs/cutup/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/thinkjrs/cutup/compare/0.3.13...1.0.0
 [0.3.13]: https://github.com/thinkjrs/cutup/compare/0.3.12...0.3.13
 [0.3.12]: https://github.com/thinkjrs/cutup/compare/0.3.11...0.3.12
