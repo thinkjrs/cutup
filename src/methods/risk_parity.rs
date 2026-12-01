@@ -7,6 +7,12 @@ use nalgebra::{DMatrix, DVector};
 #[cfg(feature = "serde")]
 mod serde_impl;
 
+// The Newton iterations the last risk budgeting on this thread ran, for the tests.
+#[cfg(test)]
+thread_local! {
+    static ITERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The risk parity (equal risk contribution) portfolio, or risk budgeting with
 /// [`RiskParity::risk_budgets`]: long-only weights where asset `i` contributes the share `bᵢ`
 /// of the portfolio's variance, `wᵢ (Σw)ᵢ / wᵀΣw = bᵢ / Σⱼ bⱼ`. With equal budgets, the default,
@@ -161,6 +167,9 @@ impl Returns {
     /// The iteration runs on the correlation matrix `C`, in units `u = diag(σ)y`, where the
     /// risk contributions `uᵢ(Cu)ᵢ = yᵢ(Σy)ᵢ` are the same. The weights are then `u / σ`,
     /// normalized. That makes the tolerances independent of each asset's units.
+    ///
+    /// A step the line search accepts that leaves `y` exactly as it is fails the iteration
+    /// there: every later iteration would start from the same `y` and repeat it.
     fn risk_budget_weights(
         cov: &DMatrix<f64>,
         budgets: &DVector<f64>,
@@ -204,8 +213,12 @@ impl Returns {
         }
         y /= start_variance.sqrt();
 
+        #[cfg(test)]
+        ITERATIONS.set(0);
         let mut previous = f64::INFINITY;
         for _ in 0..500 {
+            #[cfg(test)]
+            ITERATIONS.set(ITERATIONS.get() + 1);
             let gradient = &sigma * &y - b.component_div(&y);
             let mut hessian = sigma.clone();
             for i in 0..n {
@@ -246,6 +259,11 @@ impl Returns {
                 if candidate.iter().all(|v| v.is_finite() && *v > 0.0)
                     && objective(&candidate) <= current - 0.25 * t * decrement
                 {
+                    // Accepted only because the decrease it asks for rounds away, as it does
+                    // with budgets far beyond 10¹⁴ apart.
+                    if candidate == y {
+                        return Err(failed(&y));
+                    }
                     y = candidate;
                     break;
                 }
@@ -353,6 +371,19 @@ mod tests {
             allocator.allocate(&budgets(&[1.0, 1e-200, 1.0])),
             Err(CutupError::NotConverged)
         );
+    }
+
+    #[test]
+    fn test_risk_parity_stops_once_a_step_leaves_the_weights_as_they_are() {
+        // With budgets 10²⁰⁰ apart, the decrease the line search asks for rounds away within a
+        // few iterations, and the step it then accepts leaves y exactly as it is. Every
+        // iteration after that would be the same one, so the solver stops at the first, not
+        // at its cap of 500.
+        let allocator = Returns::prices_matrix(full_rank_prices()).unwrap();
+        let budgets = RiskParity::default().risk_budgets([1.0, 1e-200, 1.0].as_slice());
+        assert_eq!(allocator.allocate(&budgets), Err(CutupError::NotConverged));
+        let iterations = ITERATIONS.get();
+        assert!((1..20).contains(&iterations), "{iterations}");
     }
 
     #[test]
