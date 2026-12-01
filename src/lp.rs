@@ -704,18 +704,26 @@ impl Problem {
             let own = (self.upper[j] - self.lower[j])
                 .is_finite()
                 .then(|| (self.upper[j] - self.lower[j], j, None));
+            // A step is never negative, and a step of zero is +0. `total_cmp` puts -0 before
+            // +0, and `f64::max(-0.0, 0.0)` is either zero depending on the platform and the
+            // compiler: -0 on x86_64 with Rust 1.92, +0 on arm64. A -0 step would win a tie
+            // that the lowest index should, and the same problem could end at another vertex.
+            let step = |gap: f64, rate: f64| {
+                let step = gap / rate;
+                if step > 0.0 { step } else { 0.0 }
+            };
             let ratio = |i: usize, counts: &dyn Fn(f64) -> bool| {
                 let k = self.basis[i];
                 let d = change[i];
                 if d < 0.0 && counts(d) && self.lower[k].is_finite() {
                     Some((
-                        ((self.x[k] - self.lower[k]) / -d).max(0.0),
+                        step(self.x[k] - self.lower[k], -d),
                         k,
                         Some((i, Status::Lower)),
                     ))
                 } else if d > 0.0 && counts(d) && self.upper[k].is_finite() {
                     Some((
-                        ((self.upper[k] - self.x[k]) / d).max(0.0),
+                        step(self.upper[k] - self.x[k], d),
                         k,
                         Some((i, Status::Upper)),
                     ))
