@@ -13,6 +13,15 @@ All notable changes to this project are documented here. The format follows
   serde 1.0.219 and ts-rs 12.0.1. A project pinned to any of them builds cutup with that version, and until now
   only the newest were built.
 
+### Fixed
+
+- **Risk parity past its limit:** with risk budgets far more than 10¹⁴ apart, the decrease
+  the solver's line search asks for rounds away, and it accepted a step that left its iterate
+  exactly as it was. Every iteration after that repeated the last, each with a Cholesky
+  factorization, until the cap of 500, and only then returned the `NotConverged` the docs
+  promise. It now returns that at the first such step: after 7 iterations, not 500, with
+  budgets 10²⁰⁰ apart. No weights change, and no budgets that converged stop converging.
+
 ## [1.0.1] - 2026-12-01
 
 Four fixes and a golden corpus in the tests, with no change to the public API.
