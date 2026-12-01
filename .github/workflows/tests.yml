@@ -97,5 +97,8 @@ jobs:
       - name: Check with every feature
         run: cargo +1.85.0 check --all-features --lib --locked
 
+      - name: Check with serde alone
+        run: cargo +1.85.0 check --features serde --lib --locked
+
       - name: Check without features
         run: cargo +1.85.0 check --lib --locked
