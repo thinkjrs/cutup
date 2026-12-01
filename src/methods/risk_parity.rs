@@ -168,8 +168,9 @@ impl Returns {
     /// risk contributions `uᵢ(Cu)ᵢ = yᵢ(Σy)ᵢ` are the same. The weights are then `u / σ`,
     /// normalized. That makes the tolerances independent of each asset's units.
     ///
-    /// A step the line search accepts that leaves `y` exactly as it is fails the iteration
-    /// there: every later iteration would start from the same `y` and repeat it.
+    /// An iteration that comes back to an earlier one's `y` and `previous`, on which it
+    /// depends alone, fails there: it would repeat the same iterations to the cap. Budgets far
+    /// beyond 10¹⁴ apart can leave `y` standing still, or cycling among values an ulp apart.
     fn risk_budget_weights(
         cov: &DMatrix<f64>,
         budgets: &DVector<f64>,
@@ -216,9 +217,13 @@ impl Returns {
         #[cfg(test)]
         ITERATIONS.set(0);
         let mut previous = f64::INFINITY;
+        let mut repeats = Repeats::new();
         for _ in 0..500 {
             #[cfg(test)]
             ITERATIONS.set(ITERATIONS.get() + 1);
+            if repeats.check(&y, previous) {
+                return Err(failed(&y));
+            }
             let gradient = &sigma * &y - b.component_div(&y);
             let mut hessian = sigma.clone();
             for i in 0..n {
@@ -259,11 +264,6 @@ impl Returns {
                 if candidate.iter().all(|v| v.is_finite() && *v > 0.0)
                     && objective(&candidate) <= current - 0.25 * t * decrement
                 {
-                    // Accepted only because the decrease it asks for rounds away, as it does
-                    // with budgets far beyond 10¹⁴ apart.
-                    if candidate == y {
-                        return Err(failed(&y));
-                    }
                     y = candidate;
                     break;
                 }
@@ -277,6 +277,44 @@ impl Returns {
     }
 }
 
+/// Catches the Newton iteration coming back to a state it was in, after which it would repeat
+/// the same states to its cap. By Brent's method: the state at the 1st, 2nd, 4th, 8th, …
+/// iteration is kept, and each later one compared with it, which catches a cycle within a few
+/// times its length and the iterations before it, keeping only one state.
+struct Repeats {
+    kept: Option<(DVector<f64>, f64)>,
+    iterations: usize,
+    next: usize,
+}
+
+impl Repeats {
+    fn new() -> Self {
+        Repeats {
+            kept: None,
+            iterations: 0,
+            next: 1,
+        }
+    }
+
+    /// Whether `y` and `previous` are the state kept, which keeps them if this iteration is
+    /// one whose state is kept.
+    fn check(&mut self, y: &DVector<f64>, previous: f64) -> bool {
+        if self
+            .kept
+            .as_ref()
+            .is_some_and(|(kept, kept_previous)| kept == y && *kept_previous == previous)
+        {
+            return true;
+        }
+        self.iterations += 1;
+        if self.iterations == self.next {
+            self.kept = Some((y.clone(), previous));
+            self.next *= 2;
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,7 +322,7 @@ mod tests {
     use crate::test_support::{
         assert_weights_close, collinear_returns, full_rank_prices, rank_one_returns, risk_shares,
     };
-    use nalgebra::dmatrix;
+    use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -374,16 +412,40 @@ mod tests {
     }
 
     #[test]
-    fn test_risk_parity_stops_once_a_step_leaves_the_weights_as_they_are() {
+    fn test_risk_parity_stops_once_an_iteration_repeats() {
         // With budgets 10²⁰⁰ apart, the decrease the line search asks for rounds away within a
         // few iterations, and the step it then accepts leaves y exactly as it is. Every
-        // iteration after that would be the same one, so the solver stops at the first, not
-        // at its cap of 500.
+        // iteration after that would be the same one, so the solver stops once it sees one
+        // repeat, not at its cap of 500.
         let allocator = Returns::prices_matrix(full_rank_prices()).unwrap();
         let budgets = RiskParity::default().risk_budgets([1.0, 1e-200, 1.0].as_slice());
         assert_eq!(allocator.allocate(&budgets), Err(CutupError::NotConverged));
         let iterations = ITERATIONS.get();
         assert!((1..20).contains(&iterations), "{iterations}");
+    }
+
+    #[test]
+    fn a_cycle_is_caught_within_a_few_times_its_length_and_the_iterations_before_it() {
+        // The state at the 1st, 2nd, 4th and 8th check is kept, each in turn.
+        let caught = |state: &dyn Fn(usize) -> (f64, f64)| {
+            let mut repeats = Repeats::new();
+            (0..100).position(|i| {
+                let (y, previous) = state(i);
+                repeats.check(&dvector![y], previous)
+            })
+        };
+        // States 0 to 6, then 7, 8, 9 and 10 over and over: a cycle of 4 entered at the 8th
+        // check, whose state is kept and comes back at the 12th.
+        assert_eq!(
+            caught(&|i| ((if i < 7 { i } else { 7 + (i - 7) % 4 }) as f64, 0.0)),
+            Some(11)
+        );
+        // Standing still from the 6th check, at a state first kept at the 8th and seen again at
+        // the 9th.
+        assert_eq!(caught(&|i| (i.min(5) as f64, 0.0)), Some(8));
+        // Nothing repeats when either half of the state never does.
+        assert_eq!(caught(&|i| (i as f64, 0.0)), None);
+        assert_eq!(caught(&|i| (0.0, i as f64)), None);
     }
 
     #[test]
