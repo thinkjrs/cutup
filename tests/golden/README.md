@@ -11,7 +11,8 @@ orthogonal3/min_variance/caps_too_low err InfeasibleBounds { lower_sum: 0.0, upp
 ```
 
 A line is a case's name, then `ok` and the bits of each number it returned in hex, or `err` and
-the error. An `ok` with no numbers is a `None`.
+the error, or `text` and some text, such as the labels a labeled result carries. An `ok` with no
+numbers is a `None`.
 
 The reference tests check results against other implementations, to a tolerance. This checks
 that results don't move at all, which is what a refactor needs: the 1.1 releases in
