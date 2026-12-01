@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-11-30 · Current release: 1.0.0
+Status: agreed · Last updated: 2026-12-01 · Current release: 1.0.1
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -415,6 +415,24 @@ itself:
 6. `tgrs`, `tgrf`, `cargo publish`, the GitHub release, and the release's "As built" section
    here.
 
+### 1.0.1: the golden corpus and four fixes
+
+A patch ahead of 1.1: 1.1's first task changes no code, and its review found three bugs.
+
+As built:
+
+- **The golden corpus (#103):** task 1.1.1, with each number's bits recorded in place of a
+  hash, so a failure says which numbers moved and by how many ULPs. 1,074 cases, in one file
+  per target: macOS on arm64, Linux on x86_64 with FMA and AVX2, and wasm.
+- **Fixes:** a tie in the simplex method that broke differently by platform (#103), expected
+  returns of -0 and +0 (#104), a net target return the current weights already meet (#105),
+  and trading beside an asset of near-zero variance (#106).
+- **The release's checks:**
+  - the public API against 1.0.0: no change;
+  - mutation: 42 missed of 3,266 viable, all among 1.0.0's 48, and none on a line the fixes
+    changed. The golden corpus catches the other six;
+  - fuzzing: four targets for 30 minutes each, 51 million inputs between them, and no crash.
+
 ### 1.1: solver core, reports and limits (XL)
 
 Everything after it composes on this core, and reports and limits are what services and
@@ -451,7 +469,7 @@ Tasks:
 - **1.1.1 Golden corpus (M).** Inputs from the seeded generator and the fixtures' datasets,
   run through every method and family of settings, with each result's weights hashed bit for
   bit and committed per target. A test fails on any change, and regenerating needs a
-  CHANGELOG line. The hashes differ by target until 1.2.
+  CHANGELOG line. The hashes differ by target until 1.2. Shipped in 1.0.1.
 - **1.1.2 RFCs (S).** The report, limits and cancellation, and names for constraints, since a
   shadow price needs one: groups and linear rows get optional names.
 - **1.1.3 KKT checker and tolerance policy (M).** One module checking feasibility,
