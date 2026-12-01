@@ -862,9 +862,8 @@ fn solve_piecewise_in_units(
     let mut refused = vec![false; n];
     let mut released = None;
     // Where every variable was last freed at once, so that returning there without x moving
-    // is caught, and the multipliers of the last solve, for the release test there.
+    // is caught.
     let mut freed_at: Option<DVector<f64>> = None;
-    let mut multipliers_solved: Option<DVector<f64>> = None;
     let mut factoring = Factoring::new();
     let constraints = (e.abs(), b.abs());
 
@@ -882,15 +881,15 @@ fn solve_piecewise_in_units(
                 return Ok(x);
             }
             // Back at the same x, every variable blocked back at once. Steps never block the
-            // last free variable in a constraint, which fixes it, but one in none can block,
-            // at its optimum: the release test, with the last solve's multipliers, says
-            // whether x is optimal. A variable it releases that blocks back at once is
+            // last free variable in a constraint, which fixes it, so a variable in none
+            // blocked last, at its optimum, which the release test decides. No constraint
+            // has a free variable here but a slack, which only measures its row and pins the
+            // row's multiplier at zero, so the multipliers are zero: any that leave nothing
+            // wrong prove x optimal. A variable the test releases that blocks back at once is
             // refused, so the next return here can't release it again.
             if freed_at.as_ref() == Some(&x) {
-                let Some(multipliers) = &multipliers_solved else {
-                    return Err(CutupError::NotConverged);
-                };
-                match release(&wrong_rates(&x, &state, multipliers), &refused)? {
+                let multipliers = DVector::zeros(e.ncols());
+                match release(&wrong_rates(&x, &state, &multipliers), &refused)? {
                     Some((i, segment)) => {
                         state[i] = State::Free(segment);
                         released = Some(i);
@@ -981,7 +980,6 @@ fn solve_piecewise_in_units(
             // the held variables; its free variables' own part, Q_ff·x_f, is orthogonal to any
             // direction of zero curvature, so descent_ray leaves it out anyway.
             let direction = slack_steps(descent_ray(&q_free, &gradient_free, &e_free)?, None);
-            multipliers_solved = None;
             let (step, blocking, side) =
                 ratio_test(&x_free, &direction, &lower, &upper).ok_or(CutupError::Unbounded)?;
             for k in 0..indices.len() {
@@ -1000,7 +998,6 @@ fn solve_piecewise_in_units(
             continue;
         };
 
-        multipliers_solved = Some(multipliers.clone());
         let target = &x_free + delta;
 
         // Step toward the target, stopping where the first variable reaches an end of its
@@ -3031,6 +3028,15 @@ mod tests {
         let q = DMatrix::identity(2, 2);
         let x = solve_bounded(&q, &dvector![2.0, 3.0], &e, &b, &bounds, dvector![0.0, 0.0]);
         assert_eq!(x, Ok(dvector![1.0, 1.0]));
+        // −x on [0, 1], with no curvature: the free problem has no minimum, so x moves along a
+        // ray of zero curvature to its cap, and blocks back there the same way.
+        let (e, b) = (DMatrix::zeros(1, 0), DVector::zeros(0));
+        let bounds = Bounds::new(dvector![0.0], dvector![1.0]);
+        let (q, c) = (dmatrix![0.0], dvector![1.0]);
+        for start in [0.0, 0.5, 1.0] {
+            let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![start]);
+            assert_eq!(x, Ok(dvector![1.0]), "{start}");
+        }
     }
 
     #[test]
