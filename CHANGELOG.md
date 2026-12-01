@@ -16,11 +16,12 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - **Risk parity past its limit:** with risk budgets far more than 10¹⁴ apart, the decrease
-  the solver's line search asks for rounds away, and it accepted a step that left its iterate
-  exactly as it was. Every iteration after that repeated the last, each with a Cholesky
-  factorization, until the cap of 500, and only then returned the `NotConverged` the docs
-  promise. It now returns that at the first such step: after 7 iterations, not 500, with
-  budgets 10²⁰⁰ apart. No weights change, and no budgets that converged stop converging.
+  the solver's line search asks for rounds away. Its iterate then stood still, or cycled among
+  a few values an ulp apart, and the iteration repeated itself, each time with a Cholesky
+  factorization, until the cap of 500, before returning the `NotConverged` the docs promise.
+  It now returns that as soon as an iteration repeats an earlier one: after 9 iterations, not
+  500, for budgets 10²⁰⁰ apart, and within 25 for the cycles found near 10²⁸ apart. No weights
+  change, and no budgets that converged stop converging.
 
 ## [1.0.1] - 2026-12-01
 
