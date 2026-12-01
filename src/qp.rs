@@ -824,13 +824,47 @@ fn solve_piecewise_in_units(
         .iter()
         .map(|s| s.slopes.iter().fold(0.0f64, |m, s| m.max(s.abs())))
         .collect();
+    // The held variables that would lower the objective by moving into a segment next to
+    // theirs, each with that rate and the segment, given the multipliers of a solve.
+    let wrong_rates = |x: &DVector<f64>, state: &[State], multipliers: &DVector<f64>| {
+        let gradient = q * x - c;
+        let pushback = e * multipliers;
+        // Each rate is a difference of its own variable's terms: its row of Q times the
+        // largest variable, its linear term or its slopes, and its share of the multipliers.
+        // Not of the largest in the problem: in these units a variable of near-zero variance
+        // has a linear term, slopes and share that many times larger, next to which every
+        // other variable's rate would pass for rounding.
+        let largest = x.rows(0, originals).amax();
+        (0..n)
+            .filter(|&i| !fixed[i])
+            .filter_map(|i| {
+                let State::At(p) = state[i] else {
+                    return None;
+                };
+                let s = &segments[i];
+                let nu = gradient[i] + pushback[i];
+                let terms = q.row(i).amax() * largest + c[i].abs().max(slope_amax[i]);
+                let scale = terms.max(pushback[i].abs());
+                // The objective's rate of decrease moving up into segment p, and down into
+                // segment p − 1.
+                let up = (p < s.last()).then(|| -(nu + s.slopes[p]));
+                let down = (p > 0).then(|| nu + s.slopes[p - 1]);
+                match (up, down) {
+                    (Some(rate), _) if rate > 1e-9 * scale => Some((rate, i, p)),
+                    (_, Some(rate)) if rate > 1e-9 * scale => Some((rate, i, p - 1)),
+                    _ => None,
+                }
+            })
+            .collect::<Vec<(f64, usize, usize)>>()
+    };
     // Variables that were released and then blocked at once without x moving. Releasing them
     // again would loop, so they stay in the active set until x moves.
     let mut refused = vec![false; n];
     let mut released = None;
     // Where every variable was last freed at once, so that returning there without x moving
-    // stops instead of looping.
+    // is caught, and the multipliers of the last solve, for the release test there.
     let mut freed_at: Option<DVector<f64>> = None;
+    let mut multipliers_solved: Option<DVector<f64>> = None;
     let mut factoring = Factoring::new();
     let constraints = (e.abs(), b.abs());
 
@@ -841,15 +875,29 @@ fn solve_piecewise_in_units(
         let (solved, slacks) = split_slacks(&indices, originals);
         // Every variable is held, as when starting from a vertex. Freeing all of them lets the
         // steps below block back the ones that belong where they are, one per step; at an
-        // optimal vertex they block back onto it without x moving. Steps never block the last
-        // free variable, so getting here again at the same x means the solver can't make
-        // progress. Free slacks alone don't count: they only measure their rows.
+        // optimal vertex they block back onto it without x moving. Free slacks alone don't
+        // count: they only measure their rows.
         if solved.is_empty() {
             if fixed[..originals].iter().all(|&f| f) {
                 return Ok(x);
             }
+            // Back at the same x, every variable blocked back at once. Steps never block the
+            // last free variable in a constraint, which fixes it, but one in none can block,
+            // at its optimum: the release test, with the last solve's multipliers, says
+            // whether x is optimal. A variable it releases that blocks back at once is
+            // refused, so the next return here can't release it again.
             if freed_at.as_ref() == Some(&x) {
-                return Err(CutupError::NotConverged);
+                let Some(multipliers) = &multipliers_solved else {
+                    return Err(CutupError::NotConverged);
+                };
+                match release(&wrong_rates(&x, &state, multipliers), &refused)? {
+                    Some((i, segment)) => {
+                        state[i] = State::Free(segment);
+                        released = Some(i);
+                    }
+                    None => return Ok(x),
+                }
+                continue;
             }
             freed_at = Some(x.clone());
             for i in (0..n).filter(|&i| !fixed[i]) {
@@ -933,6 +981,7 @@ fn solve_piecewise_in_units(
             // the held variables; its free variables' own part, Q_ff·x_f, is orthogonal to any
             // direction of zero curvature, so descent_ray leaves it out anyway.
             let direction = slack_steps(descent_ray(&q_free, &gradient_free, &e_free)?, None);
+            multipliers_solved = None;
             let (step, blocking, side) =
                 ratio_test(&x_free, &direction, &lower, &upper).ok_or(CutupError::Unbounded)?;
             for k in 0..indices.len() {
@@ -951,6 +1000,7 @@ fn solve_piecewise_in_units(
             continue;
         };
 
+        multipliers_solved = Some(multipliers.clone());
         let target = &x_free + delta;
 
         // Step toward the target, stopping where the first variable reaches an end of its
@@ -1030,51 +1080,35 @@ fn solve_piecewise_in_units(
         }
 
         // Release the held variable that lowers the objective fastest by moving into a
-        // segment next to it, if any. A refused variable that would means x isn't optimal,
-        // but the solver can't make progress on it.
-        let gradient = q * &x - c;
-        let pushback = e * &multipliers;
-        // Each rate is a difference of its own variable's terms: its row of Q times the
-        // largest variable, its linear term or its slopes, and its share of the multipliers.
-        // Not of the largest in the problem: in these units a variable of near-zero variance
-        // has a linear term, slopes and share that many times larger, next to which every
-        // other variable's rate would pass for rounding.
-        let largest = x.rows(0, originals).amax();
-        let wrong: Vec<(f64, usize, usize)> = (0..n)
-            .filter(|&i| !fixed[i])
-            .filter_map(|i| {
-                let State::At(p) = state[i] else {
-                    return None;
-                };
-                let s = &segments[i];
-                let nu = gradient[i] + pushback[i];
-                let terms = q.row(i).amax() * largest + c[i].abs().max(slope_amax[i]);
-                let scale = terms.max(pushback[i].abs());
-                // The objective's rate of decrease moving up into segment p, and down into
-                // segment p − 1.
-                let up = (p < s.last()).then(|| -(nu + s.slopes[p]));
-                let down = (p > 0).then(|| nu + s.slopes[p - 1]);
-                match (up, down) {
-                    (Some(rate), _) if rate > 1e-9 * scale => Some((rate, i, p)),
-                    (_, Some(rate)) if rate > 1e-9 * scale => Some((rate, i, p - 1)),
-                    _ => None,
-                }
-            })
-            .collect();
-        let entering = wrong
-            .iter()
-            .filter(|&&(_, i, _)| !refused[i])
-            .max_by(|a, b| a.0.total_cmp(&b.0));
-        match entering {
-            Some(&(_, i, segment)) => {
+        // segment next to it, if any.
+        match release(&wrong_rates(&x, &state, &multipliers), &refused)? {
+            Some((i, segment)) => {
                 state[i] = State::Free(segment);
                 released = Some(i);
             }
-            None if wrong.is_empty() => return Ok(x),
-            None => return Err(CutupError::NotConverged),
+            None => return Ok(x),
         }
     }
     Err(CutupError::NotConverged)
+}
+
+/// The variable to release, and the segment to release it into, from the `wrong` rates of
+/// the held variables: the fastest of those not `refused`, or `None` at the optimum, where
+/// none is wrong. A refused variable that's wrong means `x` isn't optimal, but the solver
+/// can't make progress on it: [`CutupError::NotConverged`].
+fn release(
+    wrong: &[(f64, usize, usize)],
+    refused: &[bool],
+) -> Result<Option<(usize, usize)>, CutupError> {
+    let entering = wrong
+        .iter()
+        .filter(|&&(_, i, _)| !refused[i])
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    match entering {
+        Some(&(_, i, segment)) => Ok(Some((i, segment))),
+        None if wrong.is_empty() => Ok(None),
+        None => Err(CutupError::NotConverged),
+    }
 }
 
 /// How far past an end of its segment each free variable's `target` can be and still count as
@@ -2975,6 +3009,28 @@ mod tests {
         let (eigen, cutoff) = reduced_hessian(&k, &dmatrix![0.0; 1.0]).unwrap();
         assert_eq!(eigen.values, dvector![1.0]);
         assert_eq!(cutoff, 6.0 * f64::EPSILON);
+    }
+
+    #[test]
+    fn a_last_free_variable_in_no_constraint_can_end_at_its_bound() {
+        // ½x² − 2x on 0 ≤ x ≤ 1, alone: the optimum is the cap, where the objective still
+        // falls toward 2. Freed there, x blocks back at once, and with no constraint to keep
+        // it free, every variable is held again at the same x. That's the optimum, which the
+        // release test finds, not a solver that can't make progress.
+        let (e, b) = (DMatrix::zeros(1, 0), DVector::zeros(0));
+        let bounds = Bounds::new(dvector![0.0], dvector![1.0]);
+        let (q, c) = (dmatrix![1.0], dvector![2.0]);
+        for start in [0.0, 0.5, 1.0] {
+            let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![start]);
+            assert_eq!(x, Ok(dvector![1.0]), "{start}");
+        }
+        // Two such variables, pulled toward 2 and 3: from the origin x₁ reaches its cap first
+        // and x₀ next. Freed together at (1, 1), x₀ blocks back first and x₁ last.
+        let (e, b) = (DMatrix::zeros(2, 0), DVector::zeros(0));
+        let bounds = Bounds::new(dvector![0.0, 0.0], dvector![1.0, 1.0]);
+        let q = DMatrix::identity(2, 2);
+        let x = solve_bounded(&q, &dvector![2.0, 3.0], &e, &b, &bounds, dvector![0.0, 0.0]);
+        assert_eq!(x, Ok(dvector![1.0, 1.0]));
     }
 
     #[test]
