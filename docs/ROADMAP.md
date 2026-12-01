@@ -398,8 +398,10 @@ Sizes compare to 0.3.x releases: **S** like 0.3.3 (statistics and `clean`), **M*
 release that outgrows its theme splits.
 
 Each release lists its tasks, numbered within it: 1.1.1 is 1.1's first. A task is about one
-PR, with a size on the same scale. Task numbers aren't versions: a release ships as N.N.0 once
-its tasks are done, and patch versions stay bug fixes. Each release's last task is the release
+PR, with a size on the same scale. Task numbers aren't versions, and no task ships on its own:
+develop collects a release's PRs, and they ship together as N.N.0 once its tasks are done.
+Patches ship bug fixes on the way, a batch at a time: from develop while it has nothing new in
+the public API, and from a branch off main after that. Each release's last task is the release
 itself:
 
 1. The CHANGELOG entry under the release's one theme, and the README's features, method guide
@@ -432,6 +434,33 @@ As built:
   - mutation: 42 missed of 3,266 viable, all among 1.0.0's 48, and none on a line the fixes
     changed. The golden corpus catches the other six;
   - fuzzing: four targets for 30 minutes each, 51 million inputs between them, and no crash.
+
+### 1.0.2: the solver limits 0.3.13 left
+
+0.3.13's analysis left four limits in the solvers, listed in `ROADMAP-1.0.md`. Three are fixed
+here, before 1.1.6 moves the solvers, so that the move changes no bits. None changes what a
+method returns: no method reaches the first two, and the third returns the error its docs
+promise, only sooner. The fourth, the simplex method's tolerance, is 1.1.3's.
+
+Tasks:
+
+- **The active set's last free variable (S).** `qp.rs` returns `NotConverged` for a solvable
+  problem whose last free variable is in no equality constraint and has its optimum at a
+  bound, such as `½x² − 2x` on `0 ≤ x ≤ 1`: it frees every variable, blocks again with a step
+  of 0 and gives up. No method reaches it, since the budget is over every asset, but the
+  solver's docs promise the general problem.
+- **A linear program's range (S).** A variable whose finite bounds are more than `f64::MAX`
+  apart, such as −1.5e308 to 1.5e308, has a range that overflows, and where nothing else
+  blocks its step the program reads as unbounded. No method passes such bounds: weights
+  resolve into [0, 1], or to ±∞ with `allow_short`, and group limits start at 0.
+- **Risk parity past its limit (S).** With budgets more than about 10¹⁴ apart, it repeats an
+  iteration that no longer moves the weights until its cap of 500, then returns the
+  `NotConverged` its docs promise. It returns that as soon as they stop moving.
+- **The dependency floors in CI (S).** A job that resolves the direct dependencies to their
+  declared minimums and checks the library on 1.85 with every feature and with none. It leaves
+  the test dependencies out, since serde_json 1.0.154 needs serde 1.0.220, past the library's
+  floor of 1.0.219. CI only.
+- **Release.** The checks, one mutation run and one fuzz campaign, as for 1.0.1.
 
 ### 1.1: solver core, reports and limits (XL)
 
@@ -474,7 +503,10 @@ Tasks:
   shadow price needs one: groups and linear rows get optional names.
 - **1.1.3 KKT checker and tolerance policy (M).** One module checking feasibility,
   stationarity, dual feasibility and complementary slackness for QP and LP solutions, under
-  one scale-aware tolerance policy, in place of each solver's own checks in the tests.
+  one scale-aware tolerance policy, in place of each solver's own checks in the tests. The
+  policy also settles the simplex method's tolerance, which 0.3.13 left: it ignores a change
+  at or below 1e-9 of its column's largest, so a program with a coefficient of 1e-9 beside one
+  of 1 ends 2e-10 past a bound with an objective 2% off, as a test pins.
 - **1.1.4 Testkit crate (S).** `test_support.rs` becomes `cutup-testkit` (`publish = false`):
   generators, fixture loaders and the KKT checker, for the tests, the benchmarks and the fuzz
   targets.
