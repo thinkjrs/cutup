@@ -654,10 +654,14 @@ impl ReturnRange {
     /// [`ReturnRange::new`] without groups.
     fn filled(mu: &DVector<f64>, bounds: &qp::Bounds) -> Self {
         // Stable sorts, so that ties are filled in column order, as argmin and argmax pick.
+        // `total_cmp` puts -0 before +0, so each expected return is compared plus 0, which
+        // turns a -0 into +0 and leaves every other value as it is: they're a tie, as `<` has
+        // them.
+        let order = |i: usize, j: usize| (mu[i] + 0.0).total_cmp(&(mu[j] + 0.0));
         let mut ascending: Vec<usize> = (0..mu.len()).collect();
-        ascending.sort_by(|&i, &j| mu[i].total_cmp(&mu[j]));
+        ascending.sort_by(|&i, &j| order(i, j));
         let mut descending: Vec<usize> = (0..mu.len()).collect();
-        descending.sort_by(|&i, &j| mu[j].total_cmp(&mu[i]));
+        descending.sort_by(|&i, &j| order(j, i));
         // What the raises' rounding can leave of the budget, as a sum of weights is held to: ten
         // caps of 0.1 leave 1.4e-16 of it.
         let spent = qp::sum_rounding(mu.len(), 1.0);
@@ -1185,6 +1189,22 @@ mod tests {
             mu.dot(&w)
         );
         w
+    }
+
+    #[test]
+    fn test_expected_returns_of_minus_and_plus_zero_are_a_tie() {
+        // -0 and +0 are the same expected return, so they fill in column order, as any tie
+        // does. `total_cmp` alone puts -0 first, and a target between them and the highest
+        // would start in the second asset rather than the first.
+        let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
+        for signs in [[-0.0, 0.0], [0.0, -0.0], [-0.0, -0.0]] {
+            let signed = dvector![signs[0], signs[1], 0.01];
+            assert_eq!(
+                start(&signed, &unit, 0.005),
+                start(&dvector![0.0, 0.0, 0.01], &unit, 0.005),
+                "{signs:?}"
+            );
+        }
     }
 
     #[test]
