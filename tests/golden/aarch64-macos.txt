@@ -304,7 +304,7 @@ orthogonal3/mean_variance/transaction_costs ok 3fe1414141414141 3fd5555555555555
 orthogonal3/mean_variance/transaction_costs_per_asset ok 3fe2626262626262 3fd5555555555555 3fb797979797979c
 orthogonal3/mean_variance/max_turnover ok 3fdeeeeeeeeeeeed 3fd5555555555555 3fc777777777777b
 orthogonal3/mean_variance/turnover_penalty ok 3fe7bbba486c28c3 3fca4e8aa077e32a 3fab0a30f75de718
-orthogonal3/mean_variance/target_return_costs err TargetReturnOutOfRange { target_return: 0.0, lowest: -inf, highest: -5.551115123125783e-20 }
+orthogonal3/mean_variance/target_return_costs ok 3fd5555555555555 3fd5555555555555 3fd5555555555555
 orthogonal3/mean_variance/target_return_max_turnover ok 3fdeeeeeeeeeeeec 3fd5555555555555 3fc7777777777781
 orthogonal3/mean_variance/target_return_turnover_penalty ok 3fe5b9d265da9702 3fd0022f3d9397b0 3fb228afdadce932
 orthogonal3/mean_variance/target_return_groups ok 3fe0000000000000 3fd999999999999a 3fb999999999999a

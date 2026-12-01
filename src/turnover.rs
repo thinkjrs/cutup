@@ -470,9 +470,14 @@ fn highest_net_return(
     match trades.solve(&cost)? {
         lp::Outcome::Optimal(solution) => {
             let w = solution.x.rows(0, n).into_owned();
+            // The net return rounds with its terms. And the program meets the budget exactly
+            // only by trading what rounding leaves of it, at up to the dearest cost: with
+            // expected returns of 0 that trade is the whole net return, and weights that net
+            // a target exactly, such as the current ones, would read as out of reach.
+            let budget = costs.amax() * qp::sum_rounding(n, 1.0);
             Ok((
                 -solution.objective,
-                1e-12 * net_terms(mu, costs, current, &w),
+                1e-12 * net_terms(mu, costs, current, &w) + budget,
             ))
         }
         lp::Outcome::Unbounded => Ok((f64::INFINITY, 0.0)),
@@ -1448,7 +1453,12 @@ mod tests {
         let (highest, rounding) =
             highest_net_return(&current, (&mu, &costs), &bounds, f64::INFINITY).unwrap();
         assert!((highest - 0.00176).abs() < 1e-15, "{highest}");
-        assert!((rounding - 1e-12 * 0.00304).abs() < 1e-24, "{rounding}");
+        // With the cost of trading what rounding leaves of the budget.
+        let budget = 0.0004 * qp::sum_rounding(3, 1.0);
+        assert!(
+            (rounding - (1e-12 * 0.00304 + budget)).abs() < 1e-24,
+            "{rounding}"
+        );
         let method = |target| {
             MeanVariance::target_return(target)
                 .current_weights([0.2, 0.3, 0.5])
@@ -1459,6 +1469,32 @@ mod tests {
             method(highest + 2.0 * rounding).allocate(&allocator()),
             Err(CutupError::TargetReturnOutOfRange { .. })
         ));
+    }
+
+    #[test]
+    fn a_target_the_current_weights_meet_is_reachable_with_returns_of_zero() {
+        // Every mean is exactly 0, so not trading nets exactly 0, and so does any target of 0.
+        // But the program meets the budget only by trading what rounding leaves of it, which
+        // costs about 5.5e-20 here, and with no return to the net there's nothing else for the
+        // rounding allowed to scale with: the current weights read as out of reach.
+        let data = Returns::new(&[
+            [0.01, 0.02, 0.04],
+            [-0.01, 0.02, -0.04],
+            [0.01, -0.02, -0.04],
+            [-0.01, -0.02, 0.04],
+        ])
+        .unwrap();
+        let third = 1.0 / 3.0;
+        let method = MeanVariance::target_return(0.0)
+            .current_weights([third; 3])
+            .transaction_costs(0.0005);
+        let weights = data.allocate(&method).unwrap();
+        for w in weights.iter() {
+            assert!((w - third).abs() < 1e-15, "{weights:?}");
+        }
+        // With no turnover at all, the current weights themselves.
+        let kept = data.allocate(&method.max_turnover(0.0)).unwrap();
+        assert_eq!(kept.as_slice(), &[third; 3]);
     }
 
     #[test]
