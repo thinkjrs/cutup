@@ -24,6 +24,11 @@ All notable changes to this project are documented here. The format follows
   could return a different one of them on another platform or Rust version. A step of zero is
   now always +0. Only which optimum such a problem returns changes, never how good it is. The
   golden corpus found it: `MinMad` below 0 on a dataset with fewer periods than assets.
+- **Expected returns of -0 and +0:** a target return without groups fills the ends of its
+  range in order of expected return, ties in column order, but sorted with `total_cmp`, which
+  puts -0 before +0. So expected returns of `[-0.0, 0.0, 0.01]` could start a target between
+  the ends in another asset than `[0.0, 0.0, 0.01]` would, and end at other weights where the
+  optimum isn't unique, or with other last bits where it is. A -0 and a +0 are now a tie.
 
 ## [1.0.0] - 2026-11-30
 
