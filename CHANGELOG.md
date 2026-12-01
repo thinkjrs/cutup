@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - CI checks that cutup builds, on Rust 1.85 with every feature, with `serde` alone and with
   none, at the oldest versions of its dependencies that `Cargo.toml` allows: nalgebra 0.33.2,
-  serde 1.0.219 and ts-rs 12.0.1. A project pinned to any of them builds cutup with that version, and until now
-  only the newest were built.
+  serde 1.0.219 and ts-rs 12.0.1. A project pinned to any of them builds cutup with that
+  version, and until now only the newest were built.
 
 ### Fixed
 
