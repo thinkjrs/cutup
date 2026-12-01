@@ -29,6 +29,13 @@ All notable changes to this project are documented here. The format follows
   overflows, still reads as unbounded, as one at an infinite bound does. No method passes such
   bounds, since weights resolve into [0, 1], or to ±∞ with `allow_short`, so no result
   changes.
+- **The active-set solver's last free variable:** a solvable problem whose last free variable
+  is in no equality constraint and has its optimum at a bound, such as `½x² − 2x` on
+  `0 ≤ x ≤ 1`, returned `NotConverged`. Freed at the optimum, the variable blocked back at
+  once, and with every variable held again at the same point, the solver gave up. It now runs
+  the optimality test there that ends every other solve. No method reaches it: each keeps a
+  variable of a constraint free, the budget's or, for the max-ratio methods, their one
+  constraint's. So no result changes.
 
 ## [1.0.1] - 2026-12-01
 
