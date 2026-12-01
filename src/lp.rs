@@ -705,9 +705,10 @@ impl Problem {
                 .is_finite()
                 .then(|| (self.upper[j] - self.lower[j], j, None));
             // A step is never negative, and a step of zero is +0. `total_cmp` puts -0 before
-            // +0, and `f64::max(-0.0, 0.0)` is either zero depending on the platform and the
-            // compiler: -0 on x86_64 with Rust 1.92, +0 on arm64. A -0 step would win a tie
-            // that the lowest index should, and the same problem could end at another vertex.
+            // +0, and `f64::max(-0.0, 0.0)` is either zero depending on the target, the
+            // compiler and the optimization level: -0 unoptimized on x86_64 and wasm with Rust
+            // 1.92, +0 on arm64. A -0 step would win a tie that the lowest index should, and
+            // the same problem could end at another vertex.
             let step = |gap: f64, rate: f64| {
                 let step = gap / rate;
                 if step > 0.0 { step } else { 0.0 }
