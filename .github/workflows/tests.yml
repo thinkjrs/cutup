@@ -58,3 +58,44 @@ jobs:
       - name: Run ignored tests optimized
         if: matrix.rust == 'stable'
         run: cargo test --release --all-features --lib -- --ignored
+
+  # The oldest versions of cutup's own dependencies that Cargo.toml allows, which a project
+  # pinned to any of them builds cutup with. The lock file has the newest, so this is the only
+  # check that a floor, such as nalgebra's 0.33.2, still builds. Only the direct dependencies
+  # go to their minimums: their own floors are theirs to keep. The test dependencies are left
+  # out, as they are from any build that depends on cutup, and serde_json 1.0.154 needs a
+  # newer serde than cutup's floor of 1.0.219.
+  minimal-versions:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Nightly for the resolver's -Z direct-minimal-versions. The checks run on the MSRV.
+      - name: Set up Rust nightly
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly
+
+      - name: Set up Rust 1.85.0
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.85.0
+
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+
+      - name: Leave out the test dependencies
+        run: cargo hack --remove-dev-deps
+
+      - name: Resolve the direct dependencies to their minimums
+        run: cargo +nightly update -Z direct-minimal-versions
+
+      - name: Check with every feature
+        run: cargo +1.85.0 check --all-features --lib --locked
+
+      - name: Check without features
+        run: cargo +1.85.0 check --lib --locked
