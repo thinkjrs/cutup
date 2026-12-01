@@ -32,7 +32,7 @@ the same seed, as CI does:
 PROPTEST_RNG_SEED=20261126 cargo mutants -j 4
 ```
 
-The whole crate has 4,182 mutants and takes about 2 hours on GitHub's eight
+The whole crate has 4,190 mutants and takes about 2 hours on GitHub's eight
 jobs. A mutant that makes a solver loop forever times out, which counts as
 caught.
 Run it on an otherwise idle machine: on a busy one, caught and missed mutants
@@ -57,12 +57,12 @@ GitHub runs scheduled workflows from `main` only.
 
 Full runs, on the code as it was at each:
 
-| Outcome | 0.3.2 | 0.3.12 | 0.3.13 |
-| --- | --- | --- | --- |
-| Caught | 1,389 | 2,889 | 3,173 |
-| Timed out | 19 | 34 | 37 |
-| Missed | 187 | 142 | 49 |
-| Unviable: doesn't compile | 563 | 1,995 | 923 |
+| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 |
+| --- | --- | --- | --- | --- |
+| Caught | 1,389 | 2,889 | 3,173 | 3,187 |
+| Timed out | 19 | 34 | 37 | 37 |
+| Missed | 187 | 142 | 49 | 42 |
+| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 |
 
 - **0.3.2** was the first, after the tests added with this setup. Before them
   it had 104 missed and 209 timed out, most of which were slow tests on a busy
@@ -72,34 +72,34 @@ Full runs, on the code as it was at each:
   were in files that hadn't changed since 0.3.11's run, which caught them.
 - **0.3.13** is seeded. A run before its tests, on the same code, missed 143.
   Tests for 95 of those brought it to 49, and one of the 49 was caught by a
-  test added after the run, which leaves the 48 below.
+  test added after the run, which left 48. 1.0.0's run missed the same 48.
+- **1.0.1** adds the golden corpus, which compares every result bit for bit.
+  It catches six of those 48, each of which moves a result only in its last
+  bits or the sign of a zero, and leaves the 42 below. Every mutant on a line
+  that 1.0.1's fixes changed is caught.
 
 ## Known survivors
 
-48 of the 3,259 viable mutants survive, so 98.5% are caught. None of them can
+42 of the 3,266 viable mutants survive, so 98.7% are caught. None of them can
 change a result, and each is one of these kinds:
 
-- **An exact boundary: 21.** `<` for `<=`, or `>` for `>=`, where the two
+- **An exact boundary: 20.** `<` for `<=`, or `>` for `>=`, where the two
   differ only when a value lands exactly on the other side, and it either
   can't or nothing changes when it does. A sum of bounds of exactly 1 is
   divided by 1. A change of exactly 0 in the simplex method never counts. A
   noise threshold in `max_sharpe` is never 0. Risk parity compares a power of
   two with 1e-10, which isn't one.
-- **The path, not the result: 10.** Which of two valid cuts `MinCdar` adds
-  in a round, and how risk parity scales its start, accepts a step length or
-  gives up on a line search. Each changes how the solver reaches its optimum,
-  or how many rounds that takes, and not the optimum: risk parity's is
-  unique. They move a result only past its documented limit, budgets more
-  than about 1e14 apart, where rounding already decides it.
+- **The path, not the result: 7.** Which of two valid cuts `MinCdar` adds
+  in a round, and how risk parity accepts a step length or gives up on a line
+  search. Each changes how the solver reaches its optimum, or how many rounds
+  that takes, and not the optimum: risk parity's is unique. They move a result
+  only past its documented limit, budgets more than about 1e14 apart, where
+  rounding already decides it.
 - **A value that can't occur, or one nothing reads: 13.** Spare slots in the
   clustering's buffers, and distances it rewrites for clusters it has
   retired. A `sign` in the simplex method that's only ever 1 or −1, and its
   artificial variables, already 0 where one would be set to 0. A multiplier
   in the active-set solver that's still its initial 0 where it's read.
-- **An invariance: 2.** `max_sharpe` negates `Σ⁺1` and `Σ⁺(μ − r_f)`
-  together, and every use is a ratio of the two, an absolute value, or
-  normalized by its own sum. Risk parity starts from `1/√v` of a correlation
-  matrix's diagonal, which is 1.
 - **A guard another check covers: 2.** `risk_budgets` and `expected_returns`
   of the wrong length are rejected when they're resolved, before the length
   check in the method itself.
@@ -109,6 +109,14 @@ tolerance, which variables the simplex method starts at an upper bound, when
 it switches to Bland's rule, how the active-set solver counts a step as having
 moved, iteration caps, a tie in the gap statistic, and the scale
 `MaxDiversification` divides its volatilities by.
+
+From 1.0.1 the golden corpus also catches the two invariances 0.3.13 listed:
+`max_sharpe` negates `Σ⁺1` and `Σ⁺(μ − r_f)` together, which turns a 0 it
+reports into −0, and risk parity starts from `1/√v` of a correlation matrix's
+diagonal, which is 1 only to rounding. It catches three of the paths too, how
+risk parity scales its budgets and its start and when it stops, and one exact
+boundary: the sign the simplex method gives an artificial variable whose
+residual is exactly 0.
 
 ## Lines no test runs
 
