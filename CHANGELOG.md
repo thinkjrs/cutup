@@ -25,8 +25,10 @@ All notable changes to this project are documented here. The format follows
 - **A linear program's variable with bounds more than `f64::MAX` apart,** such as −1.5e308 to
   1.5e308: its range overflowed to infinity, and where nothing else blocked it, the simplex
   method read the program as unbounded rather than stopping the variable at its other bound.
-  No method passes such bounds, since weights resolve into [0, 1], or to ±∞ with
-  `allow_short`, so no result changes.
+  An optimum that's then past what an f64 holds, with an objective or a variable that
+  overflows, still reads as unbounded, as one at an infinite bound does. No method passes such
+  bounds, since weights resolve into [0, 1], or to ±∞ with `allow_short`, so no result
+  changes.
 
 ## [1.0.1] - 2026-12-01
 
