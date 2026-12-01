@@ -36,6 +36,17 @@ All notable changes to this project are documented here. The format follows
   puts -0 before +0. So expected returns of `[-0.0, 0.0, 0.01]` could start a target between
   the ends in another asset than `[0.0, 0.0, 0.01]` would, and end at other weights where the
   optimum isn't unique, or with other last bits where it is. A -0 and a +0 are now a tie.
+- **Trading beside an asset of near-zero variance:** with a turnover cap, a turnover penalty or
+  transaction costs, the solver moves a weight off its current value only if that improves the
+  objective by more than `1e-9` of its terms, and it measured every weight against the largest
+  linear term and the steepest slope of any asset. In the solver's units, where every variance
+  is 1, an asset of near-zero variance has those far larger, and next to it the other weights'
+  improvements passed for rounding. On `scales4`, whose volatilities run from 1e-2 to 1e-10,
+  mean-variance with a cap of 0.3 kept the current weights at a utility of −7.10e-4, where
+  trading reaches −2.81e-4, costs of 0.0014 kept them too, and min variance with a cap stopped
+  short of its optimum. Each weight is now measured against its own terms. Five of the golden
+  corpus's turnover cases on `scales4` move, each to the optimum, as Clarabel and exact
+  arithmetic confirm.
 
 ## [1.0.0] - 2026-11-30
 
