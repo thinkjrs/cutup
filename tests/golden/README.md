@@ -20,16 +20,26 @@ change a single result.
 
 ## One file per target
 
-A platform's maths library rounds `exp`, `ln` and the like its own way, so a result can differ
-in its last bits from one platform to another. Each target has its own file:
+A result can differ in its last bits from one platform to another, for two reasons:
+
+- A platform's maths library rounds `exp`, `ln` and the like its own way.
+- nalgebra hands larger matrix products, such as `prices10x60`'s covariance, to matrixmultiply,
+  which picks its kernel when it runs. The kernels for arm64, and for x86_64 with FMA and AVX2,
+  fuse each multiply and add. The one wasm runs doesn't, and that's most of the cases where
+  `wasm32.txt` differs.
+
+So each target has its own file:
 
 | File | Target | Checked by |
 | --- | --- | --- |
 | `aarch64-macos.txt` | macOS on Apple silicon | local runs |
-| `x86_64-linux.txt` | Linux on x86_64 | CI's tests, coverage and mutants |
+| `x86_64-linux.txt` | Linux on x86_64 with glibc, on a CPU with FMA and AVX2 | CI's tests, coverage and mutants |
 | `wasm32.txt` | `wasm32-unknown-unknown` | CI's wasm job |
 
-A target without a file skips the check.
+On a target not in the table, such as x86_64 macOS or arm64 Linux, the test shows as ignored.
+On x86_64 Linux without FMA and AVX2, such as under emulation or on a virtual machine's
+baseline CPU, it passes without checking. Every file in the table has to exist, since each
+target's build includes all three.
 
 ## When it may change
 
@@ -42,13 +52,20 @@ Only when a result is meant to change:
 The PR says which cases changed and why, and so does the CHANGELOG, with which inputs move. A
 refactor never changes it.
 
+The platform can also change under it: a new runner image's glibc, or a new Rust's `libm` on
+wasm, can round `exp` and `ln` differently. Then only that target's file changes, and the PR
+says which update moved it.
+
 ## Updating it
 
-When the check fails, it lists each case that changed, which of its numbers, and by how many
-ULPs, then prints the whole corpus for the target it ran on.
+When the check fails, it lists each case that changed: how many of its numbers did, and the
+first of them, before and after, and how many ULPs apart. Then it prints the whole corpus for
+the target it ran on.
 
 - **The target you're on:** `CUTUP_GOLDEN_UPDATE=1 cargo test --test golden` rewrites its file.
 - **wasm,** which has no file system:
   `CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner cargo test --target wasm32-unknown-unknown --test golden`
   prints the corpus when it fails, indented. Copy it into `wasm32.txt` without the indent.
 - **A target you can't run,** such as CI's Linux: copy the corpus from the failing job's log.
+- **macOS,** which no CI job runs: when results change, regenerate `aarch64-macos.txt` on a Mac
+  with Apple silicon, or the next run there fails on cases that have nothing to do with it.
