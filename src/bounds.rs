@@ -654,14 +654,14 @@ impl ReturnRange {
     /// [`ReturnRange::new`] without groups.
     fn filled(mu: &DVector<f64>, bounds: &qp::Bounds) -> Self {
         // Stable sorts, so that ties are filled in column order, as argmin and argmax pick.
-        // `total_cmp` puts -0 before +0, so each expected return is compared plus 0, which
-        // turns a -0 into +0 and leaves every other value as it is: they're a tie, as `<` has
-        // them.
-        let order = |i: usize, j: usize| (mu[i] + 0.0).total_cmp(&(mu[j] + 0.0));
+        // `total_cmp` puts -0 before +0, so the sorts compare each expected return plus 0,
+        // which turns a -0 into +0 and leaves every other value as it is: they're a tie, as
+        // `<` has them.
+        let key: Vec<f64> = mu.iter().map(|&m| m + 0.0).collect();
         let mut ascending: Vec<usize> = (0..mu.len()).collect();
-        ascending.sort_by(|&i, &j| order(i, j));
+        ascending.sort_by(|&i, &j| key[i].total_cmp(&key[j]));
         let mut descending: Vec<usize> = (0..mu.len()).collect();
-        descending.sort_by(|&i, &j| order(j, i));
+        descending.sort_by(|&i, &j| key[j].total_cmp(&key[i]));
         // What the raises' rounding can leave of the budget, as a sum of weights is held to: ten
         // caps of 0.1 leave 1.4e-16 of it.
         let spent = qp::sum_rounding(mu.len(), 1.0);
