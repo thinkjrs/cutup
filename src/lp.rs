@@ -496,10 +496,17 @@ impl Problem {
     ) -> Result<(Outcome, Option<Basis>), CutupError> {
         Ok(match self.minimize(cost, start)? {
             None => (Outcome::Unbounded, None),
-            Some(y) => (
-                Outcome::Optimal(self.solution(c, &y, scales)),
-                self.basis_of(c.len()),
-            ),
+            Some(y) => {
+                let solution = self.solution(c, &y, scales);
+                // An optimum past what f64 holds, which bounds more than `f64::MAX` apart can
+                // reach, reads as unbounded, as one at an infinite bound does in
+                // [`unconstrained`].
+                if solution.objective.is_finite() && solution.x.iter().all(|v| v.is_finite()) {
+                    (Outcome::Optimal(solution), self.basis_of(c.len()))
+                } else {
+                    (Outcome::Unbounded, None)
+                }
+            }
         })
     }
 
@@ -759,8 +766,12 @@ impl Problem {
                 // With nothing else to block the step, only a change that small stops it
                 // running off without limit, and the eta matrices' rounding can make one where
                 // the change is nothing: then pivoting on it leaves the basis singular. So such
-                // a block, like unboundedness, counts only from fresh factors.
-                if blocking.is_none() && !factors.etas.is_empty() {
+                // a block, like unboundedness, counts only from fresh factors. An entering
+                // variable's range that overflows blocks only if nothing else does, so it
+                // counts as nothing blocking here.
+                if blocking.is_none_or(|(step, _, _)| step.is_infinite())
+                    && !factors.etas.is_empty()
+                {
                     factors = Factors::new(&self.a, &self.basis);
                     continue;
                 }
@@ -779,6 +790,12 @@ impl Problem {
                 factors = Factors::new(&self.a, &self.basis);
                 continue;
             };
+            // Nor does a step of infinity, where only an overflowing range blocks: the same
+            // rounding could hide a change that stops it sooner.
+            if step.is_infinite() && !factors.etas.is_empty() {
+                factors = Factors::new(&self.a, &self.basis);
+                continue;
+            }
 
             // A step stalls when the leaving variable moves within rounding of nothing. The
             // basic variables are recomputed each pivot, so even a degenerate step comes out
@@ -1204,6 +1221,21 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(solution.x.as_slice(), &[1.5e308, 1.0]);
+    }
+
+    #[test]
+    fn an_optimum_past_what_f64_holds_reads_as_unbounded() {
+        // As above, x₀ stops at its cap of 1.5e308. With a cost of −2 the objective there is
+        // −3e308, and with x₁ free and a row 2x₀ − x₁ = 0, x₁ is 3e308. Neither optimum is
+        // finite in f64, so each program reads as unbounded, as one at an infinite bound does.
+        let (lower, upper) = (dvector![-1.5e308, 0.0], dvector![1.5e308, INF]);
+        let a = dmatrix![0.0, 1.0];
+        let outcome = solve(&dvector![-2.0, 0.0], &a, &dvector![1.0], &lower, &upper);
+        assert_eq!(outcome, Ok(Outcome::Unbounded));
+        let (lower, upper) = (dvector![-1.5e308, -INF], dvector![1.5e308, INF]);
+        let a = dmatrix![2.0, -1.0];
+        let outcome = solve(&dvector![-1.0, 0.0], &a, &dvector![0.0], &lower, &upper);
+        assert_eq!(outcome, Ok(Outcome::Unbounded));
     }
 
     #[test]
