@@ -2279,6 +2279,12 @@ mod tests {
         // tolerance or below it, and would reach the floor at 9.5. But at 9.7, as at 10, it's
         // within rounding of 1000, so it doesn't block, though the third's blocking has the
         // ratio test taken again.
+        //
+        // So x₀ ends at 9.7 where the optimum is 9.5, an objective 2% off, and that's within
+        // the tolerance policy, [`crate::kkt`]'s. The second slack ends 2e-10 below its floor,
+        // 2e-13 of it, and at 1e-9 per unit that much of the slack is 0.2 of x₀: the row holds
+        // x₀ only as closely as rounding holds the slack. scipy's HiGHS, held to an absolute
+        // 1e-7, returns 10.
         for (change, above) in [(1e-9, 9.5e-9), (5e-10, 4.75e-9)] {
             let x = raised(
                 [1.0, change, 1e-10],
@@ -2287,7 +2293,33 @@ mod tests {
                 ([0.0, 1000.0, 0.0], [INF; 3]),
             );
             assert!((x[0] - 9.7).abs() < 1e-9, "{change}: {x}");
+            let below = 1000.0 - x[2];
+            assert!(
+                below > 0.0 && below <= crate::kkt::TOLERANCE * 1000.0,
+                "{below}"
+            );
         }
+    }
+
+    #[test]
+    fn solved_from_scratch_the_program_a_tiny_change_misses_reaches_its_optimum() {
+        // The last test's program, from phase 1 rather than the slacks' basis, ends at 9.5,
+        // to the data's rounding: 1000 + 9.5e-9 holds 9.5e-9 only to about 1e-13, which is
+        // 1e-4 of x₀.
+        let c = dvector![-1.0, 0.0, 0.0, 0.0];
+        let a = dmatrix![
+            1.0, 1.0, 0.0, 0.0;
+            1e-9, 0.0, 1.0, 0.0;
+            1e-10, 0.0, 0.0, 1.0
+        ];
+        let b = dvector![10.0, 1000.0 + 9.5e-9, 9.7e-10];
+        let (lower, upper) = (
+            dvector![0.0, 0.0, 1000.0, 0.0],
+            DVector::from_element(4, INF),
+        );
+        let solution = optimal(solve(&c, &a, &b, &lower, &upper).unwrap());
+        assert!((solution.x[0] - 9.5).abs() < 1e-4, "{:?}", solution.x);
+        assert_optimal(&solution, (&c, &a, &b), (&lower, &upper));
     }
 
     /// The problem [`Problem::minimize`] leaves after [`STALL`] pivots and then running off
