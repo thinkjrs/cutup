@@ -1902,27 +1902,15 @@ mod tests {
         (lower, upper): (&DVector<f64>, &DVector<f64>),
     ) {
         let x = &solution.x;
-        let scale = a.amax() * x.amax().max(1.0) + b.amax().max(1.0);
-        assert!((a * x - b).amax() <= 1e-9 * scale, "infeasible: {x:?}");
+        let residuals = crate::kkt::linear((c, a, b), (lower, upper), x, &solution.y);
+        assert!(residuals.within_tolerance(), "{residuals:?} at {x:?}");
+        // The objective it reports is the dual's, bᵀy plus each reduced cost at its variable,
+        // to the policy's tolerance of their terms: with a large y, far larger than it.
         let reduced = c - a.transpose() * &solution.y;
-        let tolerance = 1e-9 * (c.amax() + a.amax() * solution.y.amax()).max(1.0);
-        let mut dual = b.dot(&solution.y);
-        for j in 0..x.len() {
-            assert!(
-                x[j] >= lower[j] - 1e-12 && x[j] <= upper[j] + 1e-12,
-                "x{j} out of bounds"
-            );
-            let at_lower = (x[j] - lower[j]).abs() <= 1e-9 * scale;
-            let at_upper = (x[j] - upper[j]).abs() <= 1e-9 * scale;
-            match (at_lower, at_upper) {
-                (true, true) => {}
-                (true, false) => assert!(reduced[j] >= -tolerance, "x{j}: {}", reduced[j]),
-                (false, true) => assert!(reduced[j] <= tolerance, "x{j}: {}", reduced[j]),
-                (false, false) => assert!(reduced[j].abs() <= tolerance, "x{j}: {}", reduced[j]),
-            }
-            dual += reduced[j] * x[j];
-        }
-        assert!((dual - solution.objective).abs() <= 1e-9 * scale * c.amax().max(1.0));
+        let dual = b.dot(&solution.y) + reduced.dot(x);
+        let terms = b.abs().dot(&solution.y.abs()) + reduced.abs().dot(&x.abs());
+        let gap = (dual - solution.objective).abs();
+        assert!(gap <= crate::kkt::TOLERANCE * terms, "{gap} of {terms}");
     }
 
     /// A program: its costs, rows, right-hand sides, and lower and upper bounds.
