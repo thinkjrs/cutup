@@ -77,5 +77,7 @@ jobs:
           toolchain: stable
           components: rustfmt
 
+      # --all takes in the testkit, a path dependency outside the workspace. Its modules are
+      # the unit tests', in src/test_support, but its lib.rs is its own.
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
