@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **One check of a solution's optimality conditions,** for both solvers, in the tests:
+  feasibility, stationarity, the multipliers' signs and complementary slackness, each relative
+  to the size of the terms it's a difference of, and all held to one tolerance, 1e-9. It
+  replaces the simplex method's own check and min variance's, and runs on 400 random
+  quadratic programs with every kind of bound and row. It also settles a case 0.3.13 left:
+  from a basis where a change at the simplex method's pivot tolerance should block, a program
+  ends 2e-13 of a bound past it with an objective 2% off. That's within the tolerance, since
+  the row holds the variable only as closely as rounding holds the bound, so it stays. Solved
+  from scratch, the same program ends at its optimum, and scipy's HiGHS ends 5% off.
+
+### Fixed
+
+- **A linear program's bound near `f64::MAX`:** on a degenerate vertex, the simplex method
+  widens a basic variable's bounds by up to 2e-7 of themselves, and one within that of
+  `f64::MAX` overflowed to infinity, so that nothing stopped the variable there until the
+  bounds were restored. It now stops at `±f64::MAX`. No method passes such bounds, so no
+  result changes.
+
 ## [1.0.2] - 2026-12-01
 
 Three solver fixes and a CI check of the dependency floors, with no change to the public API
