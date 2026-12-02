@@ -173,6 +173,8 @@ mod dual;
 mod eigen;
 mod error;
 mod expected_returns;
+#[cfg(test)]
+mod kkt;
 mod lp;
 mod mad;
 mod methods;
