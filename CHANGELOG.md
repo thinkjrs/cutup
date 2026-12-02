@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- RFCs, in [`docs/rfcs`](https://github.com/thinkjrs/cutup/blob/main/docs/rfcs/README.md),
+  for the public additions 1.1.0 to 1.3.0 plan: names for constraints, reports and shadow
+  prices, and limits and cancellation. Each is a draft to settle before its code.
 - **One check of a solution's optimality conditions,** for both solvers, in the tests:
   feasibility, stationarity, the multipliers' signs and complementary slackness, each relative
   to the size of the terms it's a difference of, and all held to one tolerance, 1e-9. It
