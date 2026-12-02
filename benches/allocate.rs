@@ -34,6 +34,7 @@ mod native {
         Allocation, Herc, Hrp, MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar,
         MinMad, MinVariance, Returns, RiskParity, WeightBounds,
     };
+    use cutup_testkit::random::SplitMix64;
 
     /// The sizes each method is timed at, in assets, with how many samples criterion takes at
     /// each. Its default is 100. Sizes where a solve takes over a tenth of a second get its minimum
@@ -59,43 +60,21 @@ mod native {
     /// Common factors driving the returns, so assets are correlated as real ones are.
     const FACTORS: usize = 3;
 
-    /// SplitMix64: a small, fixed-seed generator, so every run sees the same returns without a
-    /// dependency on `rand`.
-    struct SplitMix64(u64);
-
-    impl SplitMix64 {
-        fn next_u64(&mut self) -> u64 {
-            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            z ^ (z >> 31)
-        }
-
-        /// A uniform draw in (0, 1).
-        fn uniform(&mut self) -> f64 {
-            ((self.next_u64() >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-        }
-
-        /// A standard normal draw, by Box-Muller.
-        fn normal(&mut self) -> f64 {
-            let (u, v) = (self.uniform(), self.uniform());
-            (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
-        }
-    }
-
     /// Daily-scale returns for `assets` assets over `periods` periods from a factor model: each
     /// asset has its own exposures to the common factors, a positive drift, and its own noise.
+    /// The seed is fixed, so every run sees the same returns.
     fn returns(assets: usize, periods: usize) -> Returns {
-        let mut rng = SplitMix64(0x5eed ^ assets as u64);
+        let mut rng = SplitMix64::new(0x5eed ^ assets as u64);
 
         let exposures: Vec<[f64; FACTORS]> = (0..assets)
-            .map(|_| std::array::from_fn(|_| 0.5 + rng.uniform()))
+            .map(|_| std::array::from_fn(|_| 0.5 + rng.open_uniform()))
             .collect();
         let drifts: Vec<f64> = (0..assets)
-            .map(|_| 0.0002 + 0.0006 * rng.uniform())
+            .map(|_| 0.0002 + 0.0006 * rng.open_uniform())
             .collect();
-        let noise: Vec<f64> = (0..assets).map(|_| 0.005 + 0.015 * rng.uniform()).collect();
+        let noise: Vec<f64> = (0..assets)
+            .map(|_| 0.005 + 0.015 * rng.open_uniform())
+            .collect();
 
         let rows: Vec<Vec<f64>> = (0..periods)
             .map(|_| {
