@@ -1,0 +1,111 @@
+# RFC 0001: Names for constraints
+
+Status: Draft · For: 1.1.0 · Needed by: [0002](0002-reports.md), and 1.2.0's explanations
+
+## Summary
+
+Every constraint a method can carry gets a stable identity, `Constraint`, so that a report can
+price it ([0002](0002-reports.md)) and an error can name it (1.2.0). Groups, the one kind with
+no natural name, can take one: `WeightBounds::named_group`.
+
+## Motivation
+
+- **Reports price constraints.** 1.1.0 reports the shadow price of each binding constraint,
+  so a caller can ask what a cap costs. That needs a way to say which cap.
+- **Errors name them.** 1.2.0 explains an infeasible problem by the smallest set of
+  constraints that conflict. That needs the same identities.
+- **Groups have no name today.** `InfeasibleGroups` names a group by its members joined with
+  `" + "`. That's unreadable for a group of fifty assets, and two groups with the same members
+  and different limits read the same.
+- **Linear constraints are coming** in 1.8.0, and they'll need names for the same reasons.
+
+## The proposal
+
+```rust
+use cutup::{Constraint, MinVariance, WeightBounds};
+
+let bounds = WeightBounds::uniform(0.0, 0.4)
+    // Named: reports and errors call it "paid".
+    .named_group("paid", ["search", "social", "video"], 0.2, 0.6)
+    // Unnamed, as today: "email + affiliate".
+    .group(["email", "affiliate"], 0.0, 0.3);
+let method = MinVariance::default().bounds(bounds);
+
+// With 0002's report:
+let report = data.run(&method).report()?;
+if let Some(price) = report.shadow_price(&Constraint::group_upper("paid")) {
+    println!("relaxing paid's cap by 0.01 would lower the variance by {}", 0.01 * price);
+}
+```
+
+`group` keeps working unchanged, so no existing code or JSON changes.
+
+## Reference
+
+### `Constraint`
+
+A `#[non_exhaustive]` enum, with `Clone`, `PartialEq`, `Eq`, `Hash`, `Debug` and `Display`,
+and serde and ts-rs behind their features:
+
+| Variant | What it is | `Display` |
+| --- | --- | --- |
+| `Budget` | The weights sum to the budget, 1 | `budget` |
+| `Bound { asset: String, side: Side }` | An asset's floor or cap, by its label | `search's cap` |
+| `Group { name: String, side: Side }` | A group's floor or cap, by its name | `paid's floor` |
+| `TargetReturn` | A target return, gross or net of costs | `target return` |
+| `TargetVolatility` | A target volatility | `target volatility` |
+| `Turnover` | A turnover cap | `turnover cap` |
+
+`Side` is `Lower` or `Upper`. Constructors save typing: `Constraint::lower(asset)`,
+`Constraint::upper(asset)`, `Constraint::group_lower(name)` and
+`Constraint::group_upper(name)`.
+1.8.0 adds `Row { name }` for linear constraints, which `#[non_exhaustive]` allows.
+
+In JSON, a constraint is an object with a `kind`, `snake_case`, and its fields:
+
+```json
+{"kind": "group", "name": "paid", "side": "upper"}
+{"kind": "bound", "asset": "search", "side": "lower"}
+{"kind": "budget"}
+```
+
+### Group names
+
+- **`WeightBounds::named_group(name, members, lower, upper)`** adds a group with a name.
+- **`group(members, lower, upper)`** names it by its members joined with `" + "`, as
+  `InfeasibleGroups` does today.
+- **In JSON,** a group takes an optional `"name"`, written only when it was given, so every
+  payload 1.0 writes reads and writes the same. In TypeScript, `name?: string`.
+
+### Rules
+
+- **A given name is non-empty, and unique among a method's groups.** A repeated one is an
+  error when the bounds are resolved: a new variant, `CutupError::DuplicateConstraint
+  { name }`.
+- **A derived name may repeat,** since two groups with the same members are allowed today, and
+  refusing them now would break code that runs. The second and later get ` (2)`, ` (3)`, in
+  the order they were added.
+- **`InfeasibleGroups { group }`** names a group by its name when it has one. Its message for
+  an unnamed group doesn't change.
+
+## Alternatives
+
+- **Strings everywhere,** such as `report.shadow_price("group paid")`. Simpler, but kinds can
+  collide, an asset called `budget` for one, and a typo is only found at run time.
+- **Names for every constraint,** the budget and the turnover cap included. Nothing needs
+  them: there's only one of each.
+- **Identity by position,** "group 2". It changes meaning when a group is added or removed.
+- **A name on `group` itself,** such as `group(members, lower, upper).named("paid")`. A setter
+  that applies to the group added last is easy to misuse, and `WeightBounds` has no other.
+
+## Open questions
+
+- Is ` (2)` the right way to tell repeated derived names apart, or should those groups be
+  refused once a release says so ahead of time?
+- Should per-asset bounds take names too? This proposal says no: the asset's label is the
+  name.
+
+## Plan
+
+1.1.0's "Names for constraints (S)" implements it, with serde, the TypeScript types and the
+JSON corpus. 0002 uses it for shadow prices, and 1.2.0 for its explanations.

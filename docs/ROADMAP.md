@@ -158,7 +158,7 @@ New for 1.x:
 - **Heavy pieces stay optional.** Any dependency beyond the linear algebra sits behind a
   feature that's off by default: `conic`, `parallel`, `arrow`.
 - **An RFC for each public addition.** Everything added in 1.x is permanent until 2.0, so its
-  name and shape get a short written proposal first.
+  name and shape get a short written proposal first, in [`docs/rfcs`](rfcs/README.md).
 - **A feature is done when:**
   1. its Rust API has an asserted doctest, serde support and TypeScript types;
   2. a reference fixture comes from at least one independent implementation, with its
