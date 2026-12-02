@@ -2562,17 +2562,22 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rows_match_their_sums_as_variables_on_random_problems() {
-        // SplitMix64, so the problems are fixed.
-        let mut state = 0x5eed_u64;
-        let mut uniform = || {
+    /// SplitMix64 from `seed`, uniform on [0, 1): the same numbers on every run and target, so
+    /// the random problems are fixed.
+    fn splitmix(seed: u64) -> impl FnMut() -> f64 {
+        let mut state = seed;
+        move || {
             state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
             let mut z = state;
             z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
             ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-        };
+        }
+    }
+
+    #[test]
+    fn rows_match_their_sums_as_variables_on_random_problems() {
+        let mut uniform = splitmix(0x5eed);
         let (n, r) = (6, 3);
         let (e, b) = budget(n);
         let mut solved = 0;
@@ -2623,9 +2628,82 @@ mod tests {
                 );
             }
             assert!((x.sum() - 1.0).abs() < 1e-12);
+            let residuals = crate::kkt::quadratic(problem, &bounds, &x);
+            assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
             solved += 1;
         }
         assert!(solved > 100, "only {solved} feasible problems");
+    }
+
+    #[test]
+    fn optima_meet_the_optimality_conditions_on_random_problems() {
+        // A budget and up to one more equality, bounds that are finite, infinite or fixed, up
+        // to two rows, a Q of full or low rank, variables from 1e-2 to 1e2 and objectives from
+        // 1e-4 to 1e4. Each problem is feasible by construction, around a point within every
+        // limit, and starts where the simplex method's first phase ends, as the methods do
+        // with groups.
+        let mut uniform = splitmix(0x6b6b_7465);
+        for case in 0..400 {
+            let n = 2 + case % 7;
+            let rank = if case % 4 == 0 { 1 + case % n } else { n };
+            let size = 10f64.powi((case % 5) as i32 - 2);
+            let scale = 10f64.powi((case % 9) as i32 - 4);
+            let factors = DMatrix::from_fn(n, rank, |_, _| 2.0 * uniform() - 1.0);
+            let q = &factors * factors.transpose() * scale;
+            let c = DVector::from_fn(n, |_, _| (2.0 * uniform() - 1.0) * scale * size);
+            let inside = DVector::from_fn(n, |_, _| uniform() * size);
+            let mut lower = DVector::zeros(n);
+            let mut upper = DVector::zeros(n);
+            for i in 0..n {
+                let kind = uniform();
+                (lower[i], upper[i]) = if kind < 0.1 {
+                    (inside[i], inside[i])
+                } else {
+                    let below = uniform();
+                    let above = uniform();
+                    (
+                        if below < 0.2 {
+                            f64::NEG_INFINITY
+                        } else {
+                            inside[i] - below * size
+                        },
+                        if above < 0.2 {
+                            f64::INFINITY
+                        } else {
+                            inside[i] + above * size
+                        },
+                    )
+                };
+            }
+            let k = 1 + case % 2;
+            let e = DMatrix::from_fn(
+                n,
+                k,
+                |_, j| if j == 0 { 1.0 } else { 2.0 * uniform() - 1.0 },
+            );
+            let b = e.tr_mul(&inside);
+            let r = case % 3;
+            let a = DMatrix::from_fn(n, r, |_, _| 2.0 * uniform() - 1.0);
+            let sums = a.tr_mul(&inside);
+            let row_lower = DVector::from_fn(r, |j, _| match uniform() {
+                u if u < 0.25 => f64::NEG_INFINITY,
+                u => sums[j] - u * size,
+            });
+            let row_upper = DVector::from_fn(r, |j, _| match uniform() {
+                u if u < 0.25 => f64::INFINITY,
+                u => sums[j] + u * size,
+            });
+            let bounds = with_rows(Bounds::new(lower, upper), a, row_lower, row_upper);
+            let start = feasible_point(&e, &b, &bounds)
+                .unwrap_or_else(|| panic!("case {case}: no feasible point"));
+            let x = solve_bounded(&q, &c, &e, &b, &bounds, start)
+                .unwrap_or_else(|error| panic!("case {case}: {error:?}"));
+            let residuals = crate::kkt::quadratic((&q, &c, &e, &b), &bounds, &x);
+            assert!(
+                residuals.within_tolerance(),
+                "case {case}: {residuals:?} at {x:?}"
+            );
+        }
     }
 
     #[test]

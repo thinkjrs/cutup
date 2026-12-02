@@ -681,8 +681,9 @@ mod tests {
     #[test]
     fn test_long_only_min_variance_is_optimal_on_short_histories() {
         // Fewer rows than assets make Σ singular, so the free problems have many minima. The
-        // solver must still reach a point where no asset's marginal variance (Σw)ᵢ is below
-        // the portfolio's variance wᵀΣw.
+        // solver must still reach one that meets the optimality conditions: every asset held
+        // has the portfolio's variance wᵀΣw as its marginal variance (Σw)ᵢ, and none left out
+        // has less.
         let mut state: u64 = 0x2545_f491_4f6c_dd1d;
         let mut next = || {
             state ^= state << 13;
@@ -697,14 +698,16 @@ mod tests {
             let allocator = Returns::returns_matrix(returns).unwrap();
             let weights = allocator.allocate(&MinVariance::default()).unwrap();
             let w = DVector::from_column_slice(weights.as_slice());
-            let marginal = &allocator.cov_matrix * &w;
-            let v = w.dot(&marginal);
-            let tolerance = 1e-9 * allocator.cov_matrix.amax();
             assert!(w.iter().all(|&x| x >= 0.0), "case {case}: {weights:?}");
-            assert!(
-                marginal.iter().all(|&m| m >= v - tolerance),
-                "case {case}: {marginal:?} vs {v}"
+            let (zero, ones, one) = (
+                DVector::zeros(assets),
+                DMatrix::from_element(assets, 1, 1.0),
+                DVector::from_element(1, 1.0),
             );
+            let problem = (&allocator.cov_matrix, &zero, &ones, &one);
+            let bounds = crate::qp::Bounds::nonnegative(assets);
+            let residuals = crate::kkt::quadratic(problem, &bounds, &w);
+            assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
         }
     }
 
