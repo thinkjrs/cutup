@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-01
+
+Three solver fixes and a CI check of the dependency floors, with no change to the public API
+and no change to any method's results.
+
 ### Changed
 
 - CI checks that cutup builds, on Rust 1.85 with every feature, with `serde` alone and with
@@ -1346,7 +1351,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.1...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.2...HEAD
+[1.0.2]: https://github.com/thinkjrs/cutup/compare/1.0.1...1.0.2
 [1.0.1]: https://github.com/thinkjrs/cutup/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/thinkjrs/cutup/compare/0.3.13...1.0.0
 [0.3.13]: https://github.com/thinkjrs/cutup/compare/0.3.12...0.3.13
