@@ -187,12 +187,21 @@ name = "cutup"
 version = "1.0.2"
 dependencies = [
  "criterion",
+ "cutup-testkit",
  "nalgebra",
  "proptest",
  "serde",
  "serde_json",
  "ts-rs",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "cutup-testkit"
+version = "0.0.0"
+dependencies = [
+ "nalgebra",
+ "serde_json",
 ]
 
 [[package]]

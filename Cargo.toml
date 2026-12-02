@@ -58,6 +58,8 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dev-dependencies]
+# The unit tests' generators and fixture loaders, for the integration tests and the benchmarks.
+cutup-testkit = { path = "testkit" }
 # `dmatrix!` and `dvector!`, for the tests and the doc examples.
 nalgebra = { version = "0.33.2", features = ["macros"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

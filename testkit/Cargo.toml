@@ -1,0 +1,20 @@
+# The unit tests' generators and fixture loaders, from `src/test_support/`, for the integration
+# tests and the benchmarks. Never published.
+#
+# The files stay in `src` because cutup's package ships it and drops a path dependency, so the
+# unit tests build from the package. This crate isn't a workspace member, so the CI job that
+# resolves cutup's direct dependencies to their minimums, with the test dependencies removed,
+# never resolves its own.
+[package]
+name = "cutup-testkit"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85.0"
+license = "MIT"
+publish = false
+description = "Generators and fixture loaders for cutup's tests and benchmarks."
+
+[dependencies]
+nalgebra = { version = "0.33.2", default-features = false, features = ["std"] }
+# Each number in a fixture parses to the f64 it was written from.
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
