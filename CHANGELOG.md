@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- RFCs, in [`docs/rfcs`](https://github.com/thinkjrs/cutup/blob/main/docs/rfcs/README.md),
+  for the public additions 1.1.0 to 1.3.0 plan: names for constraints, reports and shadow
+  prices, and limits and cancellation. Each is a draft to settle before its code.
+
 ## [1.0.2] - 2026-12-01
 
 Three solver fixes and a CI check of the dependency floors, with no change to the public API
