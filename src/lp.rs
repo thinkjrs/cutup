@@ -840,7 +840,8 @@ impl Problem {
     /// Widens the finite bounds of each basic variable not yet perturbed, returning whether
     /// any had a finite bound to widen. Each bound `l` moves out by `self.perturbation` times
     /// `max(1, |l|)` times a factor from 1 to 2 that differs from bound to bound, so that no two
-    /// variables reach their bounds on the same step. Widening keeps `x` within them.
+    /// variables reach their bounds on the same step. Widening keeps `x` within them, and a
+    /// finite bound finite: one that would widen past what an f64 holds stops at `±f64::MAX`.
     fn perturb(&mut self, perturbed: &mut [bool]) -> bool {
         // The fractional parts of the multiples of an irrational number spread evenly over
         // [0, 1).
@@ -852,12 +853,13 @@ impl Problem {
             }
             perturbed[j] = true;
             if self.lower[j].is_finite() {
-                self.lower[j] -= self.perturbation * spread(2 * j) * self.lower[j].abs().max(1.0);
+                let widening = self.perturbation * spread(2 * j) * self.lower[j].abs().max(1.0);
+                self.lower[j] = (self.lower[j] - widening).max(f64::MIN);
                 any = true;
             }
             if self.upper[j].is_finite() {
-                self.upper[j] +=
-                    self.perturbation * spread(2 * j + 1) * self.upper[j].abs().max(1.0);
+                let widening = self.perturbation * spread(2 * j + 1) * self.upper[j].abs().max(1.0);
+                self.upper[j] = (self.upper[j] + widening).min(f64::MAX);
                 any = true;
             }
         }
@@ -1432,6 +1434,25 @@ mod tests {
         problem.status[3] = Basic;
         assert!(!problem.perturb(&mut perturbed));
         assert!(perturbed[3]);
+    }
+
+    #[test]
+    fn a_bound_near_the_largest_f64_widens_only_as_far_as_it() {
+        use Status::Basic;
+        // Widened by 1e-7 of themselves, these bounds would overflow to infinity, and leave
+        // their variables unbounded on that side until the bounds are restored. They stop at
+        // the largest finite f64 instead.
+        let near = f64::MAX * (1.0 - 1e-8);
+        let mut problem = problem(
+            (dvector![f64::MIN, -near], dvector![f64::MAX, near]),
+            dvector![0.0, 0.0],
+            vec![0, 1],
+            vec![Basic, Basic],
+            PERTURBATION,
+        );
+        assert!(problem.perturb(&mut [false; 2]));
+        assert_eq!(problem.lower, dvector![f64::MIN, f64::MIN]);
+        assert_eq!(problem.upper, dvector![f64::MAX, f64::MAX]);
     }
 
     #[test]
