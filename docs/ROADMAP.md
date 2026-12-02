@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-01 · Current release: 1.0.1
+Status: agreed · Last updated: 2026-12-01 · Current release: 1.0.2
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -462,6 +462,27 @@ Tasks:
   floor of 1.0.219. CI only.
 - **Release.** The checks, one mutation run and one fuzz campaign, as for 1.0.1.
 
+As built:
+
+- **Risk parity (#108):** stops once an iteration repeats an earlier one's `y` and step
+  state, by Brent's method, rather than only when `y` stands still. The review found the
+  difference: budgets near 10²⁸ apart cycle among four values an ulp apart, and those now stop
+  within 25 iterations, and budgets 10²⁰⁰ apart within 9, not 500.
+- **The linear program's range (#109):** an overflowing range blocks with an infinite step,
+  taken only from fresh factors, and an optimum past what f64 holds still reads as unbounded,
+  as one at an infinite bound does. Both came from the review.
+- **The active set (#110):** back where every variable was freed, without x moving, the
+  release test runs with zero multipliers, the exact ones there. The review found `−x`, whose
+  last solve follows a ray and has no multipliers to reuse.
+- **The dependency floors (#107):** the `minimal-versions` job checks every feature, `serde`
+  alone, and none. Whether to pin its nightly is left open.
+- **The release's checks:**
+  - the public API against 1.0.1, with every feature and with none: no change;
+  - mutation: 41 missed of 3,283 viable, all among 1.0.1's 42, and every mutant on a line the
+    fixes changed caught;
+  - fuzzing: four targets for 30 minutes each, 46.5 million inputs between them, and no
+    crash.
+
 ### 1.1: solver core, reports and limits (XL)
 
 Everything after it composes on this core, and reports and limits are what services and
@@ -506,7 +527,9 @@ Tasks:
   one scale-aware tolerance policy, in place of each solver's own checks in the tests. The
   policy also settles the simplex method's tolerance, which 0.3.13 left: it ignores a change
   at or below 1e-9 of its column's largest, so a program with a coefficient of 1e-9 beside one
-  of 1 ends 2e-10 past a bound with an objective 2% off, as a test pins.
+  of 1 ends 2e-10 past a bound with an objective 2% off, as a test pins. And widening a bound
+  for perturbation keeps it finite: one within about 2e-7 of `f64::MAX` becomes infinite, as
+  #109's review found.
 - **1.1.4 Testkit crate (S).** `test_support.rs` becomes `cutup-testkit` (`publish = false`):
   generators, fixture loaders and the KKT checker, for the tests, the benchmarks and the fuzz
   targets.
