@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-01 · Current release: 1.0.2
+Status: agreed · Last updated: 2026-12-02 · Current release: 1.0.2
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -132,8 +132,9 @@ listed under [Not planned](#not-planned) with the reason.
 
 Carried over from 1.0, and still binding:
 
-- One theme per release. Minors are additive and change no default. A result changes in a
-  minor only when the old one was wrong, with a CHANGELOG line saying which inputs.
+- One feature per minor, with one to three patches after it. Minors are additive and change
+  no default. A result changes only when the old one was wrong, or in its last bits from a
+  documented change of arithmetic, with a CHANGELOG line saying which inputs.
 - A deprecated item stays for at least one minor, and goes only in 2.0.
 - Every release passes the full suite on stable and the MSRV, clippy and `cargo doc` with
   `-D warnings`, the reference drift checks, and three property runs at
@@ -182,32 +183,32 @@ Finalytics.
 | Feature | PPO | RF | SK | CVXP | FIN | cutup 1.0 | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Min variance; mean-variance by risk aversion, target return or target volatility | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
-| Max Sharpe | ✅ | ✅ | ✅ | ◐ | ✅ | ◐ no bounds | 1.4 |
-| Exact frontier: the critical line algorithm | ✅ | — | — | — | ? | ◐ point by point | 1.6 |
-| Semivariance, semideviation | ✅ | ✅ | ✅ | — | ✅ | ◐ semicovariance estimate only | 1.5 |
+| Max Sharpe | ✅ | ✅ | ✅ | ◐ | ✅ | ◐ no bounds | 1.7.0 |
+| Exact frontier: the critical line algorithm | ✅ | — | — | — | ? | ◐ point by point | 1.13.0 |
+| Semivariance, semideviation | ✅ | ✅ | ✅ | — | ✅ | ◐ semicovariance estimate only | 1.10.0 |
 | MAD, first lower partial moment | — | ✅ | ✅ | — | ? | ✅ | |
 | CVaR | ✅ | ✅ | ✅ | — | ✅ | ✅ | |
 | CDaR | ✅ | ✅ | ✅ | — | ✅ | ✅ | |
-| Max and average drawdown | — | ✅ | ✅ | — | ? | ◐ as CDaR's limits | 1.5 |
-| Worst realization, range | — | ✅ | ◐ worst realization | — | ? | — | 1.5 |
-| Gini mean difference, tail Gini, CVaR range, OWA | — | ✅ | ◐ Gini mean difference | — | ? | — | 1.5 |
-| Ulcer index | — | ✅ | ✅ | — | ? | — | 1.5 |
-| EVaR, EDaR, RLVaR, RLDaR | — | ✅ | ◐ EVaR, EDaR | — | ? | — | 1.10 |
-| Kelly, log utility | — | ✅ | — | — | ? | — | 1.10 |
+| Max and average drawdown | — | ✅ | ✅ | — | ? | ◐ as CDaR's limits | 1.10.0 |
+| Worst realization, range | — | ✅ | ◐ worst realization | — | ? | — | 1.10.0 |
+| Gini mean difference, tail Gini, CVaR range, OWA | — | ✅ | ◐ Gini mean difference | — | ? | — | 1.11.0 |
+| Ulcer index | — | ✅ | ✅ | — | ? | — | 1.10.0 |
+| EVaR, EDaR, RLVaR, RLDaR | — | ✅ | ◐ EVaR, EDaR | — | ? | — | 1.20.0 |
+| Kelly, log utility | — | ✅ | — | — | ? | — | 1.21.0 |
 | Skewness and kurtosis | — | ✅ | ◐ measured only | — | — | — | Not planned |
-| Utility, ratio, max return and caps for any measure | ◐ semivariance, CVaR, CDaR | ✅ | ✅ | ◐ | ◐ | ◐ variance | 1.6 |
-| Frontier for any measure | ◐ the same three | ✅ | ✅ | — | ✅ | ◐ variance | 1.6 |
+| Utility, ratio, max return and caps for any measure | ◐ semivariance, CVaR, CDaR | ✅ | ✅ | ◐ | ◐ | ◐ variance | 1.12.0 |
+| Frontier for any measure | ◐ the same three | ✅ | ✅ | — | ✅ | ◐ variance | 1.12.0 |
 | Risk parity and risk budgets, variance | — | ✅ | ✅ | — | ✅ | ✅ | |
-| Risk budgeting, other measures | — | ✅ | ✅ | — | ? | — | 1.6 |
-| Relaxed risk parity | — | ✅ | — | — | — | — | 1.6 |
+| Risk budgeting, other measures | — | ✅ | ✅ | — | ? | — | 1.14.0 |
+| Relaxed risk parity | — | ✅ | — | — | — | — | 1.14.0 |
 | Max diversification | — | ? | ✅ | — | ✅ | ✅ | |
-| Worst-case mean-variance, box and ellipsoidal sets | — | ✅ | ◐ uncertainty sets | ◐ worst-case risk | ✅ | — | 1.10 |
-| Resampled frontier | — | — | — | — | ✅ | — | 1.13 |
-| Distributionally robust CVaR | — | — | ✅ | — | — | — | 1.13 |
-| Random portfolios | — | — | ✅ | — | — | — | 1.13 |
-| Stacking methods | — | — | ✅ | — | — | — | 1.17 |
+| Worst-case mean-variance, box and ellipsoidal sets | — | ✅ | ◐ uncertainty sets | ◐ worst-case risk | ✅ | — | 1.21.0 |
+| Resampled frontier | — | — | — | — | ✅ | — | 1.26.0 |
+| Distributionally robust CVaR | — | — | ✅ | — | — | — | 1.26.0 |
+| Random portfolios | — | — | ✅ | — | — | — | 1.26.0 |
+| Stacking methods | — | — | ✅ | — | — | — | 1.32.0 |
 | Multi-period optimization | — | — | — | ✅ | — | — | Not planned |
-| Custom objectives | ✅ cvxpy | — | ? | ✅ cvxpy | ◐ | ◐ your own `Allocation` | 1.18 |
+| Custom objectives | ✅ cvxpy | — | ? | ✅ cvxpy | ◐ | ◐ your own `Allocation` | 1.33.0 |
 
 ### Hierarchical methods
 
@@ -215,34 +216,34 @@ Finalytics.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | HRP | ✅ | ✅ | ✅ | — | ✅ | ✅ | |
 | HERC | — | ✅ | ✅ | — | ? | ✅ | |
-| NCO | — | ✅ | ✅ | — | ? | — | 1.12 |
-| Schur complementary allocation | — | ? | ✅ | — | ? | — | 1.12 |
-| Other risk measures in the splits | — | ✅ | ✅ | — | ? | — | 1.12 |
-| Codependence other than Pearson | — | ✅ | ✅ | — | ? | — | 1.12 |
-| Linkage methods | ✅ | ✅ with DBHT | ✅ | — | ✅ | ◐ four | 1.12 |
-| Weight bounds | — | ✅ | ? | — | ? | — | 1.4 |
+| NCO | — | ✅ | ✅ | — | ? | — | 1.25.0 |
+| Schur complementary allocation | — | ? | ✅ | — | ? | — | 1.25.0 |
+| Other risk measures in the splits | — | ✅ | ✅ | — | ? | — | 1.24.0 |
+| Codependence other than Pearson | — | ✅ | ✅ | — | ? | — | 1.24.0 |
+| Linkage methods | ✅ | ✅ with DBHT | ✅ | — | ✅ | ◐ four | 1.24.0 |
+| Weight bounds | — | ✅ | ? | — | ? | — | 1.7.0 |
 
 ### Constraints
 
 | Feature | PPO | RF | SK | CVXP | FIN | cutup 1.0 | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Per-asset bounds | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ five methods | 1.4 |
-| Groups | ✅ | ✅ | ✅ | ◐ factor limits | ✅ | ◐ five methods | 1.4 |
-| General linear constraints | ✅ cvxpy | ✅ tables | ✅ text | ? | ? | — | 1.4 |
-| Budget other than 1, leverage, long and short caps | ◐ market neutral | ✅ | ✅ | ✅ | ◐ cash | — | 1.4 |
-| Dollar, beta and factor neutrality | ◐ market neutral | ✅ | ◐ linear | ✅ | ✅ factor exposure | — | 1.3, 1.4 |
-| L1 and L2 penalties | ◐ L2 | — | ✅ | — | ? | — | 1.4 |
-| Effective number of assets | — | ✅ | — | — | ? | — | 1.4 |
-| Risk-contribution constraints | — | ✅ | — | — | — | — | 1.6, if a sound method fits |
-| Caps on any risk measure | ◐ one at a time | ✅ | ? | ✅ | ? | ◐ volatility | 1.6 |
-| Tracking error | ✅ objective | ✅ | ✅ | ✅ | ✅ | — | 1.8 |
-| Turnover | ◐ cvxpy | ✅ | ✅ | ✅ | ✅ | ◐ two methods | 1.16 |
-| Buy and sell turnover | — | — | — | ✅ trade limits | ? | — | 1.16 |
-| Proportional costs | ✅ | ? | ✅ | ✅ | ✅ | ◐ mean-variance | 1.16 |
-| Spread, market impact, borrow costs | — | — | — | ✅ | ◐ quadratic costs | — | 1.16 |
-| Participation limits | — | — | — | ✅ | — | — | 1.16 |
-| Cardinality | — | ✅ | ✅ | — | ◐ trade count | — | 1.9 |
-| Thresholds, minimum holding if held | — | — | ✅ | — | — | — | 1.9 |
+| Per-asset bounds | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ five methods | 1.7.0 |
+| Groups | ✅ | ✅ | ✅ | ◐ factor limits | ✅ | ◐ five methods | 1.7.0 |
+| General linear constraints | ✅ cvxpy | ✅ tables | ✅ text | ? | ? | — | 1.8.0 |
+| Budget other than 1, leverage, long and short caps | ◐ market neutral | ✅ | ✅ | ✅ | ◐ cash | — | 1.9.0 |
+| Dollar, beta and factor neutrality | ◐ market neutral | ✅ | ◐ linear | ✅ | ✅ factor exposure | — | 1.6.0, 1.8.0 |
+| L1 and L2 penalties | ◐ L2 | — | ✅ | — | ? | — | 1.9.0 |
+| Effective number of assets | — | ✅ | — | — | ? | — | 1.9.0 |
+| Risk-contribution constraints | — | ✅ | — | — | — | — | 1.14.0, if a sound method fits |
+| Caps on any risk measure | ◐ one at a time | ✅ | ? | ✅ | ? | ◐ volatility | 1.12.0 |
+| Tracking error | ✅ objective | ✅ | ✅ | ✅ | ✅ | — | 1.17.0 |
+| Turnover | ◐ cvxpy | ✅ | ✅ | ✅ | ✅ | ◐ two methods | 1.30.0 |
+| Buy and sell turnover | — | — | — | ✅ trade limits | ? | — | 1.30.0 |
+| Proportional costs | ✅ | ? | ✅ | ✅ | ✅ | ◐ mean-variance | 1.30.0 |
+| Spread, market impact, borrow costs | — | — | — | ✅ | ◐ quadratic costs | — | 1.30.0 |
+| Participation limits | — | — | — | ✅ | — | — | 1.30.0 |
+| Cardinality | — | ✅ | ✅ | — | ◐ trade count | — | 1.18.0 |
+| Thresholds, minimum holding if held | — | — | ✅ | — | — | — | 1.18.0 |
 | Network and centrality constraints | — | ✅ | — | — | — | — | Not planned |
 
 ### Estimators and priors
@@ -251,40 +252,40 @@ Finalytics.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Historical, exponentially weighted and CAPM means | ✅ | ✅ | ✅ | ◐ | ? | ✅ | |
 | James-Stein and Bayes-Stein means | — | ✅ | ✅ | — | ? | ✅ | |
-| BOP shrinkage | — | ✅ | ✅ | — | ? | — | 1.7 |
-| Geometric mean | ✅ | ? | ? | — | ? | — | 1.7 |
+| BOP shrinkage | — | ✅ | ✅ | — | ? | — | 1.16.0 |
+| Geometric mean | ✅ | ? | ? | — | ? | — | 1.16.0 |
 | Sample, exponentially weighted and semi covariance | ✅ | ✅ | ✅ | ◐ | ◐ | ✅ | |
-| Ledoit-Wolf | ✅ three targets | ✅ | ✅ | — | ✅ | ◐ two targets | 1.7 |
-| OAS | ✅ | ✅ | ✅ | — | ✅ | — | 1.7 |
-| Nonlinear shrinkage | — | — | — | — | ? | — | 1.7 |
-| Denoising, detoning | — | ✅ | ✅ | — | ? | — | 1.7 |
-| Gerber statistic | — | ✅ | ✅ | — | ? | — | 1.7 |
-| Graphical lasso | — | ✅ | ✅ | — | ? | — | 1.7 |
-| Robust covariance | ◐ scikit-learn | — | — | — | ? | — | 1.7 |
-| Positive semidefinite repair | ✅ | ? | ? | — | ? | — | 1.7 |
-| Factor models: statistical, regression, vendor | — | ✅ | ✅ | ✅ | ✅ | — | 1.3 |
-| Factor risk decomposition | — | ✅ | ✅ | — | ✅ | — | 1.3 |
+| Ledoit-Wolf | ✅ three targets | ✅ | ✅ | — | ✅ | ◐ two targets | 1.15.0 |
+| OAS | ✅ | ✅ | ✅ | — | ✅ | — | 1.15.0 |
+| Nonlinear shrinkage | — | — | — | — | ? | — | 1.15.0 |
+| Denoising, detoning | — | ✅ | ✅ | — | ? | — | 1.15.0 |
+| Gerber statistic | — | ✅ | ✅ | — | ? | — | 1.16.0 |
+| Graphical lasso | — | ✅ | ✅ | — | ? | — | 1.16.0 |
+| Robust covariance | ◐ scikit-learn | — | — | — | ? | — | 1.16.0 |
+| Positive semidefinite repair | ✅ | ? | ? | — | ? | — | 1.15.0 |
+| Factor models: statistical, regression, vendor | — | ✅ | ✅ | ✅ | ✅ | — | 1.5.0, 1.6.0 |
+| Factor risk decomposition | — | ✅ | ✅ | — | ✅ | — | 1.5.0 |
 | Black-Litterman | ✅ | ✅ | ✅ | — | ✅ | ✅ | |
-| Black-Litterman on factor views | — | ✅ | ? | — | ? | — | 1.11 |
-| Entropy pooling | — | ✅ | ✅ | — | — | — | 1.11 |
-| Opinion pooling | — | — | ✅ | — | — | — | 1.11 |
-| Probability-weighted scenarios | — | ◐ entropy pooling | ✅ | — | ? | — | 1.5 |
-| Bootstrap uncertainty sets | — | ✅ | ✅ | — | ? | — | 1.13 |
-| Synthetic scenarios from copulas | — | — | ✅ vines | — | ◐ bootstrap | — | 1.13, without vines |
+| Black-Litterman on factor views | — | ✅ | ? | — | ? | — | 1.23.0 |
+| Entropy pooling | — | ✅ | ✅ | — | — | — | 1.22.0 |
+| Opinion pooling | — | — | ✅ | — | — | — | 1.22.0 |
+| Probability-weighted scenarios | — | ◐ entropy pooling | ✅ | — | ? | — | 1.10.0 |
+| Bootstrap uncertainty sets | — | ✅ | ✅ | — | ? | — | 1.26.0 |
+| Synthetic scenarios from copulas | — | — | ✅ vines | — | ◐ bootstrap | — | 1.26.0, without vines |
 
 ### Workflow and analytics
 
 | Feature | PPO | RF | SK | CVXP | FIN | cutup 1.0 | Plan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Weights over rolling windows | — | — | ✅ | ✅ | ✅ | ✅ | |
-| Out-of-sample evaluation with costs and fees | — | — | ✅ | ✅ | ✅ | — | 1.17 |
-| Walk-forward and purged cross-validation, search | — | — | ✅ | ◐ sweeps | ? | — | 1.17 |
-| Pre-selection | — | — | ✅ | — | ◐ screening | — | 1.17 |
-| Discrete allocation | ✅ | — | — | ◐ rounded trades | ✅ | — | 1.9 |
-| Performance statistics | ◐ | ✅ | ✅ | ✅ | ✅ | ◐ | 1.17 |
-| Risk contributions for any measure | — | ✅ | ✅ | — | ✅ | ◐ variance | 1.6 |
-| Missing data | — | — | ? | ✅ universe over time | ? | — | 1.15 |
-| Factor attribution | — | ◐ risk | ✅ | — | ✅ | — | 1.3 risk, 1.17 returns |
+| Out-of-sample evaluation with costs and fees | — | — | ✅ | ✅ | ✅ | — | 1.31.0 |
+| Walk-forward and purged cross-validation, search | — | — | ✅ | ◐ sweeps | ? | — | 1.31.0 |
+| Pre-selection | — | — | ✅ | — | ◐ screening | — | 1.32.0 |
+| Discrete allocation | ✅ | — | — | ◐ rounded trades | ✅ | — | 1.19.0 |
+| Performance statistics | ◐ | ✅ | ✅ | ✅ | ✅ | ◐ | 1.32.0 |
+| Risk contributions for any measure | — | ✅ | ✅ | — | ✅ | ◐ variance | 1.14.0 |
+| Missing data | — | — | ? | ✅ universe over time | ? | — | 1.28.0 |
+| Factor attribution | — | ◐ risk | ✅ | — | ✅ | — | 1.5.0 risk, 1.32.0 returns |
 | Plots | ✅ | ✅ | ✅ | ✅ | ◐ in reports | — | Track A |
 | Reports | — | ✅ Excel | — | — | ✅ HTML | — | Tracks D, G |
 | Bundled datasets | ◐ | — | ✅ | ◐ downloads | ✅ | ◐ samples | Tracks A, F |
@@ -301,31 +302,31 @@ Finalytics.
 | C ABI, for C++, Java, C# and Go | — | — | — | — | — | — | Track C |
 | Command line, service | — | — | — | — | — | — | Tracks D, E |
 | No extra solver for any feature | ◐ discrete allocation's LP | ◐ MOSEK advised, MIP for cardinality | ◐ MIP for cardinality | ✅ | ✅ | ✅ | keep |
-| Exact optima with certificates | ◐ CLA | — | — | — | — | ◐ exact, no certificate | 1.1 |
-| A written determinism guarantee | ? | ? | ? | ? | ? | — | 1.2 |
+| Exact optima with certificates | ◐ CLA | — | — | — | — | ◐ exact, no certificate | 1.1.0 |
+| A written determinism guarantee | ? | ? | ? | ? | ? | — | 1.4.0 |
 | Checked against other libraries in CI | ? | ? | ? | ? | ✅ claimed | ✅ | keep |
 
 Beyond these five:
 
-- **MATLAB** adds conditional budgets and group ratios (1.4), conditional bounds (1.9), buy
-  and sell costs and turnover (1.16), and management and performance fees in backtests
-  (1.17).
-- **PortfolioAnalytics** adds random portfolios (1.13, as a baseline) and global search for
+- **MATLAB** adds conditional budgets and group ratios (1.8.0), conditional bounds (1.18.0),
+  buy and sell costs and turnover (1.30.0), and management and performance fees in
+  backtests (1.31.0).
+- **PortfolioAnalytics** adds random portfolios (1.26.0, as a baseline) and global search for
   non-convex objectives (not planned).
 - **PortfolioOptimisers.jl** adds higher-moment measures and phylogeny constraints (not
-  planned), and near-optimal centering (considered in 1.13).
+  planned), and near-optimal centering (considered in 1.26.0).
 
 ### Where cutup goes beyond them
 
 | What | Release |
 | --- | --- |
-| Exact optima for every QP and LP, with KKT certificates and shadow prices by name | 1.1 |
-| Infeasibility explained: the smallest set of constraints that conflict | 1.1 |
-| Limits, deadlines and cancellation, for services | 1.1 |
-| The same bits on x86_64, arm64 and wasm | 1.2 |
-| Factor-structured solves at 10,000 assets | 1.3 |
-| Nonlinear shrinkage (Ledoit and Wolf, 2020) | 1.7 |
-| Cardinality and thresholds without a mixed-integer solver, by branch and bound on the exact solvers, with the gap reported | 1.9 |
+| Exact optima for every QP and LP, with KKT certificates and shadow prices by name | 1.1.0 |
+| Infeasibility explained: the smallest set of constraints that conflict | 1.2.0 |
+| Limits, deadlines and cancellation, for services | 1.3.0 |
+| The same bits on x86_64, arm64 and wasm | 1.4.0 |
+| Factor-structured solves at 10,000 assets | 1.5.0 |
+| Nonlinear shrinkage (Ledoit and Wolf, 2020) | 1.15.0 |
+| Cardinality and thresholds without a mixed-integer solver, by branch and bound on the exact solvers, with the gap reported | 1.18.0 |
 | One engine in Rust, Python, JavaScript, C, a CLI, a service and Excel, with one JSON format | Tracks A to E, G |
 | A validation pack for model-risk reviews | Track J |
 | A public conformance suite of problems with certified optima | Track I |
@@ -339,10 +340,10 @@ problem picks a solver.
 
 The layers:
 
-1. **Data.** `Returns`, later with scenario probabilities (1.5), a period index and a
-   missing-data policy (1.15).
+1. **Data.** `Returns`, later with scenario probabilities (1.10.0), a period index and a
+   missing-data policy (1.28.0).
 2. **Estimates.** Expected returns; a covariance that's dense, factor-structured or
-   diagonal; scenarios with probabilities. Estimators sit behind traits, public in 1.18.
+   diagonal; scenarios with probabilities. Estimators sit behind traits, public in 1.33.0.
 3. **Measures.** Each risk measure is one type with its value, its risk contributions, and
    its formulation: quadratic terms, linear rows, a cut generator (a subgradient by sorting,
    as CDaR's cutting planes use now), or a cone.
@@ -355,14 +356,14 @@ The layers:
 
    | Class | Solver | Exact | Status |
    | --- | --- | --- | --- |
-   | QP, linear constraints | active set, `qp.rs` | yes | exists; Cholesky steps with rank-one updates in 1.2, dual warm starts in 1.9 |
-   | QP with factor structure | active set on `w` and `y = Bᵀw`, solving through the Woodbury identity | yes | 1.3 |
-   | LP | bounded revised simplex, `lp.rs` | yes | exists; sparse LU in 1.14 |
-   | Convex and piecewise linear | cutting planes with in-out stabilization, `cdar.rs` | yes | exists for CDaR; generalized in 1.5 |
-   | Parametric QP | homotopy on the active set: the critical line algorithm | yes | 1.6 |
-   | Smooth convex over a polyhedron | Newton's method within the constraints, as risk parity's | to tolerance | exists for risk parity; generalized in 1.6 |
-   | Conic: second-order, exponential, power | Clarabel behind `conic`, or in-house | to tolerance | 1.10 |
-   | Mixed integer | branch and bound over the above, warm-started | exact, or best with a gap | 1.9 |
+   | QP, linear constraints | active set, `qp.rs` | yes | exists; Cholesky steps with rank-one updates in 1.4.2, dual warm starts in 1.17.2 |
+   | QP with factor structure | active set on `w` and `y = Bᵀw`, solving through the Woodbury identity | yes | 1.5.0 |
+   | LP | bounded revised simplex, `lp.rs` | yes | exists; sparse LU in 1.27.1 |
+   | Convex and piecewise linear | cutting planes with in-out stabilization, `cdar.rs` | yes | exists for CDaR; generalized in 1.10.1 and 1.11.0 |
+   | Parametric QP | homotopy on the active set: the critical line algorithm | yes | 1.13.0 |
+   | Smooth convex over a polyhedron | Newton's method within the constraints, as risk parity's | to tolerance | exists for risk parity; generalized in 1.14.0 |
+   | Conic: second-order, exponential, power | Clarabel behind `conic`, or in-house | to tolerance | 1.20.0 |
+   | Mixed integer | branch and bound over the above, warm-started | exact, or best with a gap | 1.18.0 |
 
 7. **Methods.** Today's method types stay, as shorthands that compile to the same problems.
    A new `MeanRisk` covers the matrix. Golden tests prove the shorthands' bits don't move.
@@ -393,39 +394,46 @@ let w = data.allocate_with(&method, &Limits::default().max_iterations(10_000).ca
 
 ## Releases
 
-Sizes compare to 0.3.x releases: **S** like 0.3.3 (statistics and `clean`), **M** like 0.3.8
-(groups), **L** like 0.3.11 (`MinMad` and `MinCdar`), **XL** bigger than any of them. A
-release that outgrows its theme splits.
+The plan is written in versions, which follow semantic versioning:
 
-Each release lists its tasks, numbered within it: 1.1.1 is 1.1's first. A task is about one
-PR, with a size on the same scale. Task numbers aren't versions, and no task ships on its own:
-develop collects a release's PRs, and they ship together as N.N.0 once its tasks are done.
-Patches ship bug fixes on the way, a batch at a time: from develop while it has nothing new in
-the public API, and from a branch off main after that. Each release's last task is the release
-itself:
+- **A minor release, N.M.0,** ships one feature: new public API, an MSRV bump, or a
+  deliberate change of method. Its PRs collect on develop and ship together.
+- **Patch releases, N.M.1 to N.M.3,** follow each minor with the work it leaves: refactors,
+  tweaks, speedups that keep the API, verification, docs and examples. The internal
+  groundwork for the next minor rides in them too. A patch never adds public API.
+- **Fixes** from each minor's reviews, its fuzz campaign and its users go into the next
+  patch, a batch at a time. Every patch takes them, so they aren't listed below.
 
-1. The CHANGELOG entry under the release's one theme, and the README's features, method guide
-   and size limits.
-2. The release's docs and examples tasks merged: the site's pages, the migration guides and
-   the parity matrix updated, and the new examples running in CI.
-3. The Python and JavaScript packages exposing everything new, in the same release or their
-   next (Tracks A and B).
+Tasks aren't numbered, so the only numbers here are versions. A task is about one PR. Sizes
+compare to 0.3.x releases: **S** like 0.3.3 (statistics and `clean`), **M** like 0.3.8
+(groups), **L** like 0.3.11 (`MinMad` and `MinCdar`). A minor that outgrows its feature
+splits.
+
+Every release, minor or patch, ends the same way:
+
+1. The CHANGELOG entry, and the README's features, method guide and size limits where they
+   change.
+2. Its docs and examples merged: the site's pages, the migration guides and the parity
+   matrix updated, and the new examples running in CI.
+3. For a minor, the Python and JavaScript packages exposing everything new, in the same
+   release or the next patch (Tracks A and B).
 4. The checks: the suite on stable and the MSRV, clippy and docs with `-D warnings`, the
-   reference drift checks, three property runs at 50,000 cases, the golden hashes on every
-   target, and `cargo public-api` against the last release, with additions only.
+   reference drift checks, three property runs at 50,000 cases, the golden corpus on every
+   target, and `cargo public-api` against the last release: additions only for a minor, no
+   change for a patch.
 5. The full mutation run in CI and the fuzz campaign, once.
 6. `tgrs`, `tgrf`, `cargo publish`, the GitHub release, and the release's "As built" section
    here.
 
 ### 1.0.1: the golden corpus and four fixes
 
-A patch ahead of 1.1: 1.1's first task changes no code, and its review found three bugs.
+A patch ahead of 1.1.0: the golden corpus changes no code, and its review found three bugs.
 
 As built:
 
-- **The golden corpus (#103):** task 1.1.1, with each number's bits recorded in place of a
-  hash, so a failure says which numbers moved and by how many ULPs. 1,074 cases, in one file
-  per target: macOS on arm64, Linux on x86_64 with FMA and AVX2, and wasm.
+- **The golden corpus (#103):** each number's bits recorded in place of a hash, so a failure
+  says which numbers moved and by how many ULPs. 1,074 cases, in one file per target: macOS
+  on arm64, Linux on x86_64 with FMA and AVX2, and wasm.
 - **Fixes:** a tie in the simplex method that broke differently by platform (#103), expected
   returns of -0 and +0 (#104), a net target return the current weights already meet (#105),
   and trading beside an asset of near-zero variance (#106).
@@ -438,9 +446,9 @@ As built:
 ### 1.0.2: the solver limits 0.3.13 left
 
 0.3.13's analysis left four limits in the solvers, listed in `ROADMAP-1.0.md`. Three are fixed
-here, before 1.1.6 moves the solvers, so that the move changes no bits. None changes what a
+here, before 1.0.4 moves the solvers, so that the move changes no bits. None changes what a
 method returns: no method reaches the first two, and the third returns the error its docs
-promise, only sooner. The fourth, the simplex method's tolerance, is 1.1.3's.
+promise, only sooner. The fourth, the simplex method's tolerance, is 1.0.3's.
 
 Tasks:
 
@@ -483,171 +491,257 @@ As built:
   - fuzzing: four targets for 30 minutes each, 46.5 million inputs between them, and no
     crash.
 
-### 1.1: solver core, reports and limits (XL)
+### 1.0.3: groundwork
 
-Everything after it composes on this core, and reports and limits are what services and
-model-risk reviewers ask for first.
-
-- **The core.** The problem form and solver dispatch above, with today's methods compiled to
-  it.
-- **A golden corpus:** inputs and methods with their weights hashed bit for bit, per target.
-  Every refactor keeps it.
-- **The refactor:**
-  - `qp.rs` (3,090 lines), `mean_variance.rs` (2,648), `lp.rs` (2,411), `bounds.rs` (2,139)
-    and `covariance.rs` (2,081) split along the layers, into `solver/`, `constraints/`,
-    `measures/`, `estimators/` and `problem/`;
-  - the measures in `stats.rs`, `cvar.rs`, `mad.rs` and `cdar.rs` become one type each;
-  - one tolerance policy and one KKT checker for every solver;
-  - `test_support.rs` grows into an internal testkit crate (`publish = false`) for the
-    benchmarks, the bindings and the fuzzers.
-- **Reports:** `allocate_with_report`, with shadow prices by constraint name.
-- **Infeasibility explained.** A deletion filter over the constraints finds a smallest set
-  that conflicts, and the error names it: "group A's floor of 0.6 and group B's of 0.5 sum
-  past 1".
-- **Limits.** Iteration budgets, a cancellation flag checked every iteration, and a deadline
-  through a clock the caller passes in, since `Instant::now` panics on
-  `wasm32-unknown-unknown`.
-
-Verified: the golden corpus; KKT checks after every solve in the tests; shadow prices against
-finite differences and HiGHS's duals.
-
-Done when every 1.0 fixture and golden hash reproduces bit for bit, and every QP and LP
-method returns a report with a certificate.
+The first of three patches that rebuild 1.0's internals into the composable core, so that
+1.1.0 has a core to add reports to. None changes the public API, and the refactors change no
+bits.
 
 Tasks:
 
-- **1.1.1 Golden corpus (M).** Inputs from the seeded generator and the fixtures' datasets,
-  run through every method and family of settings, with each result's weights hashed bit for
-  bit and committed per target. A test fails on any change, and regenerating needs a
-  CHANGELOG line. The hashes differ by target until 1.2. Shipped in 1.0.1.
-- **1.1.2 RFCs (S).** The report, limits and cancellation, and names for constraints, since a
-  shadow price needs one: groups and linear rows get optional names.
-- **1.1.3 KKT checker and tolerance policy (M).** One module checking feasibility,
-  stationarity, dual feasibility and complementary slackness for QP and LP solutions, under
-  one scale-aware tolerance policy, in place of each solver's own checks in the tests. The
-  policy also settles the simplex method's tolerance, which 0.3.13 left: it ignores a change
-  at or below 1e-9 of its column's largest, so a program with a coefficient of 1e-9 beside one
-  of 1 ends 2e-10 past a bound with an objective 2% off, as a test pins. And widening a bound
-  for perturbation keeps it finite: one within about 2e-7 of `f64::MAX` becomes infinite, as
-  #109's review found.
-- **1.1.4 Testkit crate (S).** `test_support.rs` becomes `cutup-testkit` (`publish = false`):
+- **RFCs (S).** The report, limits and cancellation, and names for constraints, since a shadow
+  price needs one: groups and linear rows get optional names.
+- **KKT checker and tolerance policy (M).** One module checking feasibility, stationarity, dual
+  feasibility and complementary slackness for QP and LP solutions, under one scale-aware
+  tolerance policy, in place of each solver's own checks in the tests. The policy also settles
+  the simplex method's tolerance, which 0.3.13 left: it ignores a change at or below 1e-9 of
+  its column's largest, so a program with a coefficient of 1e-9 beside one of 1 ends 2e-10 past
+  a bound with an objective 2% off, as a test pins. And widening a bound for perturbation keeps
+  it finite: one within about 2e-7 of `f64::MAX` becomes infinite, as #109's review found.
+- **Testkit crate (S).** `test_support.rs` becomes `cutup-testkit` (`publish = false`):
   generators, fixture loaders and the KKT checker, for the tests, the benchmarks and the fuzz
   targets.
-- **1.1.5 Problem form (L).** The internal types: variables, linear rows, a quadratic form,
-  cut generators, an objective, and one constraint set for bounds, groups, turnover and
-  costs. Built beside today's code, and used by nothing yet.
-- **1.1.6 Solvers into `solver/` (L).** `qp.rs` and `lp.rs` split into the active set and the
-  simplex (factorization, steps, ratio tests, warm starts), CDaR's cutting planes into
-  `solver/cuts`, and risk parity's Newton method into `solver/newton`, each taking the problem
-  form. No bits change.
-- **1.1.7 Measures as types (M).** `measures/`: variance, CVaR, MAD, downside MAD, CDaR and
-  the drawdowns, each with its value, contributions and formulation. `stats.rs`, `cvar.rs`,
+- **Release.**
+
+### 1.0.4: the problem form and the solvers
+
+Tasks:
+
+- **Problem form (L).** The internal types: variables, linear rows, a quadratic form, cut
+  generators, an objective, and one constraint set for bounds, groups, turnover and costs.
+  Built beside today's code, and used by nothing yet.
+- **Solvers into `solver/` (L).** `qp.rs` and `lp.rs` split into the active set and the simplex
+  (factorization, steps, ratio tests, warm starts), CDaR's cutting planes into `solver/cuts`,
+  and risk parity's Newton method into `solver/newton`, each taking the problem form. No bits
+  change.
+- **Release.**
+
+### 1.0.5: every method on the core
+
+Done when every 1.0 fixture and golden case reproduces bit for bit through the core, and the
+old paths are gone.
+
+Tasks:
+
+- **Measures as types (M).** `measures/`: variance, CVaR, MAD, downside MAD, CDaR and the
+  drawdowns, each with its value, contributions and formulation. `stats.rs`, `cvar.rs`,
   `mad.rs`, `cdar.rs` and `dual.rs` call them.
-- **1.1.8 Constraints module (M).** `bounds.rs` and `turnover.rs` split into `constraints/`:
-  bounds, groups, their resolution and feasibility checks, and trading terms, each emitting
-  rows of the problem form.
-- **1.1.9 Variance methods on the core (L).** `MinVariance`, `MeanVariance` (with its frontier
-  and target volatility), `MaxSharpe`, `MaxDiversification` and `RiskParity` compile to the
-  problem form, and `mean_variance.rs` and `covariance.rs` split along the layers. A PR per
-  method, with the golden corpus unchanged after each.
-- **1.1.10 Scenario methods on the core (M).** `MinCvar`, `MinMad` and `MinCdar` the same
-  way.
-- **1.1.11 Reports (M).** `allocate_with_report`: status, objective, iterations, KKT
-  residuals, active constraints, shadow prices by name, warnings and timings, with serde and
-  TypeScript types.
-- **1.1.12 Shadow prices verified (S).** Against HiGHS's duals for LPs and finite differences
-  for QPs, in the reference suite.
-- **1.1.13 Infeasibility explained (M).** A deletion filter over bounds, groups, turnover and
-  targets finds a smallest conflicting set, and a new `CutupError` variant carries it and names
-  it.
-- **1.1.14 Limits and cancellation (M).** `allocate_with` and `Limits`: iteration budgets, a
+- **Constraints module (M).** `bounds.rs` and `turnover.rs` split into `constraints/`: bounds,
+  groups, their resolution and feasibility checks, and trading terms, each emitting rows of the
+  problem form.
+- **Variance methods on the core (L).** `MinVariance`, `MeanVariance` (with its frontier and
+  target volatility), `MaxSharpe`, `MaxDiversification` and `RiskParity` compile to the problem
+  form, and `mean_variance.rs` and `covariance.rs` split along the layers. A PR per method,
+  with the golden corpus unchanged after each.
+- **Scenario methods on the core (M).** `MinCvar`, `MinMad` and `MinCdar` the same way.
+- **Release.**
+
+### 1.1.0: reports and shadow prices
+
+The first feature on the core, and what services and model-risk reviewers ask for first.
+
+- **Reports:** `allocate_with_report` returns the weights with the status, the objective, the
+  iterations, KKT residuals, the active constraints, the shadow price of each binding
+  constraint by name, warnings and timings.
+- **Names for constraints:** groups and linear rows take optional names, so a shadow price
+  has one.
+
+Verified: KKT checks after every solve in the tests; shadow prices against finite
+differences and HiGHS's duals.
+
+Done when every QP and LP method returns a report with a certificate.
+
+Tasks:
+
+- **Names for constraints (S).** Optional names on groups and rows, in serde and the
+  TypeScript types, carried into reports and errors.
+- **Reports (M).** `allocate_with_report`: status, objective, iterations, KKT residuals, active
+  constraints, shadow prices by name, warnings and timings, with serde and TypeScript types.
+- **Shadow prices verified (S).** Against HiGHS's duals for LPs and finite differences for QPs,
+  in the reference suite.
+- **Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev, getting
+  started in Rust, the method reference and "Choosing a method" from the README, the
+  validation page from `reference/README.md`, and pages for reports and shadow prices. CI
+  builds it and runs its snippets.
+- **Examples (S).** `examples/report.rs`: a report, and the shadow prices of its binding
+  constraints.
+- **Release.**
+
+### 1.1.1: reports checked, and the site filled in
+
+Tasks:
+
+- **Reports in the fuzz targets (S).** The `allocate` target checks every report's
+  certificate: residuals within the tolerance policy, shadow prices finite, and every binding
+  constraint named.
+- **A report's cost (S).** Its overhead over `allocate`, timed at each benchmark size, and
+  anything past a few percent taken off the default path.
+- **The site (S).** Search, the changelog, this roadmap and the policies as pages, and the
+  README and docs.rs pointing to it.
+- **Release.**
+
+### 1.1.2: one path for reports
+
+Tasks:
+
+- **One report builder (M).** Every solver fills its report through one builder, and the
+  per-solver code 1.1.0 left goes, with the golden corpus and every report unchanged.
+- **Degenerate duals (S).** Where a vertex has more than one valid set of shadow prices, the
+  one reported follows a documented rule, with tests.
+- **Release.**
+
+### 1.2.0: infeasibility explained
+
+- **Infeasibility explained.** A deletion filter over the constraints finds a smallest set
+  that conflicts, and the error names it: "group A's floor of 0.6 and group B's of 0.5 sum
+  past 1".
+
+Verified: each set found is infeasible alone, and feasible with any one of its constraints
+dropped.
+
+Tasks:
+
+- **RFC (S).** The error's variant, and how it names each constraint: by the names from
+  1.1.0, or by its kind and assets.
+- **Infeasibility explained (M).** A deletion filter over bounds, groups, turnover and targets
+  finds a smallest conflicting set, and a new `CutupError` variant carries it and names it.
+- **Docs (S).** The recipe "explain an infeasible problem", and the error's page.
+- **Examples (S).** `examples/report.rs` with an infeasible problem and its explanation.
+- **Release.**
+
+### 1.2.1: explanations at speed
+
+Tasks:
+
+- **Warm filtering (M).** Each of the deletion filter's solves warm-started from the one
+  before, and its time at each benchmark size on the benchmark pages.
+- **A fuzz target (S).** Random infeasible constraint sets, each explanation checked to be
+  infeasible alone and feasible with any one of its constraints dropped.
+- **Release.**
+
+### 1.3.0: limits and cancellation
+
+- **Limits.** Iteration budgets, a cancellation flag checked every iteration, and a deadline
+  through a clock the caller passes in, since `Instant::now` panics on
+  `wasm32-unknown-unknown`. A service needs them for input it doesn't control.
+
+Tasks:
+
+- **Limits and cancellation (M).** `allocate_with` and `Limits`: iteration budgets, a
   cancellation flag and a clock the caller passes in for deadlines, checked in every solver's
   loop, with an error for each, and tests on wasm.
-- **1.1.15 Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev,
-  getting started in Rust, the method reference and "Choosing a method" from the README, the
-  validation page from `reference/README.md`, and pages for reports, shadow prices and limits.
-  CI builds it and runs its snippets.
-- **1.1.16 Examples (M).** `examples/report.rs`: a report, its shadow prices, and an infeasible
-  problem explained. The CLI's first version (Track D): `allocate`, `frontier` and `stats` on
-  CSV.
-- **1.1.17 Release.**
+- **Docs (S).** Pages for limits and cancellation, and for running cutup in a service.
+- **Examples (M).** The CLI's first version (Track D): `allocate`, `frontier` and `stats` on
+  CSV, with the limits as flags.
+- **Release.**
 
-### 1.2: numerics: linear algebra, determinism and MSRV 1.89 (L)
+### 1.3.1: limits in use
 
-- **The QP's steps.** Cholesky with rank-one updates while the reduced Hessian is positive
-  definite, keeping the eigen path for singular ones.
-- **The backend.** Benchmark nalgebra 0.35, faer and an optional LAPACK on the benchmark VM,
-  from 100 to 5,000 assets:
-  - Cholesky and its updates;
-  - the symmetric eigendecomposition, to replace Jacobi sweeps past a few hundred assets;
-  - the covariance as a symmetric rank-k product.
+Tasks:
 
-  Accuracy counts as much as speed: nalgebra's decompositions are why `eigen.rs` exists.
-- **Determinism.** The likely cause of today's cross-platform differences: `exp`, `ln`,
-  `exp_m1` and `powf` call each platform's own math library, and Rust leaves `powi`'s
-  precision to the platform.
+- **Limits in the fuzz targets (S).** Every target runs with small budgets too, so a limit
+  that trips mid-solve leaves nothing half done.
+- **The campaign app on limits (S).** Its request caps move onto `Limits`, the way a service
+  would use them.
+- **Release.**
+
+### 1.4.0: the same bits on every target
+
+- **Determinism.** The likely causes of today's cross-platform differences: `exp`, `ln`,
+  `exp_m1` and `powf` call each platform's own math library, Rust leaves `powi`'s precision
+  to the platform, and nalgebra's products go through matrixmultiply, which picks SIMD
+  kernels by the CPU at run time.
   - Those four go through one portable implementation (the `libm` crate), and the 37 `powi`
-    calls become multiplications, so x86_64, arm64 and wasm agree bit for bit.
-  - A backend that picks SIMD kernels at run time can sum in a different order on AVX2 and
-    AVX-512 machines, so the chosen one needs a fixed-kernel mode, on by default.
-  - The guarantee goes in the README, and CI compares golden hashes across targets.
+    calls become multiplications.
+  - The products run on fixed kernels, so x86_64, arm64 and wasm agree bit for bit, on any
+    CPU.
+  - The guarantee goes in the README, and CI compares the golden corpus across targets.
 - **MSRV 1.89,** released in August 2025, inside the six-month rule, for nalgebra 0.35 behind
   the `nalgebra` feature. That also clears the `paste` advisory `deny.toml` ignores.
 
 Results move in the last bits on some platforms, once, with a CHANGELOG line.
 
-Done when the benchmark VM shows this release no slower than 1.1 at any size and faster from
-500 assets, and golden hashes match across all CI targets.
+Done when the golden corpus is one file, which every CI target matches.
 
 Tasks:
 
-- **1.2.1 Portable math (S).** `exp`, `ln`, `exp_m1` and `powf` through the `libm` crate, and
-  the 37 `powi` calls as multiplications. The golden hashes regenerate once, with a CHANGELOG
-  line.
-- **1.2.2 The same bits on every target (S).** CI compares golden hashes across Linux on
-  x86_64 and arm64, macOS, Windows and wasm, and the README states the guarantee.
-- **1.2.3 Benchmark baseline (S).** Needs Track H's VM script. 1.1 timed on the benchmark VM
-  from 10 to 5,000 assets, with the Cholesky factorization, the eigendecomposition and the
-  covariance timed alone too.
-- **1.2.4 Linear algebra study (M).** nalgebra 0.35, faer and LAPACK behind an internal
-  interface, compared for accuracy (reconstruction against the Jacobi results), speed,
-  determinism (bits under AVX2 and AVX-512 builds), wasm size and MSRV. The write-up closes
-  open decision 3.
-- **1.2.5 Cholesky steps in the active set (L).** The reduced Hessian factored once and
-  updated by rank one at each change of the active set, with the eigen path kept for singular
-  or ill-conditioned ones.
-- **1.2.6 Eigendecomposition (M).** The chosen backend's symmetric solver past a size
-  threshold, refined by Jacobi sweeps where backward stability needs it, and Jacobi alone below
-  it.
-- **1.2.7 Covariance as a rank-k product (S).** Blocked, in a fixed order, so the bits match
-  across targets.
-- **1.2.8 MSRV 1.89 and nalgebra 0.35 (S).** `rust-version`, the CI matrix, the README's
-  policy, nalgebra 0.35 behind its feature, and `deny.toml` without the `paste` exception.
-- **1.2.9 Docs (S).** The determinism guarantee as a concepts page, the benchmark pages from
-  the VM's first runs, and the README's size limits from the VM.
-- **1.2.10 Examples (M).** The playground's first version, on the npm package's first build
-  (Track B).
-- **1.2.11 Release.**
+- **Portable math (S).** `exp`, `ln`, `exp_m1` and `powf` through the `libm` crate, and the 37
+  `powi` calls as multiplications. The golden hashes regenerate once, with a CHANGELOG line.
+- **Fixed kernels (M).** The products that go through matrixmultiply's choice of kernel at run
+  time move to fixed-order loops, or to a kernel fixed at build time, so the bits don't
+  depend on the CPU.
+- **The same bits on every target (S).** CI compares golden hashes across Linux on x86_64 and
+  arm64, macOS, Windows and wasm, and the README states the guarantee.
+- **MSRV 1.89 and nalgebra 0.35 (S).** `rust-version`, the CI matrix, the README's policy,
+  nalgebra 0.35 behind its feature, and `deny.toml` without the `paste` exception.
+- **Docs (S).** The determinism guarantee as a concepts page.
+- **Release.**
 
-### 1.3: factor models and scale (L)
+### 1.4.1: the benchmark baseline and the backend study
+
+Tasks:
+
+- **Benchmark baseline (S).** Needs Track H's VM script. 1.4.0 timed on the benchmark VM from
+  10 to 5,000 assets, with the Cholesky factorization, the eigendecomposition and the
+  covariance timed alone too.
+- **Linear algebra study (M).** nalgebra 0.35, faer and LAPACK behind an internal interface,
+  compared for accuracy (reconstruction against the Jacobi results), speed, determinism (bits
+  under AVX2 and AVX-512 builds), wasm size and MSRV. The write-up closes open decision 3.
+- **Release.**
+
+### 1.4.2: Cholesky steps
+
+The steps' arithmetic changes, so the golden corpus regenerates once, for every target
+together, with a CHANGELOG line.
+
+Tasks:
+
+- **Cholesky steps in the active set (L).** The reduced Hessian factored once and updated by
+  rank one at each change of the active set, with the eigen path kept for singular or
+  ill-conditioned ones.
+- **Release.**
+
+### 1.4.3: the eigensolver, the covariance and the playground
+
+Done when the benchmark VM shows 1.4.3 no slower than 1.4.0 at any size and faster from 500
+assets, with every target's bits still equal.
+
+Tasks:
+
+- **Eigendecomposition (M).** The chosen backend's symmetric solver past a size threshold,
+  refined by Jacobi sweeps where backward stability needs it, and Jacobi alone below it.
+- **Covariance as a rank-k product (S).** Blocked, in a fixed order, so the bits match across
+  targets.
+- **Docs (S).** The benchmark pages from the VM's runs, and the README's size limits from the
+  VM.
+- **Examples (M).** The playground's first version, on the npm package's first build (Track B).
+- **Release.**
+
+### 1.5.0: factor models
 
 Desks run on vendor risk models with thousands of names and tens of factors. It's the first
 thing a desk's evaluation tries.
 
 - **A `FactorModel`:** loadings `B` (n × k), a factor covariance `F` and specific variances
-  `D`, by label. From a vendor's files, or estimated:
-  - statistically, by principal components, with the number of factors chosen by a rule such
-    as the Marchenko-Pastur edge;
-  - by regression on factor returns you pass in.
+  `D`, by label, from a vendor's files.
 - **Solves that use the structure.** The QP in `w` and `y = Bᵀw`, with Woodbury solves on the
   free set: O(nk² + k³) instead of O(n³). For `MinVariance`, `MeanVariance`, `MaxSharpe` and
-  `RiskParity` now, and tracking error in 1.8.
-- **Exposure constraints:** bounds on `Bᵀw` per factor, and neutrality.
+  `RiskParity`, and tracking error in 1.17.0.
 - **Factor risk in `stats`:** factor and specific risk, each factor's and group's
   contribution, and marginal contributions.
 
-Verified: against the dense solve on the same covariance; Riskfolio-Lib and skfolio for
-estimated models; cvxportfolio's `FactorModelCovariance`.
+Verified: against the dense solve on the same covariance, and cvxportfolio's
+`FactorModelCovariance`.
 
 Done when long-only min variance with bounds solves 5,000 assets on 50 factors within a
 second on the benchmark VM (a target to confirm there), and the factor and dense paths agree
@@ -655,39 +749,81 @@ to the published tolerance.
 
 Tasks:
 
-- **1.3.1 RFC (S).** The `FactorModel` type, its serde shape, and how it enters
-  `CovarianceConfig`.
-- **1.3.2 `FactorModel` (M).** Loadings by asset label and factor name, a factor covariance
-  checked positive semidefinite, and specific variances, from vendor-style arrays or maps, with
-  an error for each mismatch.
-- **1.3.3 Factor-structured active set (L).** The QP in `w` and `y = Bᵀw`, with Woodbury
-  solves on the free set and no n × n matrix, for `MinVariance` and `MeanVariance` with bounds,
-  groups and turnover.
-- **1.3.4 `MaxSharpe` and `RiskParity` on factor models (M).** Their steps with products by
-  `BFBᵀ + D` in O(nk).
-- **1.3.5 Statistical factor models (M).** Principal components of the covariance, or of the
-  returns when there are fewer periods than assets; the number of factors by the
-  Marchenko-Pastur edge or a share of the variance; specific variances from the residuals.
-- **1.3.6 Regression factor models (M).** Each asset regressed on factor returns you pass in,
-  with an optional ridge; the factor covariance from the factor returns, and specific
-  variances from the residuals.
-- **1.3.7 Exposure constraints (S).** Bounds on each factor's exposure by name, and
-  neutrality.
-- **1.3.8 Factor risk in `stats` (S).** Factor and specific risk, each factor's and group's
+- **RFC (S).** The `FactorModel` type, its serde shape, and how it enters `CovarianceConfig`.
+- **`FactorModel` (M).** Loadings by asset label and factor name, a factor covariance checked
+  positive semidefinite, and specific variances, from vendor-style arrays or maps, with an
+  error for each mismatch.
+- **Factor-structured active set (L).** The QP in `w` and `y = Bᵀw`, with Woodbury solves on
+  the free set and no n × n matrix, for `MinVariance` and `MeanVariance` with bounds, groups
+  and turnover.
+- **`MaxSharpe` and `RiskParity` on factor models (M).** Their steps with products by `BFBᵀ +
+  D` in O(nk).
+- **Factor risk in `stats` (S).** Factor and specific risk, each factor's and group's
   contribution, and marginal contributions.
-- **1.3.9 Verification (M).** Properties: the factor and dense paths agree on random models.
-  Fixtures: Riskfolio-Lib's and skfolio's estimated models, and cvxportfolio's
-  `FactorModelCovariance`.
-- **1.3.10 Scale benchmarks (S).** 1,000 to 10,000 assets on 20 to 100 factors, against the
-  one-second target.
-- **1.3.11 Docs (M).** A factor-model tutorial and recipes (a vendor's model, a statistical
-  one, exposure limits), getting started in Python with the beta (Track A), and the first
-  migration guide, from PyPortfolioOpt, for what exists.
-- **1.3.12 Examples (M).** `examples/factor_model.rs`, and the first notebooks: a quickstart,
-  each method, and a factor model.
-- **1.3.13 Release.**
+- **Docs (M).** A factor-model tutorial and a recipe for a vendor's model, getting started in
+  Python with the beta (Track A), and the first migration guide, from PyPortfolioOpt, for
+  what exists.
+- **Examples (M).** `examples/factor_model.rs`, and the first notebooks: a quickstart, each
+  method, and a factor model.
+- **Release.**
 
-### 1.4: constraints everywhere (L)
+### 1.5.1: factor models verified at scale
+
+Tasks:
+
+- **Verification (M).** Properties: the factor and dense paths agree on random models.
+  Fixtures: cvxportfolio's `FactorModelCovariance`.
+- **Scale benchmarks (S).** 1,000 to 10,000 assets on 20 to 100 factors, against the one-second
+  target.
+- **Release.**
+
+### 1.5.2: one active set for both paths
+
+Tasks:
+
+- **Shared steps (M).** The factor-structured and dense active sets share their steps
+  through one interface, and the code 1.5.0 duplicated goes, with both paths' bits
+  unchanged.
+- **A fuzz target (S).** Factor models from arbitrary JSON, through every method that takes
+  one.
+- **Release.**
+
+### 1.6.0: estimated factor models and exposure constraints
+
+- **Estimated factor models:**
+  - statistically, by principal components, with the number of factors chosen by a rule such
+    as the Marchenko-Pastur edge;
+  - by regression on factor returns you pass in.
+- **Exposure constraints:** bounds on `Bᵀw` per factor, and neutrality.
+
+Verified: Riskfolio-Lib and skfolio for estimated models.
+
+Tasks:
+
+- **RFC (S).** The estimators' settings, and exposure constraints by factor name.
+- **Statistical factor models (M).** Principal components of the covariance, or of the returns
+  when there are fewer periods than assets; the number of factors by the Marchenko-Pastur edge
+  or a share of the variance; specific variances from the residuals.
+- **Regression factor models (M).** Each asset regressed on factor returns you pass in, with an
+  optional ridge; the factor covariance from the factor returns, and specific variances from
+  the residuals.
+- **Exposure constraints (S).** Bounds on each factor's exposure by name, and neutrality.
+- **Reference fixtures (M).** Riskfolio-Lib's and skfolio's estimated models.
+- **Docs (S).** Recipes for a statistical model and for exposure limits.
+- **Examples (S).** A notebook that estimates a model from returns and limits its
+  exposures.
+- **Release.**
+
+### 1.6.1: the number of factors
+
+Tasks:
+
+- **The default rule (S).** The Marchenko-Pastur edge and a share of the variance, compared
+  on the reference datasets and out of sample, and the default documented with the
+  comparison.
+- **Release.**
+
+### 1.7.0: bounds and groups on every method
 
 - **Bounds and groups on every method the math allows:**
   - `MaxSharpe` and `MaxDiversification`: bounds stay linear after their change of
@@ -695,114 +831,249 @@ Tasks:
   - `RiskParity`: with bounds, risk budgets no longer have a unique answer, so the docs say
     which formulation, such as Richard and Roncalli's;
   - `Hrp` and `Herc`: bounded bisection, as Riskfolio-Lib and skfolio do it.
+
+Verified: PyPortfolioOpt, Riskfolio-Lib and skfolio, for the methods each of them bounds.
+
+Tasks:
+
+- **RFC (S).** Bounds and groups on the five methods, and the errors when one can't meet
+  them.
+- **Bounds and groups on `MaxSharpe` and `MaxDiversification` (M).** Scaled by the change of
+  variables.
+- **Bounds on `RiskParity` (M).** Richard and Roncalli's formulation, with the docs saying the
+  answer is no longer unique.
+- **Bounds on `Hrp` and `Herc` (M).** Bounded bisection, as Riskfolio-Lib's, with an error when
+  the bounds can't be met.
+- **Docs (S).** Each method's page says which constraints it takes.
+- **Examples (S).** `examples/groups.rs` with `MaxSharpe` and `Hrp` under the same caps.
+- **Release.**
+
+### 1.7.1: the compatibility table
+
+Tasks:
+
+- **Compatibility table (S).** Every method against every family of constraints, tested
+  exhaustively and printed in the docs.
+- **Fuzz targets (S).** Bounds and groups through each of the five methods.
+- **Release.**
+
+### 1.8.0: linear constraints and neutrality
+
 - **General linear constraints** by label, `Linear::new().term("A", 1.0).term("B",
   -2.0).at_most(0.0)`, or as text, `"A + B <= 0.3"` or `"A >= 2 * B"`, with ratios between
   groups.
-- **Budget and leverage:** a budget other than 1 (cash, or 0 for market neutral), gross
-  leverage `‖w‖₁ ≤ L`, caps on the long and the short side, as in 130/30.
 - **Neutrality:** dollar, beta (from betas you pass in, or estimated against a benchmark
   series), and any exposure vector.
+
+Verified: skfolio (text constraints), Riskfolio-Lib (linear tables), PyPortfolioOpt (market
+neutral).
+
+Tasks:
+
+- **RFC (S).** Linear constraints, as a builder and as text with its grammar, and
+  neutrality.
+- **Linear constraints by label (M).** `Linear`, as rows of the problem form, on every QP and
+  LP method, and in the infeasibility explanations.
+- **Constraints as text (M).** A parser for `"A + B <= 0.3"`, `"A >= 2 * B"` and group names,
+  with errors that point at the column, and a fuzz target.
+- **Neutrality (S).** Dollar, beta (given, or estimated against a benchmark series) and any
+  exposure vector.
+- **Docs (M).** A constraints guide with the compatibility table, and recipes: cap a group,
+  constraints as text, market neutral.
+- **Examples (S).** `examples/constraints.rs`.
+- **Release.**
+
+### 1.8.1: the parser's errors
+
+Tasks:
+
+- **Better messages (S).** The parser's errors tuned on what its fuzz target and its users
+  write: the column, what was expected there, and the nearest name for a misspelled asset
+  or group.
+- **Release.**
+
+### 1.9.0: budget, leverage and penalties
+
+- **Budget and leverage:** a budget other than 1 (cash, or 0 for market neutral), gross
+  leverage `‖w‖₁ ≤ L`, caps on the long and the short side, as in 130/30.
 - **Penalties:** L1 and L2, on weights or on trades.
 - **A minimum effective number of assets,** `1 / Σwᵢ² ≥ k`: a convex quadratic constraint,
   solved exactly by the parametric method target volatility uses.
 - **`Weights` for budgets other than 1:** what they sum to, and `clean` keeping it.
 
-Verified: PyPortfolioOpt (L2, market neutral), Riskfolio-Lib (budget, short limits, the
-effective number of assets, linear tables), skfolio (text constraints).
+Verified: PyPortfolioOpt (L2), Riskfolio-Lib (budget, short limits, the effective number of
+assets).
 
 Tasks:
 
-- **1.4.1 RFC (S).** Linear constraints, as a builder and as text with its grammar; budget,
-  leverage and caps on each side; neutrality; penalties; and what `Weights` sum to when the
-  budget isn't 1.
-- **1.4.2 Bounds and groups on `MaxSharpe` and `MaxDiversification` (M).** Scaled by the
-  change of variables.
-- **1.4.3 Bounds on `RiskParity` (M).** Richard and Roncalli's formulation, with the docs
-  saying the answer is no longer unique.
-- **1.4.4 Bounds on `Hrp` and `Herc` (M).** Bounded bisection, as Riskfolio-Lib's, with an
-  error when the bounds can't be met.
-- **1.4.5 Linear constraints by label (M).** `Linear`, as rows of the problem form, on every
-  QP and LP method, and in the infeasibility explanations.
-- **1.4.6 Constraints as text (M).** A parser for `"A + B <= 0.3"`, `"A >= 2 * B"` and group
-  names, with errors that point at the column, and a fuzz target.
-- **1.4.7 Budget, leverage and caps on each side (L).** A budget other than 1, gross leverage
-  by splitting weights into long and short parts, and caps on each side, for the variance and
+- **RFC (S).** Budget, leverage and caps on each side, penalties, and what `Weights` sum to
+  when the budget isn't 1.
+- **Budget, leverage and caps on each side (L).** A budget other than 1, gross leverage by
+  splitting weights into long and short parts, and caps on each side, for the variance and
   scenario methods.
-- **1.4.8 Neutrality (S).** Dollar, beta (given, or estimated against a benchmark series) and
-  any exposure vector.
-- **1.4.9 Penalties (M).** L1 by split variables and L2 in the quadratic form, on weights or
-  on trades.
-- **1.4.10 Effective number of assets (M).** `Σwᵢ² ≤ 1/k` by the parametric method target
-  volatility uses.
-- **1.4.11 `Weights` with any budget (S).** Their sums, `clean` keeping the budget, display
-  and serde.
-- **1.4.12 Compatibility table (S).** Every method against every family of constraints,
-  tested exhaustively and printed in the docs.
-- **1.4.13 Docs (M).** A constraints guide with the compatibility table, recipes (cap a group,
-  130/30, market neutral, constraints as text), and the service's pages with its OpenAPI.
-- **1.4.14 Examples (M).** `examples/constraints.rs`, and the allocation service's first
-  version (Track E), with compose and Helm.
-- **1.4.15 Release.**
+- **Penalties (M).** L1 by split variables and L2 in the quadratic form, on weights or on
+  trades.
+- **Effective number of assets (M).** `Σwᵢ² ≤ 1/k` by the parametric method target volatility
+  uses.
+- **`Weights` with any budget (S).** Their sums, `clean` keeping the budget, display and serde.
+- **Docs (S).** Recipes for 130/30 and for holding cash, and the constraints guide extended.
+- **Examples (M).** The allocation service's first version (Track E), with compose and Helm,
+  and its pages with its OpenAPI.
+- **Release.**
 
-### 1.5: risk measures (L)
+### 1.9.1: leverage at scale
+
+Tasks:
+
+- **The split's cost (S).** Long and short parts timed at each benchmark size, and the factor
+  path given the same split.
+- **Release.**
+
+### 1.10.0: `MeanRisk` and scenario probabilities
 
 Each new measure is one type, with its value, contributions and formulation:
 
 - semivariance and semideviation, below the mean or a threshold: an exact QP;
 - worst realization and range: LPs;
-- the OWA family, by cutting planes on the simplex as CDaR's: the Gini mean difference, tail
-  Gini, CVaR range, and OWA weights of your own;
-- CVaR and MAD by cutting planes too (Künzi-Bay and Mayer's method, for CVaR), as the path
-  for many periods beside the current dual LP, picked by size with equal results;
 - maximum and average drawdown as measures of their own rather than CDaR's limits, and the
   ulcer index as a QP;
 - the first and second lower partial moments.
 
 Each is minimized through `MeanRisk::minimize(Risk::…)`, with bounds, groups, linear
 constraints and a target return, and measured in `stats`. Scenario probabilities come to
-every scenario measure here, equal by default, ready for entropy pooling in 1.11.
+every scenario measure here, equal by default, ready for entropy pooling in 1.22.0.
 
 Verified: Riskfolio-Lib for all of them, skfolio and PyPortfolioOpt for theirs, and HiGHS on
 the full programs.
 
 Tasks:
 
-- **1.5.1 RFC (S).** `MeanRisk::minimize`, the `Risk` enum (`#[non_exhaustive]`), and
-  probabilities on scenarios.
-- **1.5.2 Scenario probabilities (M).** Probabilities on periods through every scenario
-  measure, mean, covariance and statistic. Equal ones reproduce today's bits.
-- **1.5.3 `MeanRisk::minimize` (S).** Dispatch from `Risk` to each measure's formulation.
-  `MinCvar`, `MinMad` and `MinCdar` become shorthands, golden-tested.
-- **1.5.4 Semivariance and semideviation (M).** The exact QP, below the mean or a threshold,
-  with its size limits.
-- **1.5.5 Worst realization and range (S).** LPs.
-- **1.5.6 OWA by cutting planes (L).** A cut generator by sorting, with CDaR's in-out
-  stabilization: the Gini mean difference, tail Gini, CVaR range, and OWA weights of your own.
-- **1.5.7 CVaR and MAD by cutting planes (M).** Künzi-Bay and Mayer's method, picked over the
-  dual LP by size, with equal results as a property.
-- **1.5.8 Drawdown measures (M).** Max and average drawdown as measures of their own, and the
-  ulcer index as a QP.
-- **1.5.9 Lower partial moments (S).** The first as today's downside MAD, and the second as a
-  QP.
-- **1.5.10 Every measure in `stats` (S).** From the measure types.
-- **1.5.11 Reference fixtures (M).** Riskfolio-Lib for all of them, skfolio and
-  PyPortfolioOpt for theirs, and HiGHS on the full programs.
-- **1.5.12 Conic prototype, not shipped (S).** Clarabel on EVaR and EDaR problems, for open
-  decision 2.
-- **1.5.13 Docs (M).** A page per risk measure (its math, when it fits, references, and what
-  it's verified against), and a guide to choosing one.
-- **1.5.14 Examples (M).** `examples/risk_measures.rs`, comparing them on one data set, and the
+- **RFC (S).** `MeanRisk::minimize`, the `Risk` enum (`#[non_exhaustive]`), and probabilities
+  on scenarios.
+- **Scenario probabilities (M).** Probabilities on periods through every scenario measure,
+  mean, covariance and statistic. Equal ones reproduce today's bits.
+- **`MeanRisk::minimize` (S).** Dispatch from `Risk` to each measure's formulation. `MinCvar`,
+  `MinMad` and `MinCdar` become shorthands, golden-tested.
+- **Semivariance and semideviation (M).** The exact QP, below the mean or a threshold, with its
+  size limits.
+- **Worst realization and range (S).** LPs.
+- **Drawdown measures (M).** Max and average drawdown as measures of their own, and the ulcer
+  index as a QP.
+- **Lower partial moments (S).** The first as today's downside MAD, and the second as a QP.
+- **Every measure in `stats` (S).** From the measure types.
+- **Reference fixtures (M).** Riskfolio-Lib for all of them, skfolio and PyPortfolioOpt for
+  theirs, and HiGHS on the full programs.
+- **Docs (M).** A page per risk measure (its math, when it fits, references, and what it's
+  verified against), and a guide to choosing one.
+- **Examples (M).** `examples/risk_measures.rs`, comparing them on one data set, and the
   portfolio dashboard.
-- **1.5.15 Release.**
+- **Release.**
 
-### 1.6: every objective for every measure (L)
+### 1.10.1: cutting planes for CVaR and MAD
+
+Tasks:
+
+- **CVaR and MAD by cutting planes (M).** Künzi-Bay and Mayer's method, picked over the dual LP
+  by size, with equal results as a property.
+- **Release.**
+
+### 1.10.2: measures hardened
+
+Tasks:
+
+- **Probabilities in the fuzz targets (S).** Random scenario probabilities through every
+  scenario measure, with equal ones giving the same bits as none.
+- **Size limits (S).** Each new measure timed at each benchmark size, with its limits listed.
+- **Release.**
+
+### 1.11.0: OWA measures
+
+- **The OWA family,** by cutting planes on the simplex as CDaR's: the Gini mean difference,
+  tail Gini, CVaR range, and OWA weights of your own.
+
+Verified: Riskfolio-Lib, and skfolio for the Gini mean difference.
+
+Tasks:
+
+- **RFC (S).** The OWA measures in `Risk`, and OWA weights of your own.
+- **OWA by cutting planes (L).** A cut generator by sorting, with CDaR's in-out stabilization:
+  the Gini mean difference, tail Gini, CVaR range, and OWA weights of your own.
+- **Reference fixtures (S).** Riskfolio-Lib's OWA measures, and skfolio's Gini mean
+  difference.
+- **Docs (S).** A page for each OWA measure.
+- **Release.**
+
+### 1.11.1: one cut generator, and the conic prototype
+
+Tasks:
+
+- **One cut generator (S).** CDaR's and the OWA measures' cutting planes share one generator
+  in `solver/cuts`, with both measures' bits unchanged.
+- **Conic prototype, not shipped (S).** Clarabel on EVaR and EDaR problems, for open decision
+  2.
+- **Release.**
+
+### 1.12.0: every objective for every measure
 
 - **`MeanRisk`:** minimize risk; maximize return under caps on one measure or several at
   once; utility, the return less λ times the risk; the best ratio of return to risk, by the
-  Charnes-Cooper change of variables for positively homogeneous measures; and the frontier for
-  each.
-- **The exact variance frontier** by the critical line algorithm: every corner portfolio, so a
-  frontier at any density costs one pass.
+  Charnes-Cooper change of variables for positively homogeneous measures; and the frontier
+  for each.
+
+Verified: Riskfolio-Lib (each objective), skfolio (`MAXIMIZE_RATIO`).
+
+Tasks:
+
+- **RFC (S).** The objectives, risk caps and frontiers for any measure.
+- **Max return under risk caps (M).** One measure or several capped at once: rows for the
+  polyhedral ones, and the parametric method for the quadratic ones.
+- **Utility for every measure (S).**
+- **Best ratio for every measure (M).** The Charnes-Cooper change of variables for positively
+  homogeneous measures, with the risk-free rate, and an error when no portfolio beats it.
+- **Frontier for every measure (M).** Points by return or by risk, warm-started along the way.
+- **Reference fixtures (M).** Riskfolio-Lib's objectives for each measure, and skfolio's
+  `MAXIMIZE_RATIO`.
+- **Docs (M).** Pages for the objectives and frontiers, and the PyPortfolioOpt migration
+  guide extended.
+- **Examples (S).** `examples/frontiers.rs`: a frontier per measure.
+- **Release.**
+
+### 1.12.1: frontiers warm
+
+Tasks:
+
+- **Warm frontiers (S).** Each point warm-started from the one before for every measure,
+  timed against cold starts on the benchmark pages.
+- **A frontiers notebook (S).**
+- **Release.**
+
+### 1.13.0: the critical line algorithm
+
+- **The exact variance frontier** by the critical line algorithm: every corner portfolio, so
+  a frontier at any density costs one pass.
+
+Verified: PyPortfolioOpt (`CLA`).
+
+Tasks:
+
+- **RFC (S).** The corner portfolios as a type, and the points between them.
+- **The critical line algorithm (L).** Every corner portfolio of the variance frontier, and any
+  point between them exactly, cross-checked against PyPortfolioOpt's `CLA`.
+- **Docs (S).** The critical line algorithm's page.
+- **Examples (S).** `examples/frontiers.rs` with the corner portfolios.
+- **Release.**
+
+### 1.13.1: the variance frontier on its corners
+
+Tasks:
+
+- **Frontier from corners (S).** `Returns::frontier` for variance computed from the corner
+  portfolios: the same points, exact, for a fraction of the solves, with a CHANGELOG line if
+  any point's last bits move.
+- **Release.**
+
+### 1.14.0: risk budgeting for every measure
+
 - **Risk budgeting for every convex, positively homogeneous measure** (CVaR, MAD, CDaR and
   the rest), by the log-barrier program variance's uses, with cuts for the non-smooth ones;
   and relaxed risk parity.
@@ -812,85 +1083,107 @@ Tasks:
   planned.
 - **Risk contributions for every measure** in `stats`, by Euler's decomposition.
 
-Verified: Riskfolio-Lib (each objective, and `rp_optimization` for each measure), skfolio
-(`MAXIMIZE_RATIO`), PyPortfolioOpt (`CLA`).
+Verified: Riskfolio-Lib (`rp_optimization` for each measure).
 
 Tasks:
 
-- **1.6.1 RFC (S).** The objectives, risk caps and frontiers for any measure.
-- **1.6.2 Max return under risk caps (M).** One measure or several capped at once: rows for
-  the polyhedral ones, and the parametric method for the quadratic ones.
-- **1.6.3 Utility for every measure (S).**
-- **1.6.4 Best ratio for every measure (M).** The Charnes-Cooper change of variables for
-  positively homogeneous measures, with the risk-free rate, and an error when no portfolio
-  beats it.
-- **1.6.5 Frontier for every measure (M).** Points by return or by risk, warm-started along
-  the way.
-- **1.6.6 The critical line algorithm (L).** Every corner portfolio of the variance frontier,
-  and any point between them exactly, cross-checked against PyPortfolioOpt's `CLA`.
-- **1.6.7 Risk budgeting for every measure (L).** The log-barrier program, with cuts for the
+- **RFC (S).** Risk budgets for any measure, and relaxed risk parity.
+- **Risk budgeting for every measure (L).** The log-barrier program, with cuts for the
   non-smooth measures and Newton's method in each round.
-- **1.6.8 Relaxed risk parity (M).**
-- **1.6.9 Risk-contribution constraints: a study (S).** They aren't convex. Ship them with a
-  sound method, such as sequential convex programming with a certificate of feasibility, or
-  move them to Not planned.
-- **1.6.10 Risk contributions for every measure (S).** Euler's decomposition in `stats`, with
+- **Relaxed risk parity (M).**
+- **Risk-contribution constraints: a study (S).** They aren't convex. Ship them with a sound
+  method, such as sequential convex programming with a certificate of feasibility, or move them
+  to Not planned.
+- **Risk contributions for every measure (S).** Euler's decomposition in `stats`, with
   subgradients for the non-smooth measures.
-- **1.6.11 Reference fixtures (M).** Riskfolio-Lib's objectives and `rp_optimization` for each
-  measure, and skfolio's `MAXIMIZE_RATIO`.
-- **1.6.12 Docs (M).** Pages for the objectives, frontiers and risk budgeting, and the
-  PyPortfolioOpt migration guide extended.
-- **1.6.13 Examples (S).** `examples/frontiers.rs`: a frontier per measure and the critical
-  line algorithm. A frontiers notebook.
-- **1.6.14 Release.**
+- **Reference fixtures (M).** Riskfolio-Lib's `rp_optimization` for each measure.
+- **Docs (S).** Pages for risk budgeting by measure, and for risk contributions.
+- **Release.**
 
-### 1.7: estimators (M)
+### 1.14.1: one Newton solver
 
-- **Means:** geometric (compounded), BOP shrinkage, the market's implied risk aversion from a
-  market series, and an equal-weight prior for Black-Litterman.
+Tasks:
+
+- **Shared Newton steps (M).** Risk parity's Newton method and the new risk budgeting share
+  `solver/newton`, with variance's bits unchanged.
+- **Release.**
+
+### 1.15.0: covariance shrinkage and cleaning
+
 - **Covariance:**
   - OAS, and Ledoit-Wolf toward a single-factor target;
   - nonlinear shrinkage, by Ledoit and Wolf's analytical formula (2020);
   - denoising (Marchenko-Pastur, by a constant residual eigenvalue or target shrinkage) and
     detoning;
+  - nearest positive semidefinite repair, by Higham's method, for a matrix you pass in, opt
+    in.
+
+Verified: scikit-learn (OAS, Ledoit-Wolf), PyPortfolioOpt (the single-factor target,
+`fix_nonpositive_semidefinite`), Riskfolio-Lib and skfolio (denoising, detoning), Ledoit and
+Wolf's published code.
+
+Tasks:
+
+- **RFC (S).** Names for the new covariance settings.
+- **OAS and single-factor Ledoit-Wolf (S).**
+- **Nonlinear shrinkage (M).** Ledoit and Wolf's analytical formula, on 1.4.3's
+  eigendecomposition.
+- **Denoising and detoning (M).** A Marchenko-Pastur fit, with a constant residual eigenvalue
+  or target shrinkage, and the market component removed for detoning.
+- **Positive semidefinite repair (S).** Higham's nearest matrix, opt in for matrices you pass
+  in.
+- **Reference fixtures (M).** scikit-learn, PyPortfolioOpt, Riskfolio-Lib, skfolio, and
+  Ledoit and Wolf's code.
+- **Docs (M).** A guide to choosing a covariance estimator, with each estimator's page.
+- **Release.**
+
+### 1.15.1: estimators on hard data
+
+Tasks:
+
+- **Estimators in the fuzz targets (S).** Each new estimator on constant columns, fewer
+  periods than assets, and extreme scales.
+- **Release.**
+
+### 1.16.0: robust and sparse estimators, and new means
+
+- **Means:** geometric (compounded), BOP shrinkage, the market's implied risk aversion from a
+  market series, and an equal-weight prior for Black-Litterman.
+- **Covariance:**
   - the Gerber statistic;
   - the graphical lasso, for a sparse precision matrix;
   - robust: the minimum covariance determinant, by the deterministic algorithm (DetMCD),
     since FastMCD's random starts would break determinism;
-  - rank-based: Kendall's and Spearman's, mapped to Pearson's;
-  - nearest positive semidefinite repair, by Higham's method, for a matrix you pass in, opt
-    in.
+  - rank-based: Kendall's and Spearman's, mapped to Pearson's.
 
-Verified: scikit-learn (OAS, Ledoit-Wolf, `MinCovDet`, `GraphicalLasso`), PyPortfolioOpt (the
-single-factor target, `fix_nonpositive_semidefinite`), Riskfolio-Lib and skfolio (Gerber,
-denoising, detoning), Ledoit and Wolf's published code.
+Verified: scikit-learn (`MinCovDet`, `GraphicalLasso`), Riskfolio-Lib and skfolio (Gerber).
 
 Tasks:
 
-- **1.7.1 RFC (S).** Names for the new means and covariance settings.
-- **1.7.2 Means (S).** Geometric, BOP shrinkage, the market's implied risk aversion from a
-  market series, and an equal-weight prior for Black-Litterman.
-- **1.7.3 OAS and single-factor Ledoit-Wolf (S).**
-- **1.7.4 Nonlinear shrinkage (M).** Ledoit and Wolf's analytical formula, on 1.2's
-  eigendecomposition.
-- **1.7.5 Denoising and detoning (M).** A Marchenko-Pastur fit, with a constant residual
-  eigenvalue or target shrinkage, and the market component removed for detoning.
-- **1.7.6 Gerber statistic (S).**
-- **1.7.7 Graphical lasso (M).** Block coordinate descent for a sparse precision matrix, at a
-  given penalty, or one chosen by cross-validation once 1.17 lands.
-- **1.7.8 Minimum covariance determinant (M).** DetMCD, which needs no random starts.
-- **1.7.9 Rank-based correlations (S).** Kendall's and Spearman's, mapped to Pearson's and
-  repaired.
-- **1.7.10 Positive semidefinite repair (S).** Higham's nearest matrix, opt in for matrices
-  you pass in.
-- **1.7.11 Reference fixtures (M).** scikit-learn, PyPortfolioOpt, Riskfolio-Lib, skfolio, and
-  Ledoit and Wolf's code; the MCD compared by its determinant, since scikit-learn's is random.
-- **1.7.12 Docs (M).** A guide to choosing a covariance estimator, with each estimator's page.
-- **1.7.13 Examples (S).** `examples/estimators.rs`, comparing estimators out of sample, and
-  its notebook.
-- **1.7.14 Release.**
+- **RFC (S).** Names for the new means and estimators.
+- **Means (S).** Geometric, BOP shrinkage, the market's implied risk aversion from a market
+  series, and an equal-weight prior for Black-Litterman.
+- **Gerber statistic (S).**
+- **Graphical lasso (M).** Block coordinate descent for a sparse precision matrix, at a given
+  penalty, and from 1.31.0 one chosen by cross-validation.
+- **Minimum covariance determinant (M).** DetMCD, which needs no random starts.
+- **Rank-based correlations (S).** Kendall's and Spearman's, mapped to Pearson's and repaired.
+- **Reference fixtures (M).** scikit-learn's `MinCovDet` and `GraphicalLasso`, with the MCD
+  compared by its determinant since scikit-learn's is random, and Riskfolio-Lib's and
+  skfolio's Gerber.
+- **Examples (S).** `examples/estimators.rs`, comparing estimators out of sample, and its
+  notebook.
+- **Release.**
 
-### 1.8: benchmark-relative portfolios (M)
+### 1.16.1: estimators at speed
+
+Tasks:
+
+- **Size limits (S).** The graphical lasso and the MCD timed at each benchmark size, with
+  their limits listed.
+- **Release.**
+
+### 1.17.0: benchmark-relative portfolios
 
 - **A benchmark,** as weights or a return series, on any method: active weights, and bounds
   on them.
@@ -906,164 +1199,282 @@ Riskfolio-Lib (its tracking-error constraint).
 
 Tasks:
 
-- **1.8.1 RFC (S).** Benchmarks, as weights or a return series, on any method, and the
-  tracking-error settings.
-- **1.8.2 Benchmarks and active bounds (S).**
-- **1.8.3 Minimum tracking error (M).** The QP on active weights, dense or factor-structured.
-- **1.8.4 Tracking-error cap (M).** By the parametric method.
-- **1.8.5 Ex-post tracking error (S).** From the portfolio's and the benchmark's returns.
-- **1.8.6 Information ratio, and alpha within a budget (M).** The best ratio in active
-  weights, and the most active return under a tracking-error cap.
-- **1.8.7 Active statistics (S).** Tracking error, the information ratio, and active risk by
-  factor.
-- **1.8.8 Reference fixtures (M).** PyPortfolioOpt's tracking-error objectives, skfolio's
+- **RFC (S).** Benchmarks, as weights or a return series, on any method, and the tracking-error
+  settings.
+- **Benchmarks and active bounds (S).**
+- **Minimum tracking error (M).** The QP on active weights, dense or factor-structured.
+- **Tracking-error cap (M).** By the parametric method.
+- **Ex-post tracking error (S).** From the portfolio's and the benchmark's returns.
+- **Information ratio, and alpha within a budget (M).** The best ratio in active weights, and
+  the most active return under a tracking-error cap.
+- **Active statistics (S).** Tracking error, the information ratio, and active risk by factor.
+- **Reference fixtures (M).** PyPortfolioOpt's tracking-error objectives, skfolio's
   `BenchmarkTracker`, and Riskfolio-Lib's constraint.
-- **1.8.9 Docs (S).** Benchmark-relative recipes: track an index, cap tracking error, maximize
-  the information ratio.
-- **1.8.10 Examples (M).** `examples/tracking.rs`, and the integration samples through the C
-  ABI (Track C): C++, Java, C# and Go.
-- **1.8.11 Release.**
+- **Docs (S).** Benchmark-relative recipes: track an index, cap tracking error, maximize the
+  information ratio.
+- **Examples (M).** `examples/tracking.rs`, and the integration samples through the C ABI
+  (Track C): C++, Java, C# and Go.
+- **Release.**
 
-### 1.9: integer decisions (XL)
-
-- **Branch and bound** over the active-set QP and the simplex: each node warm-started from its
-  parent by dual steps, best-first with dives, a node and time budget, and the gap in the
-  report.
-- **Conditions:** cardinality (at most or at least k assets), per group too; thresholds (if
-  held, at least m: semicontinuous weights); a minimum trade size, at most k trades, and a
-  fixed cost per trade.
-- **Heuristics past the exact sizes,** with the gap reported: rounding with local search, and
-  iterative thresholding.
-- **Discrete allocation:** weights to whole units (shares, contracts, increments of spend)
-  within a budget. Greedy, as PyPortfolioOpt's, and exact by branch and bound, long and short,
-  with lot sizes.
-- **Size limits** measured, saying where exact stops and the heuristics start.
-
-Verified: enumeration on small problems; skfolio and Riskfolio-Lib with SCIP or HiGHS on
-medium ones; PyPortfolioOpt's greedy allocation.
+### 1.17.1: tracking at scale
 
 Tasks:
 
-- **1.9.1 RFC (S).** Cardinality, thresholds and trade counts; node and time budgets; and the
-  gap in reports.
-- **1.9.2 Dual warm starts (L).** The active set re-solving by dual steps from the parent's
-  solution after a bound changes, and the simplex's dual pivots generalized.
-- **1.9.3 Branch and bound (L).** Best-first search with dives, bounds from the relaxations,
-  pruning, budgets and gaps, in a deterministic order.
-- **1.9.4 Cardinality (M).** At most or at least k assets, overall and per group.
-- **1.9.5 Thresholds (S).** Each weight 0, or between its floor and its cap.
-- **1.9.6 Trading conditions (M).** A minimum trade size, at most k trades, and a fixed cost
-  per trade.
-- **1.9.7 Heuristics (M).** Rounding with local search, and iterative thresholding, as
-  incumbents and past the exact sizes, with gaps from the relaxations.
-- **1.9.8 Discrete allocation (M).** Whole units from weights, prices and a budget: greedy,
-  as PyPortfolioOpt's, and exact; long and short; with lot sizes and the cash left over.
-- **1.9.9 Size limits (S).** Measured, saying where exact stops.
-- **1.9.10 Reference fixtures (M).** Enumeration on small problems, SCIP or HiGHS through
-  skfolio and Riskfolio-Lib on medium ones, and PyPortfolioOpt's greedy allocation.
-- **1.9.11 Docs (M).** Pages for the integer decisions, with their size limits and gaps, and
-  the validation pack's first version (Track J).
-- **1.9.12 Examples (M).** `examples/cardinality.rs` and `examples/discrete_allocation.rs`, and
-  the Excel add-in's beta.
-- **1.9.13 Release.**
+- **Factor-structured tracking (S).** Minimum tracking error on a factor model, timed at
+  5,000 assets against the dense path and checked to agree with it.
+- **Release.**
 
-### 1.10: conic risk and robust optimization (L)
+### 1.17.2: dual warm starts
+
+Internal groundwork for 1.18.0's branch and bound: no API, and every result unchanged.
+
+Tasks:
+
+- **Dual warm starts (L).** The active set re-solving by dual steps from the parent's solution
+  after a bound changes, and the simplex's dual pivots generalized.
+- **Release.**
+
+### 1.18.0: cardinality and thresholds
+
+- **Branch and bound** over the active-set QP and the simplex: each node warm-started from
+  its parent by dual steps, best-first with dives, a node and time budget, and the gap in the
+  report.
+- **Conditions:** cardinality (at most or at least k assets), per group too, and thresholds
+  (if held, at least m: semicontinuous weights).
+
+Verified: enumeration on small problems; skfolio and Riskfolio-Lib with SCIP or HiGHS on
+medium ones.
+
+Tasks:
+
+- **RFC (S).** Cardinality, thresholds and trade counts; node and time budgets; and the gap in
+  reports.
+- **Branch and bound (L).** Best-first search with dives, bounds from the relaxations, pruning,
+  budgets and gaps, in a deterministic order.
+- **Cardinality (M).** At most or at least k assets, overall and per group.
+- **Thresholds (S).** Each weight 0, or between its floor and its cap.
+- **Reference fixtures (M).** Enumeration on small problems, and SCIP or HiGHS through
+  skfolio and Riskfolio-Lib on medium ones.
+- **Docs (M).** Pages for cardinality and thresholds, with their size limits and gaps, and
+  the validation pack's first version (Track J).
+- **Examples (S).** `examples/cardinality.rs`.
+- **Release.**
+
+### 1.18.1: heuristics and size limits
+
+Tasks:
+
+- **Heuristics (M).** Rounding with local search, and iterative thresholding, as incumbents and
+  past the exact sizes, with gaps from the relaxations.
+- **Size limits (S).** Measured, saying where exact stops.
+- **Release.**
+
+### 1.19.0: trading conditions and discrete allocation
+
+- **Trading conditions:** a minimum trade size, at most k trades, and a fixed cost per trade.
+- **Discrete allocation:** weights to whole units (shares, contracts, increments of spend)
+  within a budget. Greedy, as PyPortfolioOpt's, and exact by branch and bound, long and
+  short, with lot sizes.
+
+Verified: PyPortfolioOpt's greedy allocation, and enumeration on small problems.
+
+Tasks:
+
+- **RFC (S).** Trading conditions, and discrete allocation's input and result.
+- **Trading conditions (M).** A minimum trade size, at most k trades, and a fixed cost per
+  trade.
+- **Discrete allocation (M).** Whole units from weights, prices and a budget: greedy, as
+  PyPortfolioOpt's, and exact; long and short; with lot sizes and the cash left over.
+- **Docs (S).** Pages for trading conditions and discrete allocation.
+- **Examples (M).** `examples/discrete_allocation.rs`, and the Excel add-in's beta.
+- **Release.**
+
+### 1.19.1: the branching rule
+
+Tasks:
+
+- **Node order (S).** Branching and node-selection rules compared on the benchmark set, and
+  the internal default chosen by the gap closed per second.
+- **Release.**
+
+### 1.20.0: the conic backend and entropic risk
 
 Open decision 2 comes first: Clarabel behind `conic`, or an in-house solver.
 
-- EVaR, EDaR, RLVaR, RLDaR and the entropic risk measure.
-- Kelly (log utility), with risk constraints.
-- Worst-case mean-variance with box and ellipsoidal uncertainty sets, given, or estimated by
-  1.13's bootstrap.
-- Second-order caps, such as a volatility cap under another objective, and market impact
-  (trades to the power 3/2) for 1.16.
-- The solver's tolerance in each report.
+- **EVaR, EDaR, RLVaR, RLDaR and the entropic risk measure,** behind `conic`.
+- **The solver's tolerance in each report.**
 
 Verified: Riskfolio-Lib with Clarabel at tight tolerance, and MOSEK where a licence allows;
 skfolio for EVaR and EDaR.
 
 Tasks:
 
-- **1.10.1 Decision 2 (S).** From 1.5's prototype: Clarabel behind `conic`, or in-house.
-- **1.10.2 Conic backend (M).** The problem form's cones passed to the solver, its tolerance
-  in the report, and the feature off by default.
-- **1.10.3 EVaR and entropic risk (M).**
-- **1.10.4 EDaR, RLVaR and RLDaR (M).**
-- **1.10.5 Kelly (M).** Log utility, with risk constraints.
-- **1.10.6 Worst-case mean-variance (M).** Box and ellipsoidal sets, given, and from 1.13's
-  bootstrap once it lands.
-- **1.10.7 Second-order caps (S).** Volatility caps under other objectives.
-- **1.10.8 Market impact (S).** Trades to the power 3/2, for 1.16.
-- **1.10.9 Reference fixtures (M).** Riskfolio-Lib with Clarabel at tight tolerance, MOSEK
-  where a licence allows, and skfolio.
-- **1.10.10 Docs (S).** Pages for the conic measures and robust optimization, with each one's
-  tolerance, and the migration guide from Riskfolio-Lib.
-- **1.10.11 Examples (M).** `examples/robust.rs`, and the forecast-ensemble app.
-- **1.10.12 Release.**
+- **Decision 2 (S).** From 1.11.1's prototype: Clarabel behind `conic`, or in-house.
+- **Conic backend (M).** The problem form's cones passed to the solver, its tolerance in the
+  report, and the feature off by default.
+- **EVaR and entropic risk (M).**
+- **EDaR, RLVaR and RLDaR (M).**
+- **Reference fixtures (M).** Riskfolio-Lib with Clarabel at tight tolerance, MOSEK where a
+  licence allows, and skfolio.
+- **Docs (S).** Pages for the conic measures, with each one's tolerance.
+- **Release.**
 
-### 1.11: views and priors (L)
+### 1.20.1: conic tolerances
+
+Tasks:
+
+- **Tolerances per measure (S).** The tolerance each measure needs to match the references
+  at their tight settings, measured and documented on its page.
+- **Release.**
+
+### 1.21.0: Kelly, robust mean-variance and second-order caps
+
+- **Kelly** (log utility), with risk constraints.
+- **Worst-case mean-variance** with box and ellipsoidal uncertainty sets, given, or estimated
+  by 1.26.0's bootstrap once it lands.
+- **Second-order caps,** such as a volatility cap under another objective, and market impact
+  (trades to the power 3/2) for 1.30.0.
+
+Verified: Riskfolio-Lib with Clarabel at tight tolerance.
+
+Tasks:
+
+- **RFC (S).** Kelly, uncertainty sets as input, and second-order caps.
+- **Kelly (M).** Log utility, with risk constraints.
+- **Worst-case mean-variance (M).** Box and ellipsoidal sets, given, and from 1.26.0's
+  bootstrap once it lands.
+- **Second-order caps (S).** Volatility caps under other objectives.
+- **Market impact (S).** Trades to the power 3/2, for 1.30.0.
+- **Docs (S).** Pages for Kelly and robust optimization, and the migration guide from
+  Riskfolio-Lib.
+- **Examples (M).** `examples/robust.rs`, and the forecast-ensemble app.
+- **Release.**
+
+### 1.21.1: Kelly at scale
+
+Tasks:
+
+- **Size limits (S).** Kelly and worst-case mean-variance timed at each benchmark size
+  through the conic backend, with their limits listed.
+- **Release.**
+
+### 1.22.0: priors, views and entropy pooling
 
 - **A `Prior`,** scenarios with probabilities or moments, that any method takes.
 - **Entropy pooling** (Meucci, 2008): views on means, volatilities, correlations, rankings
   and CVaR, as equalities or inequalities, solved through its dual by Newton's method.
 - **Opinion pooling:** several priors, with confidences.
-- **Black-Litterman** on factor views (augmented and Bayesian), and on any prior.
 
 Verified: Riskfolio-Lib and skfolio (entropy pooling), Meucci's published code, skfolio
 (opinion pooling).
 
 Tasks:
 
-- **1.11.1 RFC (S).** The `Prior` type, and how methods take it.
-- **1.11.2 Priors (M).** Scenarios with probabilities, or moments, accepted by every method.
-- **1.11.3 Entropy pooling (L).** The relative-entropy problem through its dual, by Newton's
-  method with a safeguarded line search, for equality and inequality views.
-- **1.11.4 Views (M).** Means, volatilities, correlations and rankings, and CVaR by repeated
-  pooling.
-- **1.11.5 Opinion pooling (S).**
-- **1.11.6 Black-Litterman on factor views (M).** Augmented and Bayesian.
-- **1.11.7 Black-Litterman on any prior (S).**
-- **1.11.8 Reference fixtures (M).** Riskfolio-Lib, skfolio and Meucci's code.
-- **1.11.9 Docs (S).** Pages for priors, entropy pooling and Black-Litterman's new forms, and
-  the migration guide from skfolio.
-- **1.11.10 Examples (S).** `examples/views.rs`, and an entropy-pooling notebook.
-- **1.11.11 Release.**
+- **RFC (S).** The `Prior` type, and how methods take it.
+- **Priors (M).** Scenarios with probabilities, or moments, accepted by every method.
+- **Entropy pooling (L).** The relative-entropy problem through its dual, by Newton's method
+  with a safeguarded line search, for equality and inequality views.
+- **Views (M).** Means, volatilities, correlations and rankings, and CVaR by repeated pooling.
+- **Opinion pooling (S).**
+- **Reference fixtures (M).** Riskfolio-Lib, skfolio and Meucci's code.
+- **Docs (S).** Pages for priors and entropy pooling, and the migration guide from skfolio.
+- **Examples (S).** `examples/views.rs`, and an entropy-pooling notebook.
+- **Release.**
 
-### 1.12: hierarchical methods (L)
+### 1.22.1: entropy pooling hardened
 
-- **Codependence:** Spearman, Kendall, distance correlation, mutual information and
-  variation of information, lower tail dependence, Gerber.
+Tasks:
+
+- **A fuzz target (S).** Random views, consistent and contradictory, through entropy
+  pooling: each result meets its views, or fails with an error that names the ones that
+  conflict.
+- **Release.**
+
+### 1.23.0: Black-Litterman on factor views and on any prior
+
+- **Black-Litterman** on factor views (augmented and Bayesian), and on any prior.
+
+Verified: Riskfolio-Lib (factor views).
+
+Tasks:
+
+- **RFC (S).** Factor views, and Black-Litterman on a `Prior`.
+- **Black-Litterman on factor views (M).** Augmented and Bayesian.
+- **Black-Litterman on any prior (S).**
+- **Docs (S).** Black-Litterman's new forms.
+- **Release.**
+
+### 1.23.1: one posterior
+
+Tasks:
+
+- **One posterior (S).** 1.0's model and the new forms compute their posterior through one
+  path, with 1.0's bits unchanged.
+- **Release.**
+
+### 1.24.0: codependence, linkage and measures in the splits
+
+- **Codependence:** Spearman, Kendall, distance correlation, mutual information and variation
+  of information, lower tail dependence, Gerber.
 - **Linkage:** weighted, centroid and median besides today's four, and optimal leaf ordering.
   DBHT under open decision 11.
 - **Any risk measure for the splits** in HRP and HERC.
+
+Verified: Riskfolio-Lib (HRP and HERC with each measure and codependence), SciPy (linkage,
+leaf ordering).
+
+Tasks:
+
+- **RFC (S).** Codependence and linkage settings, and measures in the splits.
+- **Codependence (M).** Spearman, Kendall, distance correlation, mutual information and
+  variation of information, lower tail dependence and Gerber, each with its distance.
+- **Linkage and leaf ordering (M).** Weighted, centroid and median linkage, and optimal leaf
+  ordering, matching SciPy.
+- **Risk measures in the splits (M).** HRP and HERC with any measure.
+- **Reference fixtures (M).** Riskfolio-Lib and SciPy.
+- **Docs (S).** Pages for codependence and linkage.
+- **Release.**
+
+### 1.24.1: clustering at scale
+
+Tasks:
+
+- **Size limits (S).** The new linkages and optimal leaf ordering timed past 1,000 assets,
+  with their limits listed.
+- **Release.**
+
+### 1.25.0: NCO, Schur complementary allocation and HCAA
+
 - **New methods:** NCO, with any method inside the clusters and across them; Schur
   complementary allocation (Cotton, 2024), which runs from HRP to min variance; HCAA
   (Raffinot, 2017).
 
-Verified: Riskfolio-Lib (HRP, HERC and NCO with each measure and codependence), skfolio
-(Schur, NCO, distances), SciPy (linkage, leaf ordering).
+Verified: Riskfolio-Lib (NCO), skfolio (Schur complementary allocation, NCO).
 
 Tasks:
 
-- **1.12.1 RFC (S).** Codependence and linkage settings, measures in the splits, and the new
-  methods.
-- **1.12.2 Codependence (M).** Spearman, Kendall, distance correlation, mutual information and
-  variation of information, lower tail dependence and Gerber, each with its distance.
-- **1.12.3 Linkage and leaf ordering (M).** Weighted, centroid and median linkage, and optimal
-  leaf ordering, matching SciPy.
-- **1.12.4 Risk measures in the splits (M).** HRP and HERC with any measure.
-- **1.12.5 NCO (M).** Any method inside the clusters and across them.
-- **1.12.6 Schur complementary allocation (M).**
-- **1.12.7 HCAA (S).**
-- **1.12.8 Reference fixtures (M).** Riskfolio-Lib, skfolio and SciPy.
-- **1.12.9 Docs (S).** Pages for codependence, linkage, NCO, Schur complementary allocation and
-  HCAA.
-- **1.12.10 Examples (M).** `examples/hierarchical.rs`, and the rebalancer.
-- **1.12.11 Release.**
+- **RFC (S).** The three methods and their settings.
+- **NCO (M).** Any method inside the clusters and across them.
+- **Schur complementary allocation (M).**
+- **HCAA (S).**
+- **Reference fixtures (M).** Riskfolio-Lib and skfolio.
+- **Docs (S).** Pages for NCO, Schur complementary allocation and HCAA.
+- **Examples (M).** `examples/hierarchical.rs`, and the rebalancer.
+- **Release.**
 
-### 1.13: resampling, uncertainty sets and baselines (M)
+### 1.25.1: the seeded generator
 
-- **Randomness** inside cutup from a small counter-based generator, with the seed in the
+Internal groundwork for 1.26.0: no API.
+
+Tasks:
+
+- **A counter-based generator (S).** Written in cutup, with the same stream on every platform
+  and no dependency.
+- **Release.**
+
+### 1.26.0: resampling and uncertainty sets
+
+- **Randomness** inside cutup from 1.25.1's counter-based generator, with the seed in the
   method, so results reproduce everywhere.
 - **The bootstrap** (stationary, circular and moving blocks), and uncertainty sets for the
   means and the covariance from it.
@@ -1079,36 +1490,52 @@ sets, copulas), Finalytics (resampling, as a cross-check).
 
 Tasks:
 
-- **1.13.1 RFC (S).** Seeds, and which methods take one.
-- **1.13.2 A counter-based generator (S).** Written in cutup, with the same stream on every
-  platform and no dependency.
-- **1.13.3 Bootstraps and uncertainty sets (M).** Stationary, circular and moving blocks, and
-  box and ellipsoidal sets for the means and the covariance.
-- **1.13.4 Resampling (M).** Michaud's frontier and weights, after the patent check.
-- **1.13.5 Distributionally robust CVaR (M).** Over a Wasserstein ball, as an LP.
-- **1.13.6 Copula scenarios (M).** Gaussian and Student-t copulas with empirical marginals.
-- **1.13.7 Random portfolios (S).** Uniform over the constraints, by hit-and-run.
-- **1.13.8 Near-optimal centering: a study (S).**
-- **1.13.9 Reference fixtures (M).** Riskfolio-Lib, skfolio and Finalytics.
-- **1.13.10 Docs (S).** Pages for resampling and uncertainty sets, and how seeds reproduce
-  results.
-- **1.13.11 Examples (M).** `examples/resampling.rs`, and the campaign allocator's second
-  version.
-- **1.13.12 Release.**
+- **RFC (S).** Seeds, and which methods take one.
+- **Bootstraps and uncertainty sets (M).** Stationary, circular and moving blocks, and box and
+  ellipsoidal sets for the means and the covariance.
+- **Resampling (M).** Michaud's frontier and weights, after the patent check.
+- **Distributionally robust CVaR (M).** Over a Wasserstein ball, as an LP.
+- **Copula scenarios (M).** Gaussian and Student-t copulas with empirical marginals.
+- **Random portfolios (S).** Uniform over the constraints, by hit-and-run.
+- **Near-optimal centering: a study (S).**
+- **Reference fixtures (M).** Riskfolio-Lib, skfolio and Finalytics.
+- **Docs (S).** Pages for resampling and uncertainty sets, and how seeds reproduce results.
+- **Examples (M).** `examples/resampling.rs`, and the campaign allocator's second version.
+- **Release.**
 
-### 1.14: performance (L)
+### 1.26.1: warm starts and rolling updates
 
-- **Warm starts** across rolling windows, frontier points, resampled draws and
+Tasks:
+
+- **Warm starts everywhere (M).** Across rolling windows, frontier points, resampled draws and
   branch-and-bound nodes.
-- **Rolling estimates updated** by adding the new period and dropping the old, O(n²) a step
-  instead of a recomputation.
-- **A `parallel` feature** for rolling windows, frontiers, resampling, cross-validation folds,
-  branch and bound and batches, with results identical to serial ones.
+- **Rolling updates (M).** Means and covariances updated by adding a period and dropping one,
+  recomputed at intervals to bound drift, in a fixed order.
+- **Release.**
+
+### 1.27.0: `parallel`, batches and sessions
+
+- **A `parallel` feature** for rolling windows, frontiers, resampling, cross-validation
+  folds, branch and bound and batches, with results identical to serial ones.
 - **A batch API:** many methods or many portfolios on one data set, sharing estimates and
   factorizations.
 - **Sessions for repeated solves:** update the expected returns or the current weights and
   re-solve warm, the intraday case.
-- **Sparse LU** in the simplex for large scenario programs, and SIMD128 builds for wasm.
+
+Tasks:
+
+- **RFC (S).** `parallel`, batches and sessions.
+- **`parallel` (M).** Threads for windows, frontiers, resampling, folds, nodes and batches,
+  with results bit-identical to serial ones.
+- **Batches (M).** Many methods or portfolios on one data set, sharing estimates and
+  factorizations.
+- **Sessions (M).** A solver state re-solved warm after new expected returns or current
+  weights.
+- **Docs (S).** Pages for batches, sessions and `parallel`.
+- **Examples (M).** `examples/batch.rs`, and the risk report from the CLI and Python.
+- **Release.**
+
+### 1.27.1: sparse LU, wasm SIMD and the targets
 
 Done when, on the benchmark VM, with targets to confirm on its first run:
 
@@ -1119,54 +1546,64 @@ Done when, on the benchmark VM, with targets to confirm on its first run:
 
 Tasks:
 
-- **1.14.1 Warm starts everywhere (M).** Across rolling windows, frontier points, resampled
-  draws and branch-and-bound nodes.
-- **1.14.2 Rolling updates (M).** Means and covariances updated by adding a period and
-  dropping one, recomputed at intervals to bound drift, in a fixed order.
-- **1.14.3 `parallel` (M).** Threads for windows, frontiers, resampling, folds, nodes and
-  batches, with results bit-identical to serial ones.
-- **1.14.4 Batches (M).** Many methods or portfolios on one data set, sharing estimates and
-  factorizations.
-- **1.14.5 Sessions (M).** A solver state re-solved warm after new expected returns or
-  current weights.
-- **1.14.6 Sparse LU (L).** In the simplex, with Forrest-Tomlin updates, for large scenario
-  programs.
-- **1.14.7 wasm (S).** SIMD128 builds, and the 1 MB budget.
-- **1.14.8 The targets (S).** Measured on the benchmark VM, with the README's size limits
-  redone.
-- **1.14.9 Docs (S).** Pages for batches, sessions and `parallel`, and the size limits redone.
-- **1.14.10 Examples (M).** `examples/batch.rs`, and the risk report from the CLI and Python.
-- **1.14.11 Release.**
+- **Sparse LU (L).** In the simplex, with Forrest-Tomlin updates, for large scenario programs.
+- **wasm (S).** SIMD128 builds, and the 1 MB budget.
+- **The targets (S).** Measured on the benchmark VM, with the README's size limits redone.
+- **Release.**
 
-### 1.15: data handling (M)
+### 1.28.0: missing data and a period index
 
 - **Missing values** under a policy: drop the periods, estimate pairwise and repair to
   positive semidefinite, or use the longest common history. Assets with shorter histories by
   Stambaugh's method. Scenario measures use complete periods.
 - **An optional period index,** timestamps or labels, carried through rolling windows and
   evaluation, and periods per year for annualized statistics.
-- **Arrow interchange** behind `arrow`, which the Python package uses for pandas, polars and
-  pyarrow input without copies.
 
 Verified: pandas' pairwise covariance, and fixtures by hand for each policy.
 
 Tasks:
 
-- **1.15.1 RFC (S).** Missing-data policies, the period index, and the `arrow` feature.
-- **1.15.2 Missing values (M).** NaN accepted under a policy: dropped periods, pairwise
-  estimates repaired to positive semidefinite, or the longest common history.
-- **1.15.3 Shorter histories (M).** Stambaugh's method.
-- **1.15.4 Period index (S).** Timestamps or labels through rolling windows and evaluation,
-  and periods per year for annualized statistics.
-- **1.15.5 Arrow (M).** Record batches in and out without copies, behind `arrow`, for the
-  Python package.
-- **1.15.6 Reference fixtures (S).** pandas' pairwise covariance, and each policy by hand.
-- **1.15.7 Docs (S).** Pages for missing values, the period index and Arrow.
-- **1.15.8 Examples (S).** `examples/missing_data.rs`, and a notebook loading pandas and polars
-  data.
-- **1.15.9 Release.**
+- **RFC (S).** Missing-data policies, and the period index.
+- **Missing values (M).** NaN accepted under a policy: dropped periods, pairwise estimates
+  repaired to positive semidefinite, or the longest common history.
+- **Shorter histories (M).** Stambaugh's method.
+- **Period index (S).** Timestamps or labels through rolling windows and evaluation, and
+  periods per year for annualized statistics.
+- **Reference fixtures (S).** pandas' pairwise covariance, and each policy by hand.
+- **Docs (S).** Pages for missing values and the period index.
+- **Examples (S).** `examples/missing_data.rs`.
+- **Release.**
 
-### 1.16: trading costs and turnover everywhere (M)
+### 1.28.1: missing data hardened
+
+Tasks:
+
+- **A fuzz target (S).** Patterns of missing values through every policy and every method.
+- **Release.**
+
+### 1.29.0: Arrow
+
+- **Arrow interchange** behind `arrow`, which the Python package uses for pandas, polars and
+  pyarrow input without copies.
+
+Tasks:
+
+- **RFC (S).** The `arrow` feature and the types it takes.
+- **Arrow (M).** Record batches in and out without copies, behind `arrow`, for the Python
+  package.
+- **Docs (S).** The Arrow page.
+- **Examples (S).** A notebook loading pandas and polars data.
+- **Release.**
+
+### 1.29.1: no copies, tested
+
+Tasks:
+
+- **Copies counted (S).** Tests that count allocations, showing Arrow input reaches the
+  solver without a copy for each type `arrow` takes.
+- **Release.**
+
+### 1.30.0: costs and turnover on every method
 
 - Turnover caps and penalties and proportional costs on every method that takes current
   weights, the scenario methods included.
@@ -1180,23 +1617,31 @@ Verified: cvxportfolio's cost models on single-period problems, PyPortfolioOpt's
 
 Tasks:
 
-- **1.16.1 RFC (S).** The cost models and their settings.
-- **1.16.2 Turnover and costs everywhere (M).** On every method that takes current weights,
-  the scenario methods included.
-- **1.16.3 Buy and sell (S).** Separate costs, and one-way turnover caps.
-- **1.16.4 Tiered costs (S).** Piecewise linear and convex.
-- **1.16.5 Spread and borrow (S).**
-- **1.16.6 Market impact (S).** 1.10's term, with `conic`.
-- **1.16.7 Participation limits (S).** Trades as a fraction of volume, from prices and the
-  portfolio's value.
-- **1.16.8 No-trade bands (S).**
-- **1.16.9 Reference fixtures (M).** cvxportfolio, PyPortfolioOpt, and MATLAB's semantics.
-- **1.16.10 Docs (S).** Trading recipes: costs, turnover, no-trade bands and participation.
-- **1.16.11 Examples (S).** `examples/rebalance.rs` extended to the new costs, and the
-  rebalancer using them.
-- **1.16.12 Release.**
+- **RFC (S).** The cost models and their settings.
+- **Turnover and costs everywhere (M).** On every method that takes current weights, the
+  scenario methods included.
+- **Buy and sell (S).** Separate costs, and one-way turnover caps.
+- **Tiered costs (S).** Piecewise linear and convex.
+- **Spread and borrow (S).**
+- **Market impact (S).** 1.21.0's term, with `conic`.
+- **Participation limits (S).** Trades as a fraction of volume, from prices and the portfolio's
+  value.
+- **No-trade bands (S).**
+- **Reference fixtures (M).** cvxportfolio, PyPortfolioOpt, and MATLAB's semantics.
+- **Docs (S).** Trading recipes: costs, turnover, no-trade bands and participation.
+- **Examples (S).** `examples/rebalance.rs` extended to the new costs, and the rebalancer using
+  them.
+- **Release.**
 
-### 1.17: evaluation and model selection (L)
+### 1.30.1: costs hardened
+
+Tasks:
+
+- **Costs in the fuzz targets (S).** Each cost model at its extremes, through every method
+  that takes current weights.
+- **Release.**
+
+### 1.31.0: walk-forward evaluation and cross-validation
 
 - **Walk-forward evaluation** on returns you pass in:
   - rebalancing every k periods, on index dates, or past a drift threshold;
@@ -1208,38 +1653,69 @@ Tasks:
 - **Cross-validation,** walk-forward and combinatorial purged with an embargo, with scores,
   and a grid search over method settings: closures in Rust, scikit-learn's `GridSearchCV` in
   Python.
+
+Verified: skfolio (cross-validation), cvxportfolio (backtests of single-period policies with
+matched costs).
+
+Tasks:
+
+- **RFC (S).** The evaluation API and its result.
+- **Walk-forward evaluation (L).** Schedules by period count, dates or drift; weights drifting
+  between rebalances; costs; management fees, and performance fees with a high-water mark;
+  cash.
+- **Cross-validation (M).** Walk-forward, and combinatorial purged with an embargo.
+- **Grid search (S).** Over method settings, by closures.
+- **The graphical lasso's penalty (S).** Chosen by cross-validation, as 1.16.0 left for this
+  release.
+- **Reference fixtures (M).** skfolio's cross-validation, and cvxportfolio's backtests with
+  matched costs.
+- **Docs (M).** A walk-forward tutorial, and pages for cross-validation and grid search.
+- **Examples (M).** `examples/evaluate.rs`, and the evaluation notebooks.
+- **Release.**
+
+### 1.31.1: evaluation at speed
+
+Tasks:
+
+- **Evaluation's speed (S).** Walk-forward on 1.26.1's warm starts and rolling updates,
+  timed against 1.27.1's two-second target.
+- **Release.**
+
+### 1.32.0: stacking, pre-selection and more statistics
+
 - **Stacking:** methods combined by their out-of-sample results.
 - **Pre-selection:** drop correlated assets, keep the top k by a measure, keep the
   non-dominated.
 - **More statistics:** Sortino, Calmar and Omega ratios; the information ratio; VaR,
   historical, Gaussian and Cornish-Fisher; skewness and kurtosis; the tail ratio; up and down
-  capture; the hit rate; the probabilistic and deflated Sharpe ratios; the effective number of
-  bets; realized factor attribution.
+  capture; the hit rate; the probabilistic and deflated Sharpe ratios; the effective number
+  of bets; realized factor attribution.
 
-Verified: skfolio (cross-validation and measures), cvxportfolio (backtests of single-period
-policies with matched costs), and the published formulas.
+Verified: skfolio (measures), and the published formulas.
 
 Tasks:
 
-- **1.17.1 RFC (S).** The evaluation API and its result.
-- **1.17.2 Walk-forward evaluation (L).** Schedules by period count, dates or drift; weights
-  drifting between rebalances; costs; management fees, and performance fees with a high-water
-  mark; cash.
-- **1.17.3 Cross-validation (M).** Walk-forward, and combinatorial purged with an embargo.
-- **1.17.4 Grid search (S).** Over method settings, by closures.
-- **1.17.5 Stacking (M).**
-- **1.17.6 Pre-selection (S).**
-- **1.17.7 More statistics (M).** Sortino, Calmar and Omega ratios, the information ratio,
-  VaR three ways, skewness and kurtosis, the tail ratio, capture ratios, the hit rate, the
-  probabilistic and deflated Sharpe ratios, and the effective number of bets.
-- **1.17.8 Realized factor attribution (S).**
-- **1.17.9 Reference fixtures (M).** skfolio, cvxportfolio, and the published formulas.
-- **1.17.10 Docs (M).** A walk-forward tutorial, pages for cross-validation and the new
-  statistics, and the second comparison report on the benchmark pages.
-- **1.17.11 Examples (M).** `examples/evaluate.rs`, and the evaluation notebooks.
-- **1.17.12 Release.**
+- **RFC (S).** Stacking, pre-selection and the new statistics.
+- **Stacking (M).**
+- **Pre-selection (S).**
+- **More statistics (M).** Sortino, Calmar and Omega ratios, the information ratio, VaR three
+  ways, skewness and kurtosis, the tail ratio, capture ratios, the hit rate, the probabilistic
+  and deflated Sharpe ratios, and the effective number of bets.
+- **Realized factor attribution (S).**
+- **Reference fixtures (M).** skfolio's measures, and the published formulas.
+- **Docs (M).** Pages for the new statistics, and the second comparison report on the
+  benchmark pages.
+- **Release.**
 
-### 1.18: extension points (M)
+### 1.32.1: statistics hardened
+
+Tasks:
+
+- **Statistics in the fuzz targets (S).** Every new statistic on constant series, a single
+  period and extreme values.
+- **Release.**
+
+### 1.33.0: extension points
 
 - **Public traits** for your own covariance and expected-return estimators, priors and risk
   measures (a value and a subgradient, or linear rows), usable in every method, and for smooth
@@ -1253,18 +1729,25 @@ Verified: a built-in reimplemented through the traits, compared bit for bit.
 
 Tasks:
 
-- **1.18.1 RFCs (S).** One per trait, on whether it's sealed and which of its methods have
-  defaults.
-- **1.18.2 Estimator traits (M).** Covariance, expected returns and priors.
-- **1.18.3 Risk-measure trait (M).** A value and a subgradient, or linear rows, usable by
-  `MeanRisk` and the cutting planes.
-- **1.18.4 Smooth objectives (M).** A value, a gradient and an optional Hessian, minimized over
+- **RFCs (S).** One per trait, on whether it's sealed and which of its methods have defaults.
+- **Estimator traits (M).** Covariance, expected returns and priors.
+- **Risk-measure trait (M).** A value and a subgradient, or linear rows, usable by `MeanRisk`
+  and the cutting planes.
+- **Smooth objectives (M).** A value, a gradient and an optional Hessian, minimized over
   cutup's constraints.
-- **1.18.5 Built-ins through the traits (S).** One of each reimplemented and compared bit for
-  bit.
-- **1.18.6 Docs (S).** An extension guide: your own estimator, risk measure and objective.
-- **1.18.7 Examples (S).** `examples/custom_measure.rs`.
-- **1.18.8 Release.**
+- **Built-ins through the traits (S).** One of each reimplemented and compared bit for bit.
+- **Docs (S).** An extension guide: your own estimator, risk measure and objective.
+- **Examples (S).** `examples/custom_measure.rs`.
+- **Release.**
+
+### 1.33.1: the extension guide filled in
+
+Tasks:
+
+- **The guide from its first users (S).** The extension guide filled in from the first
+  estimators, measures and objectives written outside cutup, with an example for each
+  trait.
+- **Release.**
 
 ### Then
 
@@ -1378,7 +1861,7 @@ libraries, in an API they already know.
 
 ### Track D: command line
 
-- A `cutup` binary: `allocate`, `frontier`, `stats`, `rolling`, `evaluate` (with 1.17),
+- A `cutup` binary: `allocate`, `frontier`, `stats`, `rolling`, `evaluate` (with 1.31.0),
   `schema` (the JSON Schema of the methods) and `validate` (checks a method file).
 - CSV, Parquet, Arrow IPC and JSON in; a table, CSV, JSON or Parquet out. The method comes
   from flags, or from a JSON or TOML file in the serde format.
@@ -1392,7 +1875,7 @@ libraries, in an API they already know.
 - **`cutup-server`** on axum: `POST /v1/allocate`, `/v1/frontier`, `/v1/stats` and
   `/v1/evaluate`, taking the JSON format, with OpenAPI 3.1 generated from the types. gRPC
   later, if asked.
-- **Operations:** limits per request from 1.1 (size, iterations, deadline), as the campaign
+- **Operations:** limits per request from 1.3.0 (size, iterations, deadline), as the campaign
   app has; health and readiness checks; Prometheus metrics; structured logs with `tracing`.
 - **Deployment:** stateless, as a distroless container that runs as non-root, with a Helm
   chart and a compose file. Authentication is the gateway's job.
@@ -1500,7 +1983,7 @@ for close to nothing.
 
 - Each method from 10 to 1,000 assets on the VM, and to 5,000 (10,000 with a factor model) on
   the cluster, with periods from half the assets to 5,000. The VM also runs the targeted
-  sizes a release names, such as 1.2's linear algebra and 1.3's factor models at 5,000
+  sizes a release names, such as 1.4's linear algebra and 1.5.0's factor models at 5,000
   assets.
 - Constraint sets from none, through bounds, groups, linear, turnover and factor, to
   cardinality; cold and warm.
@@ -1535,7 +2018,7 @@ each phase, with the harness's version and the machine named.
   Linux x86_64 and wasm as now. musl and a big-endian target (s390x under QEMU) build and test
   monthly.
 - **The golden corpus,** compared across every CI target and against the last release, from
-  1.1.
+  1.4.0, when every target gives the same bits.
 - **Certificates and properties.**
   - Every QP and LP solve checked for its KKT conditions in tests.
   - Invariances: permuting assets, scaling returns, adding an asset that gets nothing.
@@ -1588,9 +2071,9 @@ each phase, with the harness's version and the machine named.
   limitations; the verified-against results with tolerances; the test, mutation and fuzzing
   evidence; and known failure modes. Shaped for reviews under the Fed's SR 11-7 and the PRA's
   SS1/23.
-- **Support policy.** A minor about monthly, and patches as needed; 1.x supported for 12
-  months after 2.0; the MSRV policy, as now; the JSON format's compatibility promise; and
-  response times for security reports in `SECURITY.md`.
+- **Support policy.** A minor per feature, with one to three patches after it; 1.x
+  supported for 12 months after 2.0; the MSRV policy, as now; the JSON format's
+  compatibility promise; and response times for security reports in `SECURITY.md`.
 - **Observability.** An optional `tracing` feature with spans for estimation, solving and
   their phases, costing nothing when off.
 - **Governance.** `CONTRIBUTING.md`, a code of conduct, issue and PR templates, sign-off by
@@ -1650,34 +2133,36 @@ benchmark infrastructure are new kinds of work. Re-plan at the end of each phase
 | Phase | When | Crate | Tracks | Done when |
 | --- | --- | --- | --- | --- |
 | 0. Setup | December 2026 | | Open decision 8; CI on Windows, macOS and arm64; trusted publishing from CI; governance files; the benchmark harness's skeleton; the names held | The decisions are recorded here |
-| 1. Reach | Q1 2027 | 1.1, 1.2 | The Python beta, on 1.0's features and reports; the docs site and playground; the CLI; the benchmark VM's first run | `pip install cutup` works on every tier-1 platform, the docs are live, and the first benchmark report is out |
-| 2. Desk essentials | Q2 2027 | 1.3 to 1.6 | Python 1.0; npm 1.0; the service; notebooks; the dashboard; the PyPortfolioOpt shim for what exists; the first comparison report | A desk-style problem runs end to end from Python: 5,000 assets on a vendor-style factor model, with linear constraints and neutrality |
-| 3. Breadth | Q3 2027 | 1.7 to 1.10 | The C ABI and samples; the Excel add-in's beta; the validation pack; a JOSS submission | PyPortfolioOpt parity, except cvxpy's custom objectives (1.18), and the migration guide complete |
-| 4. Depth | Q4 2027 | 1.11 to 1.14 | The rebalancer; the campaign app's second version; the conformance suite | Riskfolio-Lib's and skfolio's measures, priors and hierarchical methods covered |
-| 5. Workflow | Q1 2028 | 1.15 to 1.18 | Evaluation notebooks; the second comparison report | The parity page is all ✅ or Not planned |
+| 1. Reach | Q1 2027 | 1.0.3 to 1.4.3 | The Python beta, on 1.0's features and reports; the docs site and playground; the CLI; the benchmark VM's first run | `pip install cutup` works on every tier-1 platform, the docs are live, and the first benchmark report is out |
+| 2. Desk essentials | Q2 2027 | 1.5.0 to 1.14.1 | Python 1.0; npm 1.0; the service; notebooks; the dashboard; the PyPortfolioOpt shim for what exists; the first comparison report | A desk-style problem runs end to end from Python: 5,000 assets on a vendor-style factor model, with linear constraints and neutrality |
+| 3. Breadth | Q3 2027 | 1.15.0 to 1.21.1 | The C ABI and samples; the Excel add-in's beta; the validation pack; a JOSS submission | PyPortfolioOpt parity, except cvxpy's custom objectives (1.33.0), and the migration guide complete |
+| 4. Depth | Q4 2027 | 1.22.0 to 1.27.1 | The rebalancer; the campaign app's second version; the conformance suite | Riskfolio-Lib's and skfolio's measures, priors and hierarchical methods covered |
+| 5. Workflow | Q1 2028 | 1.28.0 to 1.33.1 | Evaluation notebooks; the second comparison report | The parity page is all ✅ or Not planned |
 | 6. 2.0 | Q2 2028 or later | 2.0 | Long-term support for 1.x | |
 
 ## Open decisions
 
 Agreed on 2026-11-30: the plan as a whole, with one basic VM for benchmarks instead of a
-fleet across three clouds, MIT kept, and Starlight for the docs.
+fleet across three clouds, MIT kept, and Starlight for the docs. Re-cut on 2026-12-02 into
+a minor per feature, each followed by one to three patches.
 
 | # | Decision | Options | Recommendation | By |
 | --- | --- | --- | --- | --- |
 | 1 | Licence | MIT; MIT OR Apache-2.0 | Decided: MIT, as now | Done |
-| 2 | Conic solver | Clarabel behind `conic`; in-house; both | Clarabel behind `conic`: pure Rust, Apache-2.0, and cvxpy's default solver. Use it as a test oracle everywhere, and go in-house only where benchmarks or wasm size call for it | Prototype in 1.5, decide by 1.10 |
-| 3 | Linear algebra | nalgebra 0.35; faer; LAPACK as a feature | Decide on the benchmark VM's numbers for accuracy, speed and determinism: faer if it wins from 500 assets and a fixed-kernel mode keeps the guarantee | 1.2 |
-| 4 | Integer problems | out of scope, as 1.0 said; in-house branch and bound | In, with documented limits and gaps. Desks expect cardinality, and skfolio, Riskfolio-Lib and MATLAB have it | 1.9 |
-| 5 | Evaluation in the crate | in; a separate crate; out | In, as pure computation, with no feeds or simulator | 1.17 |
+| 2 | Conic solver | Clarabel behind `conic`; in-house; both | Clarabel behind `conic`: pure Rust, Apache-2.0, and cvxpy's default solver. Use it as a test oracle everywhere, and go in-house only where benchmarks or wasm size call for it | Prototype in 1.11.1, decide by 1.20.0 |
+| 3 | Linear algebra | nalgebra 0.35; faer; LAPACK as a feature | Decide on the benchmark VM's numbers for accuracy, speed and determinism: faer if it wins from 500 assets and a fixed-kernel mode keeps the guarantee | 1.4.1 |
+| 4 | Integer problems | out of scope, as 1.0 said; in-house branch and bound | In, with documented limits and gaps. Desks expect cardinality, and skfolio, Riskfolio-Lib and MATLAB have it | 1.18.0 |
+| 5 | Evaluation in the crate | in; a separate crate; out | In, as pure computation, with no feeds or simulator | 1.31.0 |
 | 6 | Names | PyPI `cutup`; npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Decided on 2026-11-30: `cutup` on PyPI, held by a placeholder, 0.0.1; `@cutup/core` under the npm organization `cutup`, without asking for the bare name; the docs at cutup.thinkjrs.dev for now | Done |
 | 7 | Docs stack | Starlight; Docusaurus; Nextra; mdBook | Decided: Starlight on Vercel | Done |
 | 8 | Repository layout | one repository; several | One, with the bindings, apps, docs and benchmarks, so a change and its bindings land together | Phase 0 |
 | 9 | Benchmark spend | one VM; three clouds; metal | Decided: one basic VM, created for each run, and a university HPC cluster if access comes through | Done |
 | 10 | manylinux floor | 2_28 (RHEL 8); 2014 (RHEL 7) | 2_28, and 2014 only if a user needs it | Phase 1 |
-| 11 | DBHT linkage | build it; skip it | Skip until asked: planar filtered graphs are a lot of code for one linkage | 1.12 |
+| 11 | DBHT linkage | build it; skip it | Skip until asked: planar filtered graphs are a lot of code for one linkage | 1.24.0 |
 | 12 | Multi-period optimization | in 1.x; after 2.0 | After 2.0, if asked | |
 | 13 | Commercial support | none; offered | Decide after Phase 2: procurement at large firms often wants a vendor | Phase 2 |
 | 14 | Long-term support for 1.x | 6, 12 or 24 months | 12 months after 2.0 | 2.0 |
+| 15 | The dependency floors job's nightly | pinned to a date; floating | Floating, and pinned the day a nightly breaks it, since a pin has to be bumped by hand | 1.0.3 |
 
 ## Risks
 
