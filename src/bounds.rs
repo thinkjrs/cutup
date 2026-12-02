@@ -915,7 +915,9 @@ impl ReturnRange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{assert_weights_close, full_rank_prices, uncorrelated_returns};
+    use crate::test_support::{
+        SplitMix64, assert_weights_close, full_rank_prices, uncorrelated_returns,
+    };
     use crate::{CovarianceConfig, MeanVariance, MinVariance, Returns, WeightBounds, Weights};
     use nalgebra::{DMatrix, dvector};
     #[cfg(target_arch = "wasm32")]
@@ -1705,14 +1707,8 @@ mod tests {
         // total there as well as every member, and the step had no unique solution.
         let mut failures = Vec::new();
         for seed in 0..10_u64 {
-            let mut state = seed;
-            let mut uniform = || {
-                state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                let mut z = state;
-                z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-            };
+            let mut rng = SplitMix64::new(seed);
+            let mut uniform = || rng.uniform();
             let n = 6 + (uniform() * 10.0) as usize;
             let rows: Vec<Vec<f64>> = (0..3 * n)
                 .map(|_| {
@@ -1918,14 +1914,8 @@ mod tests {
         // From a random search: a target return where a cap that doesn't bind is on assets
         // that end at 0. The solver's slack for the group came back at 4e-33 of rounding,
         // which the final check, measured against the row's own terms, took as all residual.
-        let mut state = 129_u64;
-        let mut uniform = || {
-            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-        };
+        let mut rng = SplitMix64::new(129);
+        let mut uniform = || rng.uniform();
         let n = 5 + (uniform() * 8.0) as usize;
         let rows: Vec<Vec<f64>> = (0..3 * n)
             .map(|_| {

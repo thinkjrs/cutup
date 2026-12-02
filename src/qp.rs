@@ -1590,6 +1590,7 @@ fn descent_ray(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::SplitMix64;
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -2562,22 +2563,10 @@ mod tests {
         }
     }
 
-    /// SplitMix64 from `seed`, uniform on [0, 1): the same numbers on every run and target, so
-    /// the random problems are fixed.
-    fn splitmix(seed: u64) -> impl FnMut() -> f64 {
-        let mut state = seed;
-        move || {
-            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-        }
-    }
-
     #[test]
     fn rows_match_their_sums_as_variables_on_random_problems() {
-        let mut uniform = splitmix(0x5eed);
+        let mut rng = SplitMix64::new(0x5eed);
+        let mut uniform = || rng.uniform();
         let (n, r) = (6, 3);
         let (e, b) = budget(n);
         let mut solved = 0;
@@ -2642,7 +2631,8 @@ mod tests {
         // 1e-4 to 1e4. Each problem is feasible by construction, around a point within every
         // limit, and starts where the simplex method's first phase ends, as the methods do
         // with groups.
-        let mut uniform = splitmix(0x6b6b_7465);
+        let mut rng = SplitMix64::new(0x6b6b_7465);
+        let mut uniform = || rng.uniform();
         for case in 0..400 {
             let n = 2 + case % 7;
             let rank = if case % 4 == 0 { 1 + case % n } else { n };
