@@ -12,34 +12,13 @@ use cutup::{
     InverseVolatility, Linkage, MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar,
     MinMad, MinVariance, Returns, RiskParity, View, WeightBounds, Weights,
 };
+use cutup_testkit::fixtures::{DATASETS, floats, matrix, rows};
 use nalgebra::DMatrix;
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
-const DATASETS: &str = include_str!("fixtures/datasets.json");
 const EXPECTED: &str = include_str!("fixtures/expected.json");
-
-fn rows(rows: &Value) -> Vec<Vec<f64>> {
-    rows.as_array()
-        .expect("data is an array of rows")
-        .iter()
-        .map(floats)
-        .collect()
-}
-
-fn matrix(rows: &[Vec<f64>]) -> DMatrix<f64> {
-    DMatrix::from_fn(rows.len(), rows[0].len(), |i, j| rows[i][j])
-}
-
-fn floats(values: &Value) -> Vec<f64> {
-    values
-        .as_array()
-        .expect("expected an array of numbers")
-        .iter()
-        .map(|v| v.as_f64().expect("expected a number"))
-        .collect()
-}
 
 fn allocator(dataset: &Value) -> Returns {
     let data = rows(&dataset["data"]);

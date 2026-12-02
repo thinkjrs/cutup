@@ -22,11 +22,9 @@ use cutup::{
     MinCdar, MinCvar, MinMad, MinVariance, Returns, RiskParity, ShrinkageTarget, View,
     WeightBounds, Weights,
 };
-use serde_json::Value;
+use cutup_testkit::fixtures::{self, Kind};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
-
-const DATASETS: &str = include_str!("fixtures/datasets.json");
 
 /// The committed corpus for the target the test runs on, with its file's name, or `None` for a
 /// target that has no file, or for x86_64 on a CPU without FMA and AVX2.
@@ -249,44 +247,17 @@ struct Dataset {
 }
 
 fn datasets() -> Vec<Dataset> {
-    let parsed: Value = serde_json::from_str(DATASETS).expect("datasets.json is valid JSON");
-    let datasets = parsed.as_object().expect("datasets.json is an object");
-    datasets
-        .iter()
-        .map(|(name, dataset)| {
-            let rows: Vec<Vec<f64>> = dataset["data"]
-                .as_array()
-                .expect("a dataset's data is an array of rows")
-                .iter()
-                .map(|row| {
-                    row.as_array()
-                        .expect("a row is an array")
-                        .iter()
-                        .map(|value| value.as_f64().expect("a value is a number"))
-                        .collect()
-                })
-                .collect();
-            let (data, returns) = match dataset["kind"].as_str() {
-                Some("prices") => {
-                    let returns = rows
-                        .windows(2)
-                        .map(|pair| {
-                            pair[1]
-                                .iter()
-                                .zip(&pair[0])
-                                .map(|(now, before)| now / before - 1.0)
-                                .collect()
-                        })
-                        .collect();
-                    (Returns::from_prices(&rows), returns)
-                }
-                Some("returns") => (Returns::new(&rows), rows),
-                other => panic!("dataset {name} has an unknown kind {other:?}"),
+    fixtures::datasets()
+        .into_iter()
+        .map(|dataset| {
+            let data = match dataset.kind {
+                Kind::Prices => Returns::from_prices(&dataset.rows),
+                Kind::Returns => Returns::new(&dataset.rows),
             };
             Dataset {
-                name: name.clone(),
+                returns: dataset.returns(),
                 data: data.expect("the reference datasets are valid input"),
-                returns,
+                name: dataset.name,
             }
         })
         .collect()

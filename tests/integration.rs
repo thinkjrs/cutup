@@ -3,6 +3,7 @@ use cutup::{
     MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Returns,
     RiskParity, WeightBounds, Weights,
 };
+use cutup_testkit::random::SplitMix64;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -515,14 +516,8 @@ fn a_group_capped_at_zero_leaves_its_assets_out() {
     // four on their own. A third of these failed with `SingularCovariance`: the group's row
     // has no terms, since its assets hold nothing, and one of them left at 1e-32 by a solve
     // was the whole of the row's sum, which no fraction of its terms allowed for.
-    let mut state = 7_u64;
-    let mut uniform = || {
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-    };
+    let mut rng = SplitMix64::new(7);
+    let mut uniform = || rng.uniform();
     for case in 0..60 {
         let load: Vec<f64> = (0..6).map(|_| 1.5 * uniform()).collect();
         let rows: Vec<Vec<f64>> = (0..24)
