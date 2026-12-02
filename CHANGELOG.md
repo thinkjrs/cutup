@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
   ends 2e-13 of a bound past it with an objective 2% off. That's within the tolerance, since
   the row holds the variable only as closely as rounding holds the bound, so it stays. Solved
   from scratch, the same program ends at its optimum, and scipy's HiGHS ends 5% off.
+- **One generator and one dataset loader for the tests and benchmarks,** in place of six
+  copies of SplitMix64 and three readers of the reference datasets. They're the unit tests'
+  own, in `src/test_support/`, so the unit tests still build from the package, and an
+  unpublished `cutup-testkit` crate gives the integration tests and the benchmarks the same
+  files. Every random problem is the one it was.
 
 ### Fixed
 
