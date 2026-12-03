@@ -178,14 +178,16 @@ fn scaled(a: &DMatrix<f64>, b: &DVector<f64>) -> (DMatrix<f64>, DVector<f64>, DV
     (a, b, scales)
 }
 
-/// Whether some variable's lower bound is above its upper bound, or either is NaN, so that no
-/// `x` is within them. The simplex method would otherwise hold such a variable at one bound,
-/// past the other, and with no rows `f64::clamp` would panic on it.
+/// Whether some variable's bounds leave it no value: its lower bound is above its upper bound,
+/// or is +∞, or its upper bound is −∞, or either is NaN. The simplex method would otherwise
+/// hold such a variable at one bound, past the other, and with no rows `f64::clamp` would panic
+/// on it. A variable bounded by +∞ on both sides has no finite bound, so it would start free at
+/// zero.
 fn crossed(lower: &DVector<f64>, upper: &DVector<f64>) -> bool {
     lower
         .iter()
         .zip(upper.iter())
-        .any(|(l, u)| l.is_nan() || u.is_nan() || l > u)
+        .any(|(&l, &u)| !(l <= u && l < f64::INFINITY && u > f64::NEG_INFINITY))
 }
 
 #[cfg(test)]
@@ -1724,5 +1726,28 @@ mod tests {
             .unwrap(),
             Outcome::Infeasible
         );
+    }
+
+    #[test]
+    fn a_bound_at_the_wrong_infinity_is_infeasible() {
+        // A floor of +∞, or a cap of −∞, leaves a variable no value even when its other bound
+        // is the same infinity, which `l > u` doesn't see. With no finite bound, x₁ would
+        // otherwise start free at zero, and the row x₀ + x₁ = 1 would hold with x₀ = 1; with no
+        // rows, x₁ at a bound of ±∞ would read as unbounded.
+        let c = dvector![1.0, 0.0];
+        let rows = (dmatrix![1.0, 1.0], dvector![1.0]);
+        let none = (DMatrix::zeros(0, 2), DVector::zeros(0));
+        for (l, u) in [(INF, INF), (-INF, -INF), (INF, -INF)] {
+            let (lower, upper) = (dvector![0.0, l], dvector![INF, u]);
+            for (a, b) in [&rows, &none] {
+                let outcome = solve(&c, a, b, &lower, &upper).unwrap();
+                assert_eq!(
+                    outcome,
+                    Outcome::Infeasible,
+                    "[{l}, {u}] with {} rows",
+                    a.nrows()
+                );
+            }
+        }
     }
 }
