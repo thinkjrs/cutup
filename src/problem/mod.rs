@@ -19,10 +19,12 @@
 //! The parts are for different solvers: the quadratic form, the kinks, the rows and the
 //! turnover cap for the active set; a linear objective with equalities and bounds for the
 //! simplex method; a quadratic form and a barrier, with no constraints, for Newton's method; and
-//! cuts for the cutting planes.
+//! cuts for the cutting planes. The active set in `qp.rs` minimizes `½xᵀQx − cᵀx`, so it takes
+//! `−c`.
 //!
-//! [`Problem::new`] checks only that the parts' shapes agree, which is the caller's to get
-//! right. [`Problem::check`] checks the numbers too, for a caller that hasn't already.
+//! [`Problem::new`] checks only that the parts' shapes agree, and only in a debug build, which
+//! is the caller's to get right. [`Problem::check`] checks the numbers, for a caller that
+//! hasn't already, but not the shapes.
 
 mod constraints;
 mod cuts;
@@ -56,7 +58,7 @@ pub(crate) enum Part {
     Rows,
     /// `l` or `u`.
     Bounds,
-    /// The turnover cap `τ`.
+    /// The turnover cap `τ`, or the kinks' points it needs to measure from.
     Turnover,
 }
 
@@ -89,13 +91,17 @@ impl Problem {
         debug_assert_eq!((lower.len(), upper.len()), (n, n), "bounds");
         let k = equalities.e.ncols();
         debug_assert_eq!(equalities.e.nrows(), n, "E");
-        debug_assert_eq!((equalities.b.len(), equalities.origins.len()), (k, k), "b");
+        debug_assert_eq!(
+            (equalities.b.len(), equalities.origins.len()),
+            (k, k),
+            "b and origins"
+        );
         let r = rows.a.ncols();
         debug_assert_eq!(rows.a.nrows(), n, "A");
         debug_assert_eq!(
             (rows.lower.len(), rows.upper.len(), rows.origins.len()),
             (r, r, r),
-            "row limits"
+            "row limits and origins"
         );
         Problem {
             objective,
@@ -109,9 +115,10 @@ impl Problem {
     }
 
     /// Checks the problem's numbers: its coefficients are finite, its bounds and limits aren't
-    /// NaN though they may be infinite, its kinks' slopes aren't negative, its barrier's
-    /// weights are positive, and a turnover cap is finite, not negative, and has kinks' points
-    /// to measure from. Bounds or limits that cross are a problem with no solution, which is a
+    /// NaN, and each lower one is below +∞ and each upper one above −∞, though either may be
+    /// infinite on its own side, its kinks' slopes aren't negative, its barrier's weights are
+    /// positive, and a turnover cap is finite, not negative, and has kinks' points to measure
+    /// from. Finite bounds or limits that cross are a problem with no solution, which is a
     /// solver's to report, so they pass.
     ///
     /// # Errors
@@ -119,7 +126,11 @@ impl Problem {
     /// The first [`Part`] it finds wrong, in the order of the variants.
     pub(crate) fn check(&self) -> Result<(), Part> {
         let finite = |values: &[f64]| values.iter().all(|v| v.is_finite());
-        let no_nan = |values: &[f64]| values.iter().all(|v| !v.is_nan());
+        // Limits that leave a value room: a lower one below +∞ and an upper one above −∞, which
+        // NaN isn't either.
+        let room = |lower: &[f64], upper: &[f64]| {
+            lower.iter().all(|&l| l < f64::INFINITY) && upper.iter().all(|&u| u > f64::NEG_INFINITY)
+        };
         let fail = |ok: bool, part: Part| if ok { Ok(()) } else { Err(part) };
         let Objective {
             quadratic,
@@ -160,15 +171,10 @@ impl Problem {
             Part::Equalities,
         )?;
         fail(
-            finite(rows.a.as_slice())
-                && no_nan(rows.lower.as_slice())
-                && no_nan(rows.upper.as_slice()),
+            finite(rows.a.as_slice()) && room(rows.lower.as_slice(), rows.upper.as_slice()),
             Part::Rows,
         )?;
-        fail(
-            no_nan(lower.as_slice()) && no_nan(upper.as_slice()),
-            Part::Bounds,
-        )?;
+        fail(room(lower.as_slice(), upper.as_slice()), Part::Bounds)?;
         fail(
             turnover.is_none_or(|cap| (0.0..f64::INFINITY).contains(&cap) && kinks.is_some()),
             Part::Turnover,
@@ -242,7 +248,7 @@ mod tests {
     #[test]
     fn each_part_is_checked_for_what_it_needs() {
         let nan = f64::NAN;
-        let cases: [(Part, Change); 14] = [
+        let cases: [(Part, Change); 17] = [
             (
                 Part::Quadratic,
                 Box::new(|p| p.objective.quadratic.as_mut().unwrap()[(0, 1)] = INF),
@@ -284,10 +290,14 @@ mod tests {
                 Part::Rows,
                 Box::new(move |p| p.constraints.rows.upper[0] = nan),
             ),
+            // A lower limit of +∞, or an upper one of −∞, leaves no room at all.
+            (Part::Rows, Box::new(|p| p.constraints.rows.lower[0] = INF)),
             (
                 Part::Bounds,
                 Box::new(move |p| p.constraints.upper[1] = nan),
             ),
+            (Part::Bounds, Box::new(|p| p.constraints.lower[1] = INF)),
+            (Part::Bounds, Box::new(|p| p.constraints.upper[0] = -INF)),
             (
                 Part::Turnover,
                 Box::new(|p| p.constraints.turnover = Some(-1e-300)),
@@ -311,10 +321,11 @@ mod tests {
             checked(|p| p.objective.barrier.as_mut().unwrap()[0] = 1e-300),
             Ok(())
         );
-        // Infinite limits and bounds leave a side open, and limits may cross, for a solver to
-        // find there's no solution.
-        assert_eq!(checked(|p| p.constraints.rows.lower[0] = INF), Ok(()));
-        assert_eq!(checked(|p| p.constraints.lower[1] = INF), Ok(()));
+        // An infinite limit or bound on its own side leaves that side open, and finite limits
+        // may cross, for a solver to find there's no solution.
+        assert_eq!(checked(|p| p.constraints.rows.upper[0] = INF), Ok(()));
+        assert_eq!(checked(|p| p.constraints.lower[0] = -INF), Ok(()));
+        assert_eq!(checked(|p| p.constraints.rows.lower[0] = 0.7), Ok(()));
         // A cap of 0 keeps every variable at its kink.
         assert_eq!(checked(|p| p.constraints.turnover = Some(0.0)), Ok(()));
         assert_eq!(
