@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-02 · Current release: 1.0.2
+Status: agreed · Last updated: 2026-12-02 · Current release: 1.0.3
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -512,6 +512,36 @@ Tasks:
   generators, fixture loaders and the KKT checker, for the tests, the benchmarks and the fuzz
   targets.
 - **Release.**
+
+As built:
+
+- **RFCs (#111):** drafts for names for constraints (0001), reports and shadow prices (0002),
+  and limits and cancellation (0003), in `docs/rfcs/`, whose README has the process. Each is
+  settled before its code.
+- **KKT checker and tolerance policy (#112):**
+  - **The checker:** `src/kkt.rs` holds each residual to 1e-9 of the terms it's a difference
+    of. It's test-only until 1.1.0's reports call it. It replaces the simplex method's own
+    check and min variance's, and runs on 400 seeded random quadratic programs, on wasm too.
+  - **The pinned case:** the policy settles it without a re-solve. The answer ends 2e-13 of its
+    bound past it, under the 1e-12 that restoring perturbed bounds already leaves, so any
+    trigger that caught it would fire on ordinary solves. Solved from scratch, the same
+    program ends at its optimum, and HiGHS ends 5% off.
+  - **Widened bounds** stop at `±f64::MAX`.
+- **Testkit (#113):** one SplitMix64 and one dataset loader, in place of six copies of the one
+  and three readers of the datasets. The fuzz targets need neither.
+  - **The KKT checker stays in cutup,** where 1.1.0's reports will need it.
+  - **The code lives in `src/test_support/`.** cutup's package ships `src` and drops a path
+    dependency, and `cargo package` leaves out any directory with its own `Cargo.toml`.
+    `cutup-testkit` is a crate of `#[path]` declarations over that code, for the integration
+    tests and the benchmarks.
+  - **It isn't a workspace member,** so the minimal-versions job never resolves its
+    dependencies.
+- **The release's checks:**
+  - the public API against 1.0.2, with every feature and with none: no change;
+  - mutation: the same 41 missed of 3,283 viable as 1.0.2, and the 18 mutants on the
+    library's changed lines, where it widens a bound, all caught;
+  - fuzzing: four targets for 30 minutes each, 50.0 million inputs between them, and no
+    crash.
 
 ### 1.0.4: the problem form and the solvers
 
