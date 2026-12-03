@@ -19,10 +19,12 @@
 //! The parts are for different solvers: the quadratic form, the kinks, the rows and the
 //! turnover cap for the active set; a linear objective with equalities and bounds for the
 //! simplex method; a quadratic form and a barrier, with no constraints, for Newton's method; and
-//! cuts for the cutting planes.
+//! cuts for the cutting planes. The active set in `qp.rs` minimizes `½xᵀQx − cᵀx`, so it takes
+//! `−c`.
 //!
-//! [`Problem::new`] checks only that the parts' shapes agree, which is the caller's to get
-//! right. [`Problem::check`] checks the numbers too, for a caller that hasn't already.
+//! [`Problem::new`] checks only that the parts' shapes agree, and only in a debug build, which
+//! is the caller's to get right. [`Problem::check`] checks the numbers, for a caller that
+//! hasn't already, but not the shapes.
 
 mod constraints;
 mod cuts;
@@ -56,7 +58,7 @@ pub(crate) enum Part {
     Rows,
     /// `l` or `u`.
     Bounds,
-    /// The turnover cap `τ`.
+    /// The turnover cap `τ`, or the kinks' points it needs to measure from.
     Turnover,
 }
 
@@ -89,13 +91,17 @@ impl Problem {
         debug_assert_eq!((lower.len(), upper.len()), (n, n), "bounds");
         let k = equalities.e.ncols();
         debug_assert_eq!(equalities.e.nrows(), n, "E");
-        debug_assert_eq!((equalities.b.len(), equalities.origins.len()), (k, k), "b");
+        debug_assert_eq!(
+            (equalities.b.len(), equalities.origins.len()),
+            (k, k),
+            "b and origins"
+        );
         let r = rows.a.ncols();
         debug_assert_eq!(rows.a.nrows(), n, "A");
         debug_assert_eq!(
             (rows.lower.len(), rows.upper.len(), rows.origins.len()),
             (r, r, r),
-            "row limits"
+            "row limits and origins"
         );
         Problem {
             objective,
