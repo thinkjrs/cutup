@@ -15,11 +15,11 @@ cargo mutants -j 4
 ```
 
 Results go to `mutants.out/`, with the missed mutants in `missed.txt`.
-`cargo mutants -f src/lp.rs` mutates one file, `--iterate` retests only the
-mutants that weren't caught last time, and `--in-diff <file>` only the lines a
-diff changes. `.cargo/mutants.toml` turns on every feature, so the `nalgebra`
-constructors are tested too, and sets a test timeout of at least 60 s. It also
-leaves out the return-value replacements for `lp::scaled` and
+`cargo mutants -f src/solver/simplex/pivots.rs` mutates one file, `--iterate`
+retests only the mutants that weren't caught last time, and `--in-diff <file>`
+only the lines a diff changes. `.cargo/mutants.toml` turns on every feature, so
+the `nalgebra` constructors are tested too, and sets a test timeout of at least
+60 s. It also leaves out the return-value replacements for `simplex::scaled` and
 `methods::correlation`, which return tuples of matrices: cargo-mutants tries
 every combination of its guesses for each matrix, 1,100 mutants in all, and
 none of them compiles.
@@ -133,8 +133,8 @@ Coverage, from `cargo llvm-cov`, is 98.7% of lines. Outside the test modules
 57 lines aren't run by any test, and each is one of these:
 
 - **A solver that doesn't converge: 12.** The `NotConverged` returns in
-  `lp.rs`, `qp.rs`, `dual.rs`, `cdar.rs`, `turnover.rs` and `risk_parity.rs`,
-  behind iteration caps that no test reaches.
+  `solver/simplex`, `qp.rs`, `dual.rs`, `cdar.rs`, `turnover.rs` and
+  `risk_parity.rs`, behind iteration caps that no test reaches.
 - **Arithmetic that isn't finite, or a system that's singular: 15.** The
   `SingularCovariance`, `NonFiniteCovariance` and `DegenerateViews` returns in
   `qp.rs`, `max_sharpe.rs`, `black_litterman.rs` and `methods/mod.rs`, and

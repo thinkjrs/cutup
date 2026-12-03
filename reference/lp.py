@@ -3,12 +3,13 @@
     uv run --project reference python reference/lp.py           # write
     uv run --project reference python reference/lp.py --check   # compare
 
-Writes tests/fixtures/lp.json, which the unit tests in src/lp.rs check the solver against:
-random problems min cᵀx subject to Ax = b and l ≤ x ≤ u, some infeasible and some unbounded,
-solved by scipy.optimize.linprog with HiGHS at feasibility tolerances of 1e-10, tighter than
-its default 1e-7, so that the 1e-9 comparisons hold. Only the outcome and the optimal objective
-are compared, since a degenerate problem can have many optimal x. Infinite bounds are written as
-null, which JSON can hold. --check also compares the committed inputs exactly.
+Writes tests/fixtures/lp.json, which the unit tests in src/solver/simplex check the solver
+against: random problems min cᵀx subject to Ax = b and l ≤ x ≤ u, some infeasible and some
+unbounded, solved by scipy.optimize.linprog with HiGHS at feasibility tolerances of 1e-10,
+tighter than its default 1e-7, so that the 1e-9 comparisons hold. Only the outcome and the
+optimal objective are compared, since a degenerate problem can have many optimal x. Infinite
+bounds are written as null, which JSON can hold. --check also compares the committed inputs
+exactly.
 """
 
 import json
