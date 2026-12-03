@@ -178,9 +178,6 @@ mod kkt;
 mod lp;
 mod mad;
 mod methods;
-// The simplex method, the active set and Newton's method take a problem, and nothing yet takes
-// its cuts, or checks one.
-#[allow(dead_code, unused_imports)]
 mod problem;
 mod qp;
 mod returns;

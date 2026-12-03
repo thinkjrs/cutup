@@ -41,6 +41,8 @@ pub(crate) struct Problem {
 
 /// Which part of a problem [`Problem::check`] found a number wrong in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Nothing checks a problem until the methods build their own, in 1.0.5.
+#[allow(dead_code)]
 pub(crate) enum Part {
     /// `Q`.
     Quadratic,
@@ -117,6 +119,7 @@ impl Problem {
     /// # Errors
     ///
     /// The first [`Part`] it finds wrong, in the order of the variants.
+    #[allow(dead_code)]
     pub(crate) fn check(&self) -> Result<(), Part> {
         let finite = |values: &[f64]| values.iter().all(|v| v.is_finite());
         let no_nan = |values: &[f64]| values.iter().all(|v| !v.is_nan());

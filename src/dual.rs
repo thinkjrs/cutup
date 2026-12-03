@@ -16,6 +16,9 @@
 
 use crate::bounds::{ReturnRange, feasible_start};
 use crate::methods::within_bounds;
+use crate::problem::{self, Constraints, Equalities, Objective, Origin, Problem};
+#[cfg(test)]
+use crate::solver::cuts::Master;
 use crate::{CutupError, Returns, WeightBounds, lp, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -151,124 +154,52 @@ impl Portfolios {
         cuts: &[DVector<f64>],
         unit: f64,
     ) -> Result<(Vec<f64>, f64), CutupError> {
-        let mut master = self.master(unit);
+        let problem = self.problem(unit);
+        let settle = |x: &[f64]| self.settle(x);
+        let mut master = Master::new(&problem, &settle);
         for cut in cuts {
             master.add(cut.clone());
         }
         master.solve()
     }
 
-    /// The program for the portfolio whose largest `cutᵀw` over some cuts is least, with no
-    /// cuts yet. The cuts it's given must already be multiplied by `unit`, as the scenarios
-    /// are; `unit` scales the target to match.
-    pub(crate) fn master(&self, unit: f64) -> Master<'_> {
-        Master {
-            portfolios: self,
-            unit,
-            cuts: Vec::new(),
-            basis: None,
-        }
-    }
-}
-
-/// The portfolio whose largest `cutᵀw` over the cuts so far is least, for cutting planes,
-/// which add a cut a round.
-///
-/// The same min-max as [`Portfolios::min_max`], with the cuts as the scenarios and their
-/// weighting any probability, but solved as the primal, `min η` subject to `cutᵀw ≤ η` for
-/// each cut, a row per cut rather than per asset: the bounds are the weights' own, so with
-/// few cuts the program is small however many assets there are.
-///
-/// Each cut is a row and a slack variable, both last, so the program after a new cut is the
-/// last one with a row more, whose slack is basic in it. Each solve starts from the basis the
-/// last ended at, the new slack added, with [`lp::solve_warm`]: a few dual pivots repair the
-/// cut the last optimum violates, rather than solving from scratch.
-pub(crate) struct Master<'a> {
-    portfolios: &'a Portfolios,
-    unit: f64,
-    cuts: Vec<DVector<f64>>,
-    /// Where the last solve ended, with a row for each cut added since, if it can be a start.
-    basis: Option<lp::Basis>,
-}
-
-impl Master<'_> {
-    /// Adds `cut`, a row the next solve has to meet.
-    pub(crate) fn add(&mut self, cut: DVector<f64>) {
-        self.cuts.push(cut);
-        if let Some(basis) = &mut self.basis {
-            basis.add_row();
-        }
-    }
-
-    /// Whether `cut` is one the program already has.
-    pub(crate) fn contains(&self, cut: &DVector<f64>) -> bool {
-        self.cuts.contains(cut)
-    }
-
-    /// The portfolio whose largest `cutᵀw` is least, and that largest value, in the units of
-    /// the cuts: unscaling it could take it out of the normal range, and the caller compares it
-    /// with scaled values.
-    ///
-    /// # Errors
-    ///
-    /// [`CutupError::NotConverged`] if the linear program stops early.
-    pub(crate) fn solve(&mut self) -> Result<(Vec<f64>, f64), CutupError> {
-        let portfolios = self.portfolios;
-        let bounds = &portfolios.bounds;
+    /// The portfolios as a problem for [cutting planes](crate::solver::cuts), whose objective the
+    /// cuts make: within the bounds and their groups, summing to 1, and reaching the target
+    /// return if there's one. The cuts it's given must already be multiplied by `unit`, as the
+    /// scenarios are; `unit` scales the target to match.
+    pub(crate) fn problem(&self, unit: f64) -> Problem {
+        let bounds = &self.bounds;
         let n = bounds.lower.len();
-        let groups = bounds.rows.a.ncols();
-        let target = usize::from(portfolios.target.is_some());
-        // Columns: w (n), η, each group's total, then a slack for each cut. Rows: the budget,
-        // the target, each group, then each cut. The cuts come last, so a new one adds a row and
-        // a column after the others.
-        let (eta, totals) = (n, n + 1);
-        let slacks = totals + groups;
-        let cols = slacks + self.cuts.len();
-        let first_cut = 1 + target + groups;
-        let rows = first_cut + self.cuts.len();
-        let mut a = DMatrix::zeros(rows, cols);
-        let mut b = DVector::zeros(rows);
-        a.view_mut((0, 0), (1, n)).fill(1.0);
-        b[0] = 1.0;
-        if let Some((rho, mu)) = &portfolios.target {
-            a.view_mut((1, 0), (1, n))
-                .copy_from(&(mu * self.unit).transpose());
-            b[1] = rho * self.unit;
-        }
-        for (g, members) in bounds.rows.a.column_iter().enumerate() {
-            // Gᵀw − t = 0, with t within the group's limits.
-            let row = 1 + target + g;
-            a.view_mut((row, 0), (1, n)).copy_from(&members.transpose());
-            a[(row, totals + g)] = -1.0;
-        }
-        for (k, cut) in self.cuts.iter().enumerate() {
-            // cutᵀw − η + s = 0, s ≥ 0.
-            let row = first_cut + k;
-            a.view_mut((row, 0), (1, n)).copy_from(&cut.transpose());
-            a[(row, eta)] = -1.0;
-            a[(row, slacks + k)] = 1.0;
-        }
-        let mut c = DVector::zeros(cols);
-        c[eta] = 1.0;
-        let lower = DVector::from_fn(cols, |j, _| match j {
-            j if j < n => bounds.lower[j],
-            j if j == eta => f64::NEG_INFINITY,
-            j if j < slacks => bounds.rows.lower[j - totals],
-            _ => 0.0,
+        let mut origins = vec![Origin::Budget];
+        let mut b = vec![1.0];
+        let scaled = self.target.as_ref().map(|(rho, mu)| {
+            origins.push(Origin::TargetReturn);
+            b.push(rho * unit);
+            mu * unit
         });
-        let upper = DVector::from_fn(cols, |j, _| match j {
-            j if j < n => bounds.upper[j],
-            j if j == eta => f64::INFINITY,
-            j if j < slacks => bounds.rows.upper[j - totals],
-            _ => f64::INFINITY,
+        let e = DMatrix::from_fn(n, origins.len(), |i, j| match &scaled {
+            Some(mu) if j == 1 => mu[i],
+            _ => 1.0,
         });
-        let (outcome, basis) = lp::solve_warm(&c, &a, &b, &lower, &upper, self.basis.as_ref())?;
-        self.basis = basis;
-        let lp::Outcome::Optimal(solution) = outcome else {
-            return Err(CutupError::NotConverged);
+        let rows = &bounds.rows;
+        let mut constraints = Constraints::bounds(bounds.lower.clone(), bounds.upper.clone());
+        constraints.equalities = Equalities {
+            e,
+            b: DVector::from_vec(b),
+            origins,
         };
-        let weights = within_bounds(&solution.x.as_slice()[..n], bounds);
-        Ok((weights, solution.objective))
+        constraints.rows = problem::Rows {
+            a: rows.a.clone(),
+            lower: rows.lower.clone(),
+            upper: rows.upper.clone(),
+            origins: (0..rows.a.ncols()).map(Origin::Group).collect(),
+        };
+        Problem::new(Objective::linear(DVector::zeros(n)), constraints)
+    }
+
+    /// `x` as a portfolio's weights: each within its bounds, by [`within_bounds`].
+    pub(crate) fn settle(&self, x: &[f64]) -> Vec<f64> {
+        within_bounds(x, &self.bounds)
     }
 }
 
@@ -413,7 +344,9 @@ mod tests {
         let bounds = WeightBounds::uniform(0.0, 0.5).group([1, 2], 0.2, 0.6);
         let target = Some(0.3 * mu[0] + 0.4 * mu[1] + 0.3 * mu[3]);
         let portfolios = Portfolios::new(&data, &bounds, target).unwrap();
-        let mut master = portfolios.master(unit);
+        let problem = portfolios.problem(unit);
+        let settle = |x: &[f64]| portfolios.settle(x);
+        let mut master = Master::new(&problem, &settle);
         let mut cuts = Vec::new();
         for k in 0..12 {
             let cut = (returns.row(k).transpose() - returns.row(k + 12).transpose()) * unit;
@@ -424,7 +357,7 @@ mod tests {
             let (weights, worst) = master.solve().unwrap();
             // Each solve leaves a basis for the next to start from, so the rounds after the
             // first are warm starts.
-            assert!(master.basis.is_some(), "{k}");
+            assert!(master.is_warm(), "{k}");
             // Where the program ties, the two can land on different vertices, whose values
             // round differently, and differently again on wasm.
             let (_, scratch) = portfolios.min_of_max(&cuts, unit).unwrap();

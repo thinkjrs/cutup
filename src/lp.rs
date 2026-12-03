@@ -7,7 +7,7 @@ use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
 use crate::solver::simplex::{self, Start};
 use nalgebra::{DMatrix, DVector};
 
-pub(crate) use crate::solver::simplex::{Basis, Outcome};
+pub(crate) use crate::solver::simplex::Outcome;
 
 /// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form: each row of `a` an
 /// equality of the formulation's own.
@@ -60,19 +60,22 @@ pub(crate) fn solve_from(
     Ok(simplex::solve(&problem, Start::Cold(at_upper))?.0)
 }
 
-/// [`solve`], from `warm`, an earlier optimum's [`Basis`] for this problem, if it can start
-/// there, returning the basis it ends at, if it can be a later start: [`Start::Warm`].
+/// [`solve`], from `warm`, an earlier optimum's [`Basis`](simplex::Basis) for this problem, if
+/// it can start there, returning the basis it ends at, if it can be a later start:
+/// [`Start::Warm`]. For the simplex method's tests: the cutting planes, which start warm, call
+/// it in the problem form.
 ///
 /// # Errors
 ///
 /// As for [`simplex::solve`].
+#[cfg(test)]
 pub(crate) fn solve_warm(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
     b: &DVector<f64>,
     lower: &DVector<f64>,
     upper: &DVector<f64>,
-    warm: Option<&Basis>,
-) -> Result<(Outcome, Option<Basis>), CutupError> {
+    warm: Option<&simplex::Basis>,
+) -> Result<(Outcome, Option<simplex::Basis>), CutupError> {
     simplex::solve(&program(c, a, b, lower, upper), Start::Warm(warm))
 }

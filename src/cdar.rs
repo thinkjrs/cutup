@@ -2,21 +2,13 @@
 
 use crate::cvar::tail_weight;
 use crate::dual::{Portfolios, unit_scale};
+use crate::problem::{Cut, Cuts};
+use crate::solver::cuts;
 use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
-
-/// The most rounds of cuts [`MinCdar`] takes before [`CutupError::NotConverged`]. Each adds a
-/// cut its program didn't have, and there are finitely many, so it stops; in practice within
-/// about 100, even at 500 assets and 1,000 periods.
-const MAX_ROUNDS: usize = 1000;
-
-/// How far toward the best portfolio so far [`MinCdar`] takes each cut, from the master's
-/// minimizer: an in-out stabilization (Ben-Ameur and Neto, 2007). Kelley's cuts at the
-/// minimizer alone zig-zag, and halfway takes about half as many rounds at 500 assets.
-const STABILITY: f64 = 0.5;
 
 /// The long-only portfolio with the lowest conditional drawdown at risk (CDaR): the average of
 /// the worst `1 − β` of its drawdowns, for a confidence `β`, 0.95 by default (Chekhlov, Uryasev
@@ -222,53 +214,18 @@ impl MinCdar {
         let scaled = returns * unit;
         let drawdowns = Drawdowns::new(&scaled, cap);
         // Everything below is in the scaled returns' units: the cuts, the CDaRs and the bound.
-        let mut program = portfolios.master(unit);
-        program.add(drawdowns.cut(&vec![1.0 / n as f64; n]).0);
-        let mut best: Option<(Vec<f64>, f64)> = None;
-        for round in 1..=MAX_ROUNDS {
-            let (master, bound) = program.solve()?;
-            let (master_cut, master_cdar) = drawdowns.cut(&master);
-            let (best_weights, best_cdar) = match best.take() {
-                Some((weights, cdar)) if cdar <= master_cdar => (weights, cdar),
-                _ => (master.clone(), master_cdar),
-            };
-            // Within rounding of the bound: the cuts and the CDaRs are sums over the same
-            // scaled returns, to about 1e-15 of the largest drawdown. The scaled returns are at
-            // most 1 in size, so a sum of `t` of them rounds by up to about `tε`: below that, a
-            // CDaR of 0 and a bound of −1e-17 agree.
-            let tolerance = (1e-12 * best_cdar.abs()).max(t as f64 * f64::EPSILON);
-            if best_cdar - bound <= tolerance {
-                return Ok((best_weights, round));
-            }
-            // The cut at a point between the best so far and the minimizer, if it cuts the
-            // minimizer off and the bound doesn't have it yet; otherwise the minimizer's own,
-            // which always does.
-            let query: Vec<f64> = best_weights
-                .iter()
-                .zip(&master)
-                .map(|(b, m)| STABILITY * b + (1.0 - STABILITY) * m)
-                .collect();
-            let (query_cut, query_cdar) = drawdowns.cut(&query);
-            let separates = query_cut.dot(&DVector::from_column_slice(&master)) > bound + tolerance;
-            let cut = if separates && !program.contains(&query_cut) {
-                query_cut
-            } else {
-                master_cut
-            };
-            best = Some(if query_cdar < best_cdar {
-                (query, query_cdar)
-            } else {
-                (best_weights, best_cdar)
-            });
-            if program.contains(&cut) {
-                // The minimizer's cut is one the bound already has, so the bound is its CDaR,
-                // and the best so far is no worse.
-                let (weights, _) = best.unwrap();
-                return Ok((weights, round));
-            }
-            program.add(cut);
-        }
-        Err(CutupError::NotConverged)
+        // They're sums over the same scaled returns, to about 1e-15 of the largest drawdown, and
+        // the scaled returns are at most 1 in size, so a sum of `t` of them rounds by up to about
+        // `tε`: below that, a CDaR of 0 and a bound of −1e-17 agree.
+        let problem = portfolios.problem(unit);
+        let settle = |x: &[f64]| portfolios.settle(x);
+        let start = vec![1.0 / n as f64; n];
+        cuts::solve(
+            &problem,
+            &settle,
+            &drawdowns,
+            (&start, t as f64 * f64::EPSILON),
+        )
     }
 }
 
@@ -290,12 +247,14 @@ impl<'a> Drawdowns<'a> {
         }
         Self { returns, sums, cap }
     }
+}
 
+impl Cuts for Drawdowns<'_> {
     /// The cut at `weights`, and their CDaR, in the scaled returns' units. The cut is
     /// `Σₜ qₜ(Sₚ₍ₜ₎ − Sₜ)`: `S` the running sums, `p(t)` the peak before period `t`, and `q` the
     /// tail's weight on each drawdown, the worst first, up to `cap` each and 1 in all. Its
     /// product with any weights is at most their CDaR, and with `weights` it's theirs.
-    fn cut(&self, weights: &[f64]) -> (DVector<f64>, f64) {
+    fn cut(&self, weights: &[f64]) -> Cut {
         let w = DVector::from_column_slice(weights);
         let portfolio = self.returns * &w;
         let (mut sum, mut peak, mut at) = (0.0f64, 0.0f64, 0);
@@ -331,7 +290,10 @@ impl<'a> Drawdowns<'a> {
                 break;
             }
         }
-        (cut, cdar)
+        Cut {
+            gradient: cut,
+            value: cdar,
+        }
     }
 }
 
@@ -565,7 +527,10 @@ mod tests {
         let cap = tail_weight(0.8, 60).unwrap();
         let drawdowns = Drawdowns::new(&data.returns, cap);
         let weights = [0.4, 0.1, 0.2, 0.0, 0.3];
-        let (cut, cdar) = drawdowns.cut(&weights);
+        let Cut {
+            gradient: cut,
+            value: cdar,
+        } = drawdowns.cut(&weights);
         let want = data.cdar(&Weights::from(weights.to_vec()), 0.8).unwrap();
         assert!((cdar - want).abs() <= 1e-15, "{cdar} vs {want}");
         let at = cut.dot(&DVector::from_column_slice(&weights));
@@ -588,7 +553,10 @@ mod tests {
         // the second period moved, so the two peaks give different cuts: the first is kept.
         let returns = DMatrix::from_row_slice(3, 2, &[0.5, 0.5, 0.25, -0.25, -0.75, -0.25]);
         let drawdowns = Drawdowns::new(&returns, tail_weight(0.9, 3).unwrap());
-        let (cut, cdar) = drawdowns.cut(&[0.5, 0.5]);
+        let Cut {
+            gradient: cut,
+            value: cdar,
+        } = drawdowns.cut(&[0.5, 0.5]);
         assert_eq!(cdar, 0.5);
         // The running sums after the first period less those after the third: (0.5, 0.5) − 0.
         assert_eq!(cut, DVector::from_vec(vec![0.5, 0.5]));
@@ -608,7 +576,7 @@ mod tests {
         }
         returns[(5, 1)] = -1e200;
         let drawdowns = Drawdowns::new(&returns, tail_weight(0.5, 10).unwrap());
-        let (cut, _) = drawdowns.cut(&[1.0, 0.0]);
+        let cut = drawdowns.cut(&[1.0, 0.0]).gradient;
         assert!(cut[1] > 1e183, "{}", cut[1]);
     }
 
