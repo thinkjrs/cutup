@@ -165,8 +165,8 @@ impl Portfolios {
 
     /// The portfolios as a problem for [cutting planes](crate::solver::cuts), whose objective the
     /// cuts make: within the bounds and their groups, summing to 1, and reaching the target
-    /// return if there's one. The cuts it's given must already be multiplied by `unit`, as the
-    /// scenarios are; `unit` scales the target to match.
+    /// return if there's one. The cuts the cutting planes add over it must already be multiplied
+    /// by `unit`, as the scenarios are; `unit` scales the target to match.
     pub(crate) fn problem(&self, unit: f64) -> Problem {
         let bounds = &self.bounds;
         let n = bounds.lower.len();

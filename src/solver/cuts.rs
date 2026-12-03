@@ -23,8 +23,9 @@ const STABILITY: f64 = 0.5;
 /// [`Master`], and adds a cut: at a point halfway from the best point so far to the
 /// minimizer if that cut rules the minimizer out, and otherwise at the minimizer, which
 /// always does. It stops when the best point's value meets the bound, to `1e-12` of it or to
-/// `rounding`, whichever is more, which makes that point the minimum. The points it cuts at
-/// are the master's, after `settle`.
+/// `rounding`, whichever is more, which makes that point the minimum, or when the minimizer's
+/// cut is one the master already has, which makes the bound its value. The master's minimizers
+/// are taken after `settle`, and `start` as it is.
 ///
 /// # Errors
 ///
