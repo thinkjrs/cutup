@@ -9,8 +9,10 @@ use nalgebra::{DMatrix, DVector};
 
 pub(crate) use crate::solver::simplex::Outcome;
 
-/// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form: each row of `a` an
-/// equality of the formulation's own.
+/// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form. Each row of `a` is an
+/// equality labeled as the formulation's own, since these functions don't know which is a
+/// budget or a target: the methods label their rows once they build the form themselves, in
+/// 1.0.5.
 fn program(
     c: &DVector<f64>,
     a: &DMatrix<f64>,

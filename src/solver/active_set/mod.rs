@@ -85,6 +85,8 @@ enum Side {
 /// `minimize ½xᵀQx + cᵀx + Σᵢ κᵢ|xᵢ − aᵢ|` within its bounds, its equalities and its rows,
 /// and its turnover cap if it has one, by [`solve_piecewise`], or with a cap,
 /// [`solve_turnover_capped`]. The problem has no barrier, and no quadratic form means `Q = 0`.
+/// A cap measures from the kinks' points, so it comes with kinks, and the caller checks that
+/// some feasible `x` turns over at most it.
 ///
 /// # Errors
 ///
@@ -104,6 +106,10 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
         turnover,
     } = &problem.constraints;
     debug_assert!(barrier.is_none(), "the active set has no barrier");
+    debug_assert!(
+        turnover.is_none() || kinks.is_some(),
+        "a turnover cap measures from the kinks' points"
+    );
     let n = problem.variables();
     let (zeros, none);
     let q = match quadratic {
@@ -2144,6 +2150,29 @@ mod tests {
         let (q, e) = (DMatrix::zeros(0, 0), DMatrix::zeros(0, 0));
         let x = solve_bounded(&q, &none, &e, &none, &Bounds::nonnegative(0), none.clone());
         assert_eq!(x, Ok(none));
+    }
+
+    #[test]
+    fn a_problem_with_no_quadratic_form_is_solved_with_q_zero() {
+        // −x₀ − 2x₁ on the unit box, summing to 1: linear, so the optimum is the vertex that
+        // puts all of it on x₁, the same as with a quadratic form of zeros.
+        let (e, b) = budget(2);
+        let mut constraints = Constraints::bounds(DVector::zeros(2), DVector::from_element(2, 1.0));
+        constraints.equalities = crate::problem::Equalities {
+            e: e.clone(),
+            b: b.clone(),
+            origins: vec![crate::problem::Origin::Budget],
+        };
+        let problem = Problem::new(Objective::linear(dvector![-1.0, -2.0]), constraints);
+        let start = dvector![0.5, 0.5];
+        let x = solve(&problem, start.clone());
+        assert_eq!(x, Ok(dvector![0.0, 1.0]));
+        let bounds = Bounds::new(DVector::zeros(2), DVector::from_element(2, 1.0));
+        let zeros = DMatrix::zeros(2, 2);
+        assert_eq!(
+            x,
+            solve_bounded(&zeros, &dvector![1.0, 2.0], &e, &b, &bounds, start)
+        );
     }
 
     #[test]

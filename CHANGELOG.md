@@ -23,6 +23,14 @@ All notable changes to this project are documented here. The format follows
 - The test dependencies and the campaign app move `pin-project-lite` off its yanked 0.2.17, to
   0.2.19.
 
+### Fixed
+
+- **A linear program's bound at the wrong infinity:** a lower bound of +∞, or an upper bound of
+  −∞, leaves a variable no value. When its other bound was the same infinity, the simplex
+  method didn't see that: it started the variable free at zero, or read the program as
+  unbounded. It now reports the program infeasible. No method passes such bounds, so no result
+  changes.
+
 ## [1.0.3] - 2026-12-02
 
 Groundwork for 1.1.0: RFCs for its public additions, one check of the optimality conditions
