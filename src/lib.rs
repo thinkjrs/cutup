@@ -178,6 +178,9 @@ mod kkt;
 mod lp;
 mod mad;
 mod methods;
+// Nothing builds a problem until the solvers take one.
+#[allow(dead_code, unused_imports)]
+mod problem;
 mod qp;
 mod returns;
 mod rolling;
