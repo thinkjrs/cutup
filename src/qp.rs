@@ -12,9 +12,10 @@ pub(crate) use crate::solver::active_set::{
 };
 
 /// The problem form of `minimize ½xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b` and
-/// `bounds`, with the turnover capped at `cap` if it's given. The equalities are the
-/// formulation's, and each of the bounds' rows is a group's, in order, as resolving
-/// `WeightBounds` makes them.
+/// `bounds`, with the turnover capped at `cap` if it's given. Each of the bounds' rows is a
+/// group's, in order, as resolving `WeightBounds` makes them. The equalities are labeled as the
+/// formulation's, since these functions don't know which is a budget or a target: the methods
+/// label them once they build the form themselves, in 1.0.5.
 fn program(
     (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
     bounds: &Bounds,
