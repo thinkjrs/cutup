@@ -1,0 +1,137 @@
+//! A turnover cap, met by searching for the multiplier that adds to every kink's slope.
+
+use super::{Bounds, Kinks, solve_piecewise, sum_rounding};
+use crate::CutupError;
+use nalgebra::{DMatrix, DVector};
+
+/// Solves [`solve_piecewise`]'s problem with the turnover `Σᵢ|xᵢ − aᵢ|` capped at `cap`, `a`
+/// being the kinks' points. A multiplier `λ ≥ 0` on the cap adds `λ` to every slope, and the
+/// turnover of the optimum with slopes `κ + λ` falls as `λ` grows, so [`search_multiplier`]
+/// finds the `λ` that reaches the cap, each solve starting from the last solution within it.
+///
+/// The caller checks that some feasible `x` turns over at most `cap`. Then a large enough `λ`
+/// reaches one: at the slopes `|Qa − c|` every variable that can stay at its kink does.
+///
+/// # Errors
+///
+/// Any error from [`solve_piecewise`] without the cap but [`CutupError::Unbounded`], which a
+/// small `λ` only means is too small, or [`CutupError::NotConverged`] if no `λ` the solver can
+/// handle, up to 2¹⁰⁰⁰ times that, reaches the cap.
+pub(crate) fn solve_turnover_capped(
+    q: &DMatrix<f64>,
+    c: &DVector<f64>,
+    e: &DMatrix<f64>,
+    b: &DVector<f64>,
+    bounds: &Bounds,
+    (kinks, cap): (&Kinks, f64),
+    start: DVector<f64>,
+) -> Result<DVector<f64>, CutupError> {
+    let turnover = |x: &DVector<f64>| (x - &kinks.at).abs().sum();
+    // The optimum with every slope raised by `extra`, and its turnover. An objective with no
+    // minimum runs the weights off without limit, past any cap, so it turns over infinitely.
+    let solve = |extra: f64, start: DVector<f64>| {
+        let raised = Kinks {
+            at: kinks.at.clone(),
+            slopes: kinks.slopes.add_scalar(extra),
+        };
+        match solve_piecewise(q, c, e, b, bounds, &raised, start) {
+            Ok(x) => Ok((turnover(&x), Some(x))),
+            Err(CutupError::Unbounded) => Ok((f64::INFINITY, None)),
+            Err(error) => Err(error),
+        }
+    };
+    search_multiplier(
+        solve,
+        // Summing the turnover rounds by a few ulps of the largest weight, so within that of
+        // the cap counts as at it.
+        (cap, |x: &DVector<f64>| {
+            sum_rounding(x.len(), x.amax().max(1.0))
+        }),
+        kink_multiplier(q, c, kinks),
+        start,
+    )
+}
+
+/// The slope `max |Qa − c|` at which every variable that can stay at its kink `a` does, where
+/// [`solve_turnover_capped`]'s search starts, or 1 if that's 0.
+pub(super) fn kink_multiplier(q: &DMatrix<f64>, c: &DVector<f64>, kinks: &Kinks) -> f64 {
+    let pull = (q * &kinks.at - c).amax();
+    if pull > 0.0 { pull } else { 1.0 }
+}
+
+/// Finds the multiplier `λ ≥ 0` of a constraint `g(x) ≤ limit` on a convex problem whose
+/// other constraints `solve(λ, start)` handles, returning the solution there. `solve` returns
+/// the optimum of the objective plus `λg`, starting from `start`, with its `g`, or `(∞, None)`
+/// if that objective has no minimum. `g` at the optimum falls as `λ` grows.
+///
+/// If `λ = 0` already meets the limit, within `slack` of the solution, that's the answer.
+/// Otherwise `λ` is bracketed by doubling from `first`, and then found by alternating secant
+/// and bisection steps, each solve starting from the last solution within the limit. When `g`
+/// is piecewise linear in `λ`, as it is with the active set fixed, once both ends of the
+/// bracket share an active set the secant step lands on the limit, and the search stops there.
+///
+/// # Errors
+///
+/// Any error from `solve` at `λ = 0`. At a larger `λ`, [`CutupError::Unbounded`] from `solve`,
+/// and [`CutupError::NotConverged`] for any other error, or if no `λ` up to 2¹⁰⁰⁰ times `first`
+/// meets the limit.
+pub(crate) fn search_multiplier(
+    mut solve: impl FnMut(f64, DVector<f64>) -> Result<(f64, Option<DVector<f64>>), CutupError>,
+    (limit, slack): (f64, impl Fn(&DVector<f64>) -> f64),
+    first: f64,
+    start: DVector<f64>,
+) -> Result<DVector<f64>, CutupError> {
+    let (mut low_value, unconstrained) = solve(0.0, start.clone())?;
+    if let Some(x) = unconstrained
+        .as_ref()
+        .filter(|x| low_value <= limit + slack(x))
+    {
+        return Ok(x.clone());
+    }
+    // The problem itself solved at λ = 0, so a failure only at a larger λ, while bracketing it
+    // or narrowing it down, is its arithmetic breaking down short of the limit: no λ the solver
+    // can handle reaches it. Unless the objective has no minimum, which no larger λ changes.
+    let past_zero = |error: CutupError| match error {
+        CutupError::Unbounded => error,
+        _ => CutupError::NotConverged,
+    };
+    let mut low = 0.0;
+    let mut warm = unconstrained.unwrap_or(start);
+    let mut high = first;
+    let (mut high_value, mut best) = loop {
+        let solved = solve(high, warm.clone()).map_err(past_zero)?;
+        match solved {
+            (value, Some(x)) if value <= limit + slack(&x) => break (value, x),
+            (value, x) => {
+                (low, low_value) = (high, value);
+                warm = x.unwrap_or(warm);
+            }
+        }
+        if high > f64::MAX / 2.0 {
+            return Err(CutupError::NotConverged);
+        }
+        high *= 2.0;
+    };
+
+    for step in 0.. {
+        if high_value >= limit - slack(&best) {
+            return Ok(best);
+        }
+        let secant = low + (low_value - limit) / (low_value - high_value) * (high - low);
+        let middle = if step % 2 == 0 && secant > low && secant < high {
+            secant
+        } else {
+            low + (high - low) / 2.0
+        };
+        if middle <= low || middle >= high {
+            return Ok(best);
+        }
+        match solve(middle, best.clone()).map_err(past_zero)? {
+            (value, Some(x)) if value <= limit + slack(&x) => {
+                (high, high_value, best) = (middle, value, x);
+            }
+            (value, _) => (low, low_value) = (middle, value),
+        }
+    }
+    unreachable!("the loop returns once the bracket can't be split")
+}
