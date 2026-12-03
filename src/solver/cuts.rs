@@ -210,11 +210,16 @@ impl<'a> Master<'a> {
             j if j < slacks => limits.upper[j - totals],
             _ => f64::INFINITY,
         });
+        // Each of the problem's equalities and rows stands for what it did there, and a cut for
+        // the formulation's own.
+        let origins = (equalities.origins.iter().chain(&limits.origins).copied())
+            .chain(std::iter::repeat_n(Origin::Formulation, self.cuts.len()))
+            .collect();
         let mut constraints = Constraints::bounds(lower, upper);
         constraints.equalities = Equalities {
             e: a.transpose(),
             b,
-            origins: vec![Origin::Formulation; rows],
+            origins,
         };
         let program = Problem::new(Objective::linear(c), constraints);
         let (outcome, basis) = simplex::solve(&program, Start::Warm(self.basis.as_ref()))?;
