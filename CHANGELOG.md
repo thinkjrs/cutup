@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 - **The active set moves to `solver/active_set`,** split into its equality solve, Cholesky
   factor, steps, slack rows and turnover search, and takes the problem form the same way,
   kinks and turnover cap included.
+- **CDaR's cutting planes move to `solver/cuts`, and risk parity's Newton method to
+  `solver/newton`,** each taking the problem form: the cuts' master over the portfolios'
+  constraints, with CDaR's drawdowns as its cuts, and a quadratic form with a barrier.
 - The test dependencies and the campaign app move `pin-project-lite` off its yanked 0.2.17, to
   0.2.19.
 
