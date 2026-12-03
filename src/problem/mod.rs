@@ -19,8 +19,8 @@
 //! The parts are for different solvers: the quadratic form, the kinks, the rows and the
 //! turnover cap for the active set; a linear objective with equalities and bounds for the
 //! simplex method; a quadratic form and a barrier, with no constraints, for Newton's method; and
-//! cuts for the cutting planes. The active set in `qp.rs` minimizes `½xᵀQx − cᵀx`, so it takes
-//! `−c`.
+//! cuts for the cutting planes. Inside, the active set minimizes `½xᵀQx − cᵀx`, so its entry
+//! point negates `c` for it.
 //!
 //! [`Problem::new`] checks only that the parts' shapes agree, and only in a debug build, which
 //! is the caller's to get right. [`Problem::check`] checks the numbers, for a caller that
