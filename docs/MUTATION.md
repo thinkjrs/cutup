@@ -57,12 +57,12 @@ GitHub runs scheduled workflows from `main` only.
 
 Full runs, on the code as it was at each:
 
-| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 |
-| --- | --- | --- | --- | --- | --- |
-| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 |
-| Timed out | 19 | 34 | 37 | 37 | 37 |
-| Missed | 187 | 142 | 49 | 42 | 41 |
-| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 |
+| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 |
+| Timed out | 19 | 34 | 37 | 37 | 37 | 37 |
+| Missed | 187 | 142 | 49 | 42 | 41 | 41 |
+| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 |
 
 - **0.3.2** was the first, after the tests added with this setup. Before them
   it had 104 missed and 209 timed out, most of which were slow tests on a busy
@@ -83,6 +83,9 @@ Full runs, on the code as it was at each:
   `y` positive, however little it lowers the objective: a failing run then
   takes another number of iterations, which the count sees. That leaves the
   41 below.
+- **1.0.3** changes the tests, apart from the simplex method's widening of a
+  bound, which now stays finite. Its 18 mutants are all caught, and the same
+  41 survive.
 
 ## Known survivors
 
