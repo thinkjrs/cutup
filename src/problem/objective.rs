@@ -5,7 +5,8 @@ use nalgebra::{DMatrix, DVector};
 /// What a problem minimizes: a linear term, and any of a quadratic form, kinks and a barrier.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Objective {
-    /// `Q`, symmetric and positive semidefinite, if the objective is quadratic.
+    /// `Q`, symmetric and positive semidefinite, if the objective is quadratic: the caller's to
+    /// get right, since [`Problem::check`](super::Problem::check) checks only that it's finite.
     pub(crate) quadratic: Option<DMatrix<f64>>,
     /// `c`, one entry per variable.
     pub(crate) linear: DVector<f64>,
