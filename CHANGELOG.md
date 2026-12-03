@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-02
+
+Groundwork for 1.1.0: RFCs for its public additions, one check of the optimality conditions
+for both solvers' tests, and one generator and dataset loader for the tests and benchmarks,
+beside a solver fix. No change to the public API and no change to any method's results.
+
 ### Changed
 
 - RFCs, in [`docs/rfcs`](https://github.com/thinkjrs/cutup/blob/main/docs/rfcs/README.md),
@@ -1379,7 +1385,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.2...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.3...HEAD
+[1.0.3]: https://github.com/thinkjrs/cutup/compare/1.0.2...1.0.3
 [1.0.2]: https://github.com/thinkjrs/cutup/compare/1.0.1...1.0.2
 [1.0.1]: https://github.com/thinkjrs/cutup/compare/1.0.0...1.0.1
 [1.0.0]: https://github.com/thinkjrs/cutup/compare/0.3.13...1.0.0
