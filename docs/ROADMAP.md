@@ -356,7 +356,7 @@ The layers:
 
    | Class | Solver | Exact | Status |
    | --- | --- | --- | --- |
-   | QP, linear constraints | active set, `qp.rs` | yes | exists; Cholesky steps with rank-one updates in 1.4.2, dual warm starts in 1.17.2 |
+   | QP, linear constraints | active set, `solver/active_set` | yes | exists; Cholesky steps with rank-one updates in 1.4.2, dual warm starts in 1.17.2 |
    | QP with factor structure | active set on `w` and `y = Bᵀw`, solving through the Woodbury identity | yes | 1.5.0 |
    | LP | bounded revised simplex, `solver/simplex` | yes | exists; sparse LU in 1.27.1 |
    | Convex and piecewise linear | cutting planes with in-out stabilization, `cdar.rs` | yes | exists for CDaR; generalized in 1.10.1 and 1.11.0 |
