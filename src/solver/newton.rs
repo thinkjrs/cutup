@@ -1,7 +1,7 @@
 //! Newton's method for a quadratic form and a barrier, `minimize ½yᵀQy − Σᵢ βᵢ ln yᵢ` over
 //! `y > 0`, with no constraints: risk parity's problem.
 
-use crate::problem::{Objective, Problem};
+use crate::problem::{Constraints, Objective, Problem};
 use nalgebra::DVector;
 
 // The Newton iterations the last solve on this thread ran, for the tests.
@@ -43,10 +43,19 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
         kinks.is_none() && linear.iter().all(|&c| c == 0.0),
         "Newton's method takes a quadratic form and a barrier"
     );
+    let Constraints {
+        lower,
+        upper,
+        equalities,
+        rows,
+        turnover,
+    } = &problem.constraints;
     debug_assert!(
-        problem.constraints.equalities.e.ncols() == 0
-            && problem.constraints.rows.a.ncols() == 0
-            && problem.constraints.turnover.is_none(),
+        equalities.e.ncols() == 0
+            && rows.a.ncols() == 0
+            && turnover.is_none()
+            && lower.iter().all(|&l| l <= 0.0)
+            && upper.iter().all(|&u| u == f64::INFINITY),
         "Newton's method takes no constraints"
     );
     let (Some(sigma), Some(b)) = (quadratic, barrier) else {
