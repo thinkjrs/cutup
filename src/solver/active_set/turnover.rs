@@ -17,7 +17,7 @@ use nalgebra::{DMatrix, DVector};
 /// Any error from [`solve_piecewise`] without the cap but [`CutupError::Unbounded`], which a
 /// small `λ` only means is too small, or [`CutupError::NotConverged`] if no `λ` the solver can
 /// handle, up to 2¹⁰⁰⁰ times that, reaches the cap.
-pub(crate) fn solve_turnover_capped(
+pub(super) fn solve_turnover_capped(
     q: &DMatrix<f64>,
     c: &DVector<f64>,
     e: &DMatrix<f64>,

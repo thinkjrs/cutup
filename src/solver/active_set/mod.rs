@@ -14,6 +14,7 @@ mod steps;
 mod turnover;
 
 use crate::CutupError;
+use crate::problem::{Constraints, Objective, Problem};
 use factor::{Factoring, solve_factored};
 use kkt::{Units, checked, solve_noisy_kkt, step_noise};
 use nalgebra::{DMatrix, DVector};
@@ -22,8 +23,10 @@ use slacks::{
 };
 use steps::{FAR, Segments, block, descent_ray, end_tolerances, ratio_test, within};
 
+pub(crate) use crate::problem::Kinks;
 pub(crate) use kkt::{norm, solve_kkt};
-pub(crate) use turnover::{search_multiplier, solve_turnover_capped};
+pub(crate) use turnover::search_multiplier;
+use turnover::solve_turnover_capped;
 
 /// Lower and upper bounds `l ≤ x ≤ u` on each variable, and on linear combinations of them,
 /// [`Rows`]. Any bound may be infinite.
@@ -64,24 +67,6 @@ impl Bounds {
     }
 }
 
-/// A cost `κᵢ|xᵢ − aᵢ|` on moving each variable away from `aᵢ`, added to the objective of
-/// [`solve_piecewise`]: a kink in the objective at `a`. Zero slopes add nothing.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Kinks {
-    pub(crate) at: DVector<f64>,
-    pub(crate) slopes: DVector<f64>,
-}
-
-impl Kinks {
-    /// No kinks, for `n` variables.
-    pub(crate) fn none(n: usize) -> Self {
-        Kinks {
-            at: DVector::zeros(n),
-            slopes: DVector::zeros(n),
-        }
-    }
-}
-
 /// Where a variable is: held at one of its segments' end points, or free inside a segment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
@@ -96,18 +81,61 @@ enum Side {
     Upper,
 }
 
-/// Solves `minimize ½ xᵀQx − cᵀx subject to Eᵀx = b and l ≤ x ≤ u`, and the bounds' [`Rows`],
-/// for a positive semidefinite `Q`, starting from `start`, which must be feasible. This is
-/// [`solve_piecewise`] with no kinks.
-pub(crate) fn solve_bounded(
-    q: &DMatrix<f64>,
-    c: &DVector<f64>,
-    e: &DMatrix<f64>,
-    b: &DVector<f64>,
-    bounds: &Bounds,
-    start: DVector<f64>,
-) -> Result<DVector<f64>, CutupError> {
-    solve_piecewise(q, c, e, b, bounds, &Kinks::none(q.nrows()), start)
+/// Solves `problem`, a convex quadratic program, starting from `start`, which must be feasible:
+/// `minimize ½xᵀQx + cᵀx + Σᵢ κᵢ|xᵢ − aᵢ|` within its bounds, its equalities and its rows,
+/// and its turnover cap if it has one, by [`solve_piecewise`], or with a cap,
+/// [`solve_turnover_capped`]. The problem has no barrier, and no quadratic form means `Q = 0`.
+///
+/// # Errors
+///
+/// As for [`solve_piecewise`], or with a cap, [`solve_turnover_capped`].
+pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f64>, CutupError> {
+    let Objective {
+        quadratic,
+        linear,
+        kinks,
+        barrier,
+    } = &problem.objective;
+    let Constraints {
+        lower,
+        upper,
+        equalities,
+        rows,
+        turnover,
+    } = &problem.constraints;
+    debug_assert!(barrier.is_none(), "the active set has no barrier");
+    let n = problem.variables();
+    let (zeros, none);
+    let q = match quadratic {
+        Some(q) => q,
+        None => {
+            zeros = DMatrix::zeros(n, n);
+            &zeros
+        }
+    };
+    let kinks = match kinks {
+        Some(kinks) => kinks,
+        None => {
+            none = Kinks::none(n);
+            &none
+        }
+    };
+    // The solver minimizes `½xᵀQx − cᵀx`.
+    let c = -linear;
+    let bounds = Bounds {
+        lower: lower.clone(),
+        upper: upper.clone(),
+        rows: Rows {
+            a: rows.a.clone(),
+            lower: rows.lower.clone(),
+            upper: rows.upper.clone(),
+        },
+    };
+    let (e, b) = (&equalities.e, &equalities.b);
+    match *turnover {
+        Some(cap) => solve_turnover_capped(q, &c, e, b, &bounds, (kinks, cap), start),
+        None => solve_piecewise(q, &c, e, b, &bounds, kinks, start),
+    }
 }
 
 /// Solves `minimize ½ xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b and l ≤ x ≤ u`, and the
@@ -154,7 +182,7 @@ pub(crate) fn solve_bounded(
 /// * [`CutupError::NotConverged`] if the iteration cap is reached, or a variable that would
 ///   lower the objective can't enter without the solver cycling. Only rounding trouble on
 ///   extreme inputs should cause either.
-pub(crate) fn solve_piecewise(
+fn solve_piecewise(
     q: &DMatrix<f64>,
     c: &DVector<f64>,
     e: &DMatrix<f64>,
@@ -591,6 +619,7 @@ mod tests {
     use super::slacks::slack_scale;
     use super::turnover::kink_multiplier;
     use super::*;
+    use crate::qp::solve_bounded;
     use crate::test_support::SplitMix64;
     use nalgebra::{Cholesky, dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]

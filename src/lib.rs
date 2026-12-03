@@ -178,7 +178,8 @@ mod kkt;
 mod lp;
 mod mad;
 mod methods;
-// Only the simplex method takes a problem so far, and only its linear parts.
+// The simplex method and the active set take a problem, and nothing yet takes its barrier or
+// cuts, or checks one.
 #[allow(dead_code, unused_imports)]
 mod problem;
 mod qp;

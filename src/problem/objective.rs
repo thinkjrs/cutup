@@ -52,6 +52,11 @@ pub(crate) struct Kinks {
 }
 
 impl Kinks {
+    /// No kinks, for `n` variables: each at 0, costing nothing.
+    pub(crate) fn none(n: usize) -> Self {
+        Kinks::free(DVector::zeros(n))
+    }
+
     /// Kinks at `at` that cost nothing, so that a turnover cap has points to measure from.
     pub(crate) fn free(at: DVector<f64>) -> Self {
         let slopes = DVector::zeros(at.len());
