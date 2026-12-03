@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - **The simplex method moves to `solver/simplex`,** split into its phases, warm starts,
   pivots, perturbation and factors, and its entry point takes the problem form. The functions
   the methods call build one, so no method changes, and no result moves by a bit.
+- **The active set moves to `solver/active_set`,** split into its equality solve, Cholesky
+  factor, steps, slack rows and turnover search, and takes the problem form the same way,
+  kinks and turnover cap included.
 - The test dependencies and the campaign app move `pin-project-lite` off its yanked 0.2.17, to
   0.2.19.
 
