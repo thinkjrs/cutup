@@ -85,6 +85,8 @@ enum Side {
 /// `minimize ½xᵀQx + cᵀx + Σᵢ κᵢ|xᵢ − aᵢ|` within its bounds, its equalities and its rows,
 /// and its turnover cap if it has one, by [`solve_piecewise`], or with a cap,
 /// [`solve_turnover_capped`]. The problem has no barrier, and no quadratic form means `Q = 0`.
+/// A cap measures from the kinks' points, so it comes with kinks, and the caller checks that
+/// some feasible `x` turns over at most it.
 ///
 /// # Errors
 ///
@@ -104,6 +106,10 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
         turnover,
     } = &problem.constraints;
     debug_assert!(barrier.is_none(), "the active set has no barrier");
+    debug_assert!(
+        turnover.is_none() || kinks.is_some(),
+        "a turnover cap measures from the kinks' points"
+    );
     let n = problem.variables();
     let (zeros, none);
     let q = match quadratic {
