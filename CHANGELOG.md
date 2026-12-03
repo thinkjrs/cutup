@@ -10,8 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - **One problem form for every solver,** inside the crate. Its objective is a quadratic form,
   a linear term, the costs of moving each variable and a barrier. Its constraints are bounds,
-  equalities, two-sided rows, each with what it stands for, and a turnover cap. Nothing builds
-  one yet.
+  equalities, two-sided rows, each with what it stands for, and a turnover cap.
+- **The simplex method moves to `solver/simplex`,** split into its phases, warm starts,
+  pivots, perturbation and factors, and its entry point takes the problem form. The functions
+  the methods call build one, so no method changes, and no result moves by a bit.
 - The test dependencies and the campaign app move `pin-project-lite` off its yanked 0.2.17, to
   0.2.19.
 
