@@ -23,8 +23,9 @@ use warm::{from_basis, repair_cap};
 pub(crate) use warm::Basis;
 
 /// An optimal solution: `x`, the multipliers `y` of the equality constraints, and the
-/// objective `cᵀx`. At the optimum `c − Aᵀy` is the reduced cost of each variable: nonnegative
-/// at a lower bound, nonpositive at an upper bound, and zero strictly between.
+/// objective `cᵀx`. At the optimum `c − Ey`, which is `c − Aᵀy` for the program's rows
+/// `A = Eᵀ`, is the reduced cost of each variable: nonnegative at a lower bound, nonpositive
+/// at an upper bound, and zero strictly between.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Solution {
     pub(crate) x: DVector<f64>,
