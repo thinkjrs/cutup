@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **One problem form for every solver,** inside the crate. Its objective is a quadratic form,
+  a linear term, the costs of moving each variable and a barrier. Its constraints are bounds,
+  equalities, two-sided rows, each with what it stands for, and a turnover cap. Nothing builds
+  one yet.
+- The test dependencies and the campaign app move `pin-project-lite` off its yanked 0.2.17, to
+  0.2.19.
+
 ## [1.0.3] - 2026-12-02
 
 Groundwork for 1.1.0: RFCs for its public additions, one check of the optimality conditions
