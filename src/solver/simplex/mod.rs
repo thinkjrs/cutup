@@ -1,7 +1,25 @@
 //! Linear programs with bounded variables, solved by a two-phase revised simplex method.
+//!
+//! - [`phases`]: a solve from scratch, through phase 1 and phase 2.
+//! - [`warm`]: a solve from the basis an earlier one ended at.
+//! - [`pivots`]: the primal pivots, and the solver's state they move.
+//! - [`perturbation`]: widening bounds on a degenerate vertex, and the dual pivots that
+//!   repair the basis once they're restored.
+//! - [`factors`]: the basis's LU factors and their updates.
+
+mod factors;
+mod perturbation;
+mod phases;
+mod pivots;
+mod warm;
 
 use crate::CutupError;
-use nalgebra::{DMatrix, DVector, Dyn, LU};
+use nalgebra::{DMatrix, DVector};
+use perturbation::PERTURBATION;
+use phases::solve_perturbing;
+use warm::{from_basis, repair_cap};
+
+pub(crate) use warm::Basis;
 
 /// An optimal solution: `x`, the multipliers `y` of the equality constraints, and the
 /// objective `cᵀx`. At the optimum `c − Aᵀy` is the reduced cost of each variable: nonnegative
@@ -44,11 +62,11 @@ enum Status {
 ///
 /// The basis is factored once and then updated in product form: each pivot appends an eta
 /// matrix, so a solve costs `O(m²)` plus `O(m)` per eta instead of a fresh `O(m³)`
-/// factorization. The basis is factored afresh once [`REFACTOR`] eta matrices have built up,
-/// or sooner after a pivot on an entry small enough to amplify rounding, and once more to
-/// confirm an optimum or an unbounded direction, so either verdict comes from fresh factors.
-/// Each iteration still recomputes the basic variables from the nonbasic ones, so rounding in
-/// `x` doesn't accumulate.
+/// factorization. The basis is factored afresh once [`REFACTOR`](factors::REFACTOR) eta
+/// matrices have built up, or sooner after a pivot on an entry small enough to amplify
+/// rounding, and once more to confirm an optimum or an unbounded direction, so either verdict
+/// comes from fresh factors. Each iteration still recomputes the basic variables from the
+/// nonbasic ones, so rounding in `x` doesn't accumulate.
 ///
 /// The entering variable is the one whose reduced cost improves the objective fastest
 /// (Dantzig's rule). On a degenerate vertex, where basic variables sit at their bounds, pivots
@@ -101,90 +119,6 @@ pub(crate) fn solve_from(
     Ok(solve_perturbing(c, a, b, lower, upper, at_upper, PERTURBATION)?.0)
 }
 
-/// [`solve_from`], widening bounds on a degenerate vertex by `perturbation` rather than
-/// [`PERTURBATION`], so that a test can widen them enough that restoring them breaks some.
-fn solve_perturbing(
-    c: &DVector<f64>,
-    a: &DMatrix<f64>,
-    b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
-    at_upper: &[usize],
-    perturbation: f64,
-) -> Result<(Outcome, Option<Basis>), CutupError> {
-    let (m, n) = a.shape();
-    if crossed(lower, upper) {
-        return Ok((Outcome::Infeasible, None));
-    }
-    if m == 0 {
-        return Ok((unconstrained(c, lower, upper), None));
-    }
-    let (a, b, scales) = scaled(a, b);
-    let (a, b) = (&a, &b);
-    // Nonbasic variables start at a finite bound, the upper one if asked and it's finite, or at
-    // zero if they have none. One rule gives both the value and the status, so they agree.
-    let mut asked_upper = vec![false; n];
-    for &j in at_upper {
-        asked_upper[j] = true;
-    }
-    let (start, start_status): (Vec<f64>, Vec<Status>) = (0..n)
-        .map(|j| match (lower[j].is_finite(), upper[j].is_finite()) {
-            (_, true) if asked_upper[j] => (upper[j], Status::Upper),
-            (true, _) => (lower[j], Status::Lower),
-            (false, true) => (upper[j], Status::Upper),
-            (false, false) => (0.0, Status::Free),
-        })
-        .unzip();
-    let start = DVector::from_vec(start);
-    let residual = b - a * &start;
-    // Artificial variable i carries row i's residual, with the sign that makes it nonnegative.
-    let mut columns = a.clone().resize_horizontally(n + m, 0.0);
-    for i in 0..m {
-        columns[(i, n + i)] = if residual[i] < 0.0 { -1.0 } else { 1.0 };
-    }
-    let mut problem = Problem {
-        a_abs: columns.abs(),
-        a: columns,
-        b: b.clone(),
-        lower: lower.clone().resize_vertically(n + m, 0.0),
-        upper: upper.clone().resize_vertically(n + m, f64::INFINITY),
-        x: start.resize_vertically(n + m, 0.0),
-        basis: (n..n + m).collect(),
-        status: start_status
-            .into_iter()
-            .chain(std::iter::repeat_n(Status::Basic, m))
-            .collect(),
-        perturbation,
-        repairs: usize::MAX,
-    };
-    for i in 0..m {
-        problem.x[n + i] = residual[i].abs();
-    }
-
-    let phase_one = DVector::from_fn(n + m, |j, _| if j >= n { 1.0 } else { 0.0 });
-    // Phase 1 is bounded below by zero, and the ratio test never lets a variable past a
-    // finite bound, so it always ends at an optimum: running off without limit would take
-    // an artificial variable below zero.
-    let Some(_) = problem.minimize(&phase_one, Perturbation::Off)? else {
-        return Err(CutupError::NotConverged);
-    };
-    let infeasibility: f64 = problem.x.rows(n, m).sum();
-    let scale = a.amax() * problem.x.rows(0, n).amax() + b.amax();
-    if infeasibility > 1e-9 * scale.max(f64::MIN_POSITIVE) {
-        return Ok((Outcome::Infeasible, None));
-    }
-    problem.drive_out_artificials(n)?;
-    for j in n..n + m {
-        problem.upper[j] = 0.0;
-        if problem.status[j] != Status::Basic {
-            problem.x[j] = 0.0;
-        }
-    }
-
-    let cost = c.clone().resize_vertically(n + m, 0.0);
-    problem.finish(c, &cost, Perturbation::Off, &scales)
-}
-
 /// [`solve`], from `warm`, an earlier optimum's [`Basis`] for this problem, if it can start
 /// there, returning the basis it ends at, if it can be a later start.
 ///
@@ -223,60 +157,6 @@ pub(crate) fn solve_warm(
     solve_perturbing(c, a, b, lower, upper, &[], PERTURBATION)
 }
 
-/// [`solve_warm`] from `warm`, or `None` if it can't start or finish there, or if repairing the
-/// basis takes more than `repairs` dual pivots.
-fn from_basis(
-    c: &DVector<f64>,
-    a: &DMatrix<f64>,
-    b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
-    warm: &Basis,
-    repairs: usize,
-) -> Option<(Outcome, Option<Basis>)> {
-    let (m, n) = a.shape();
-    if m == 0 || warm.basis.len() != m || warm.status.len() != n || crossed(lower, upper) {
-        return None;
-    }
-    // Each row's basic variable distinct, in range and marked basic, and no other marked so:
-    // otherwise one marked basic outside the basis would be held at zero.
-    let mut seen = vec![false; n];
-    for &j in &warm.basis {
-        if j >= n || seen[j] || warm.status[j] != Status::Basic {
-            return None;
-        }
-        seen[j] = true;
-    }
-    if warm.status.iter().filter(|&&s| s == Status::Basic).count() != m {
-        return None;
-    }
-    // Each nonbasic variable at the bound its status says, which must be finite.
-    let mut x = DVector::zeros(n);
-    for j in 0..n {
-        x[j] = match warm.status[j] {
-            Status::Lower if lower[j].is_finite() => lower[j],
-            Status::Upper if upper[j].is_finite() => upper[j],
-            Status::Free if !lower[j].is_finite() && !upper[j].is_finite() => 0.0,
-            Status::Basic => 0.0,
-            _ => return None,
-        };
-    }
-    let (a, b, scales) = scaled(a, b);
-    let mut problem = Problem {
-        a_abs: a.abs(),
-        a,
-        b,
-        lower: lower.clone(),
-        upper: upper.clone(),
-        x,
-        basis: warm.basis.clone(),
-        status: warm.status.clone(),
-        perturbation: PERTURBATION,
-        repairs,
-    };
-    problem.finish(c, c, Perturbation::Repairing, &scales).ok()
-}
-
 /// Each row of `a` and `b` divided by the row's largest entry in `a`, and those entries, so
 /// that the tolerances compare like with like whatever A's scale: row i of Ax = b becomes
 /// (aᵢ/sᵢ)x = bᵢ/sᵢ, and its multiplier is divided by sᵢ to undo it. An all-zero row keeps
@@ -292,23 +172,6 @@ fn scaled(a: &DMatrix<f64>, b: &DVector<f64>) -> (DMatrix<f64>, DVector<f64>, DV
     (a, b, scales)
 }
 
-/// Where a solve ended: each row's basic variable and every variable's status, to start a later
-/// solve from with [`solve_warm`].
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Basis {
-    basis: Vec<usize>,
-    status: Vec<Status>,
-}
-
-impl Basis {
-    /// The basis for the problem with one more row, last, and one more variable, last, that's
-    /// basic in it: such as a slack for a new inequality.
-    pub(crate) fn add_row(&mut self) {
-        self.basis.push(self.status.len());
-        self.status.push(Status::Basic);
-    }
-}
-
 /// Whether some variable's lower bound is above its upper bound, or either is NaN, so that no
 /// `x` is within them. The simplex method would otherwise hold such a variable at one bound,
 /// past the other, and with no rows `f64::clamp` would panic on it.
@@ -319,664 +182,10 @@ fn crossed(lower: &DVector<f64>, upper: &DVector<f64>) -> bool {
         .any(|(l, u)| l.is_nan() || u.is_nan() || l > u)
 }
 
-/// The optimum with no constraints but the bounds: each variable at the bound its cost
-/// favors, or as close to zero as its bounds allow at zero cost. Unbounded if a favored bound
-/// is infinite.
-fn unconstrained(c: &DVector<f64>, lower: &DVector<f64>, upper: &DVector<f64>) -> Outcome {
-    let x = DVector::from_fn(c.len(), |j, _| match c[j] {
-        cost if cost > 0.0 => lower[j],
-        cost if cost < 0.0 => upper[j],
-        _ => 0.0f64.clamp(lower[j], upper[j]),
-    });
-    if x.iter().any(|v| !v.is_finite()) {
-        return Outcome::Unbounded;
-    }
-    Outcome::Optimal(Solution {
-        objective: c.dot(&x),
-        x,
-        y: DVector::zeros(0),
-    })
-}
-
-/// How many pivots in a row may leave `x` where it was before the bounds are perturbed, or,
-/// once they can't be, Bland's rule takes over.
-const STALL: usize = 10;
-
-/// How far [`Problem::perturb`] widens a bound `l`, relative to `max(1, |l|)`: between this and
-/// twice it, different for each bound. Far above rounding, so that the steps it allows count
-/// as moving `x`, and small enough that restoring the bounds seldom leaves a basic variable
-/// beyond one.
-const PERTURBATION: f64 = 1e-7;
-
-/// Where [`Problem::minimize`] is with perturbing the bounds.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Perturbation {
-    /// The bounds are the problem's own.
-    Off,
-    /// Some bounds are widened.
-    On,
-    /// The bounds were widened and are restored, and dual pivots repair any basic variable
-    /// left beyond its own.
-    Repairing,
-    /// The bounds are restored, every basic variable is within them or within rounding of
-    /// them, and they stay as they are.
-    Done,
-}
-
-/// How many pivots [`Problem::minimize`] takes at most, for `m` rows and `total` variables.
-fn iteration_cap(m: usize, total: usize) -> usize {
-    1000 + 100 * (m + total)
-}
-
-/// How many dual pivots a warm start takes repairing its basis, for `m` rows, before it gives
-/// up for a solve from scratch. The dual pivots have no Bland's rule, as the primal ones do, so
-/// a dual-degenerate basis could cycle until the iteration cap. Measured on 0.3.12, no repair
-/// took more than 7 pivots in 32,498, all `MinCdar`'s, warm and cold, in its unit and property
-/// tests. Past this, the warm start has cost this many pivots rather than the iteration cap's.
-/// A solve from scratch has no fallback, and no cap but the iteration cap, as before.
-fn repair_cap(m: usize) -> usize {
-    100 + 10 * m
-}
-
-/// How many eta matrices the basis's factors may carry before it's factored afresh.
-const REFACTOR: usize = 32;
-
-/// The basis `B` as the LU factors of an earlier basis `B₀` times eta matrices `E₁ ⋯ Eₖ`, so
-/// `B = B₀E₁⋯Eₖ`. Each `Eᵢ` is the identity with column `r` replaced by `d`, the entering
-/// column in the basis before it, `B⁻¹aⱼ`, with `r` the row it entered at.
-struct Factors {
-    lu: LU<f64, Dyn, Dyn>,
-    /// `lu`'s `L` and `U`, unpacked once rather than copied out on every transposed solve.
-    l: DMatrix<f64>,
-    u: DMatrix<f64>,
-    etas: Vec<(usize, DVector<f64>)>,
-}
-
-impl Factors {
-    /// Factors the columns of `a` in `basis`.
-    fn new(a: &DMatrix<f64>, basis: &[usize]) -> Self {
-        let lu = a.select_columns(basis).lu();
-        Factors {
-            l: lu.l(),
-            u: lu.u(),
-            lu,
-            etas: Vec::new(),
-        }
-    }
-
-    /// The factors of `basis`, whose column at `row` was just replaced by one with `d = B⁻¹aⱼ`
-    /// in the basis before: one more eta matrix, or a fresh factorization once [`REFACTOR`]
-    /// have built up. An eta matrix divides by its pivot `dᵣ`, so one below `1e-6` of the
-    /// column's largest entry would amplify rounding by over a million in every later solve,
-    /// and the new basis is factored afresh then too.
-    fn update(&mut self, a: &DMatrix<f64>, basis: &[usize], row: usize, d: DVector<f64>) {
-        if self.etas.len() >= REFACTOR || d[row].abs() <= 1e-6 * d.amax() {
-            *self = Factors::new(a, basis);
-        } else {
-            self.etas.push((row, d));
-        }
-    }
-
-    /// `B⁻¹b`: `B₀⁻¹b`, then each `Eᵢ⁻¹` in turn.
-    fn solve(&self, b: &DVector<f64>) -> Result<DVector<f64>, CutupError> {
-        let mut x = self.lu.solve(b).ok_or(CutupError::NotConverged)?;
-        for (r, d) in &self.etas {
-            let pivot = x[*r] / d[*r];
-            x.axpy(-pivot, d, 1.0);
-            x[*r] = pivot;
-        }
-        Ok(x)
-    }
-
-    /// `B⁻ᵀc`: each `Eᵢ⁻ᵀ` from the last, then `B₀⁻ᵀ`. `Eᵢᵀ` is the identity with row `r`
-    /// replaced by `dᵀ`, so only entry `r` changes, to `(cᵣ − Σ_{i≠r} dᵢcᵢ) / dᵣ`.
-    fn solve_transpose(&self, c: DVector<f64>) -> Result<DVector<f64>, CutupError> {
-        let mut y = c;
-        for (r, d) in self.etas.iter().rev() {
-            let others = d.dot(&y) - d[*r] * y[*r];
-            y[*r] = (y[*r] - others) / d[*r];
-        }
-        // PB₀ = LU, so B₀ᵀ = UᵀLᵀP, solved by two triangular solves and the inverse
-        // permutation.
-        if !(self.u.tr_solve_upper_triangular_mut(&mut y)
-            && self.l.tr_solve_lower_triangular_mut(&mut y))
-        {
-            return Err(CutupError::NotConverged);
-        }
-        self.lu.p().inv_permute_rows(&mut y);
-        Ok(y)
-    }
-}
-
-/// A step at which a variable reaches a bound: its length, the variable, and, for a basic
-/// variable, its row and the bound it reaches.
-type Block = (f64, usize, Option<(usize, Status)>);
-
-/// A linear program in the state the simplex method moves through.
-struct Problem {
-    a: DMatrix<f64>,
-    /// `|A|`, entrywise, for the reduced costs' tolerances.
-    a_abs: DMatrix<f64>,
-    b: DVector<f64>,
-    lower: DVector<f64>,
-    upper: DVector<f64>,
-    x: DVector<f64>,
-    /// The basic variable of each row.
-    basis: Vec<usize>,
-    status: Vec<Status>,
-    /// How far [`Problem::perturb`] widens a bound, as [`PERTURBATION`] describes.
-    perturbation: f64,
-    /// How many dual pivots [`Problem::minimize`] takes repairing the basis before it gives up
-    /// with [`CutupError::NotConverged`]: [`repair_cap`] for a warm start, which then falls
-    /// back to a solve from scratch, and no limit for that solve.
-    repairs: usize,
-}
-
-impl Problem {
-    /// The solution in the problem's first `n` variables, with the multipliers `y` of the rows
-    /// as [`scaled`] scaled them, unscaled.
-    fn solution(&self, c: &DVector<f64>, y: &DVector<f64>, scales: &DVector<f64>) -> Solution {
-        let x = self.x.rows(0, c.len()).into_owned();
-        Solution {
-            objective: c.dot(&x),
-            x,
-            y: y.component_div(scales),
-        }
-    }
-
-    /// Minimizes `cost` from `start`, as [`Problem::minimize`], and gives the outcome in the
-    /// problem's own variables, `c`'s, with the basis it ends at if a later solve can start
-    /// there.
-    fn finish(
-        &mut self,
-        c: &DVector<f64>,
-        cost: &DVector<f64>,
-        start: Perturbation,
-        scales: &DVector<f64>,
-    ) -> Result<(Outcome, Option<Basis>), CutupError> {
-        Ok(match self.minimize(cost, start)? {
-            None => (Outcome::Unbounded, None),
-            Some(y) => {
-                let solution = self.solution(c, &y, scales);
-                // An optimum past what f64 holds, which bounds more than `f64::MAX` apart can
-                // reach, reads as unbounded, as one at an infinite bound does in
-                // [`unconstrained`].
-                if solution.objective.is_finite() && solution.x.iter().all(|v| v.is_finite()) {
-                    (Outcome::Optimal(solution), self.basis_of(c.len()))
-                } else {
-                    (Outcome::Unbounded, None)
-                }
-            }
-        })
-    }
-
-    /// The basis as a start for a later solve, if every basic variable is one of the problem's
-    /// first `n`, rather than an artificial one, which a later solve wouldn't have.
-    fn basis_of(&self, n: usize) -> Option<Basis> {
-        self.basis.iter().all(|&j| j < n).then(|| Basis {
-            basis: self.basis.clone(),
-            status: self.status[..n].to_vec(),
-        })
-    }
-
-    /// Pivots each artificial variable still basic after phase 1, the first `n` variables being
-    /// the problem's own, out of the basis for one of those with an entry in its row of `B⁻¹A`.
-    /// Phase 1 ended feasible, so the artificial is at zero to within its tolerance, and it
-    /// leaves at zero: the pivot is made only where that moves the entering variable and every
-    /// basic one by no more than rounding, so that it moves nothing. Left in, it would be basic and fixed at zero in phase 2, where a
-    /// change in its row that's only rounding can be the one thing to block a step, and
-    /// pivoting on it leaves the basis singular. Nor could a later solve start from a basis
-    /// with it, as [`Problem::basis_of`] says. The entry largest in size enters, for the
-    /// steadiest pivot. A row with no entry beyond rounding is a combination of the others, and
-    /// keeps its artificial, which nothing then moves.
-    fn drive_out_artificials(&mut self, n: usize) -> Result<(), CutupError> {
-        // Most solves end phase 1 with none basic, and need no factors for it.
-        if self.basis.iter().all(|&j| j < n) {
-            return Ok(());
-        }
-        let mut factors = Factors::new(&self.a, &self.basis);
-        for row in 0..self.basis.len() {
-            if self.basis[row] < n {
-                continue;
-            }
-            // The artificial's own entry is 1.
-            let alpha = self.tableau_row(row, &factors)?;
-            let pivot = 1e-9 * alpha.amax();
-            let Some(entering) = (0..n)
-                .filter(|&j| self.status[j] != Status::Basic && alpha[j].abs() > pivot)
-                .max_by(|&p, &q| alpha[p].abs().total_cmp(&alpha[q].abs()).then(q.cmp(&p)))
-            else {
-                continue;
-            };
-            // Taking the artificial the rest of the way to zero moves the entering variable by
-            // δ = x_k / d_r, and each basic variable by d_i·δ.
-            let d = factors.solve(&self.a.column(entering).into_owned())?;
-            let delta = self.x[self.basis[row]] / d[row];
-            let rounding = |change: f64, x: f64| change.abs() <= 1e-12 * x.abs().max(1.0);
-            let moves_nothing = rounding(delta, self.x[entering])
-                && (0..d.len()).all(|i| rounding(d[i] * delta, self.x[self.basis[i]]));
-            if moves_nothing {
-                self.exchange(row, entering, (Status::Lower, 0.0), d, &mut factors);
-            }
-        }
-        Ok(())
-    }
-
-    /// Row `row` of `B⁻¹A`, from `B⁻ᵀeᵣ`.
-    fn tableau_row(&self, row: usize, factors: &Factors) -> Result<DVector<f64>, CutupError> {
-        let unit = DVector::from_fn(self.basis.len(), |i, _| f64::from(i == row));
-        Ok(self.a.tr_mul(&factors.solve_transpose(unit)?))
-    }
-
-    /// Brings `entering`, with `d = B⁻¹aⱼ`, into the basis at `row`, the variable it replaces
-    /// leaving with `leaving`'s status and value.
-    fn exchange(
-        &mut self,
-        row: usize,
-        entering: usize,
-        leaving: (Status, f64),
-        d: DVector<f64>,
-        factors: &mut Factors,
-    ) {
-        let k = self.basis[row];
-        (self.status[k], self.x[k]) = leaving;
-        self.status[entering] = Status::Basic;
-        self.basis[row] = entering;
-        factors.update(&self.a, &self.basis, row, d);
-    }
-
-    /// Minimizes `costᵀx` from the current basis, returning the multipliers `y` at the
-    /// optimum, or `None` if the objective decreases without limit.
-    ///
-    /// From [`Perturbation::Repairing`], it first brings each basic variable beyond its bounds
-    /// back with dual simplex pivots, as after restoring perturbed bounds: so a basis that's
-    /// optimal for the costs but not feasible, such as an earlier optimum with a new row, is a
-    /// start. Then, with no bounds widened yet, it may widen them as from [`Perturbation::Off`].
-    fn minimize(
-        &mut self,
-        cost: &DVector<f64>,
-        start: Perturbation,
-    ) -> Result<Option<DVector<f64>>, CutupError> {
-        let (m, total) = self.a.shape();
-        // Pivots in a row that didn't move x. Past a few, the bounds are widened, or if they
-        // can't be, Bland's rule takes over until one does: only a run of such pivots can
-        // cycle, and Bland's can't.
-        let mut stalled = 0;
-        let mut repairs = 0;
-        let mut factors = Factors::new(&self.a, &self.basis);
-        // The problem's own bounds, to restore after perturbing them, and which variables'
-        // bounds are widened.
-        let (lower, upper) = (self.lower.clone(), self.upper.clone());
-        let mut perturbed = vec![false; total];
-        let mut perturbation = start;
-        for _ in 0..iteration_cap(m, total) {
-            // The basic variables from the nonbasic ones, which sit exactly at their bounds.
-            let nonbasic = DVector::from_fn(total, |j, _| {
-                if self.status[j] == Status::Basic {
-                    0.0
-                } else {
-                    self.x[j]
-                }
-            });
-            let x_basis = factors.solve(&(&self.b - &self.a * nonbasic))?;
-            for (i, &j) in self.basis.iter().enumerate() {
-                self.x[j] = x_basis[i];
-            }
-            // Bᵀy = c_B from the same factors.
-            let cost_basis = DVector::from_fn(m, |i, _| cost[self.basis[i]]);
-            let y = factors.solve_transpose(cost_basis)?;
-            let reduced = cost - self.a.tr_mul(&y);
-
-            // Restoring the bounds moves the basic variables, and can leave some beyond theirs.
-            // The basis is still optimal for the costs, which haven't changed, so dual simplex
-            // pivots repair it, each keeping it optimal. One beyond its bound only by rounding
-            // may have no variable to enter, and is left there.
-            if perturbation == Perturbation::Repairing {
-                if self.repair(&reduced, &mut factors)? {
-                    repairs += 1;
-                    if repairs > self.repairs {
-                        return Err(CutupError::NotConverged);
-                    }
-                    stalled = 0;
-                    continue;
-                }
-                // A warm start never widened any bounds, so it may still widen them on a
-                // degenerate vertex rather than leave each stall to Bland's rule.
-                perturbation = if perturbed.contains(&true) {
-                    Perturbation::Done
-                } else {
-                    Perturbation::Off
-                };
-            }
-            // A run of pivots that don't move x is on a degenerate vertex, where basic variables
-            // sit at their bounds. Widening those bounds, each by a different amount, moves the
-            // vertex apart, so later steps move x. Only when the run reaches STALL: past it,
-            // Bland's rule has taken over, and widening a variable it brought into the basis
-            // would hand the run back to Dantzig's, which can cycle.
-            if stalled == STALL
-                && matches!(perturbation, Perturbation::Off | Perturbation::On)
-                && self.perturb(&mut perturbed)
-            {
-                perturbation = Perturbation::On;
-                stalled = 0;
-            }
-
-            // The variable that improves the objective fastest, and the direction it moves in
-            // (Dantzig's rule), or while stalled the lowest-indexed one (Bland's). Each reduced
-            // cost cⱼ − aⱼᵀy is a difference of terms up to |cⱼ| + |aⱼ|ᵀ|y|, so it only counts
-            // beyond rounding of that: a single tolerance would stop early on variables whose
-            // terms are all small, as for an asset whose returns are orders of magnitude below
-            // the others'. But never below rounding of the problem as a whole, which such a
-            // variable can't tell apart from a true reduced cost: entering on that noise moves
-            // nothing, and pivots on rounding.
-            let magnitude = cost.abs() + self.a_abs.tr_mul(&y.abs());
-            let floor = 1e-14 * magnitude.amax();
-            let improving = (0..total).filter_map(|j| {
-                let tolerance = (1e-9 * magnitude[j]).max(floor);
-                let movable = self.upper[j] > self.lower[j];
-                match self.status[j] {
-                    Status::Lower if movable && reduced[j] < -tolerance => Some((j, 1.0)),
-                    Status::Upper if movable && reduced[j] > tolerance => Some((j, -1.0)),
-                    Status::Free if reduced[j].abs() > tolerance => Some((j, -reduced[j].signum())),
-                    _ => None,
-                }
-            });
-            let entering = if stalled < STALL {
-                improving.max_by(|p, q| reduced[p.0].abs().total_cmp(&reduced[q.0].abs()))
-            } else {
-                improving.min_by_key(|p| p.0)
-            };
-            // The optimum is confirmed, and `x` and `y` returned, only from fresh factors, so
-            // the eta matrices' rounding never reaches the solution.
-            let Some((j, sign)) = entering else {
-                if perturbation == Perturbation::On {
-                    self.restore(&lower, &upper);
-                    perturbation = Perturbation::Repairing;
-                    continue;
-                }
-                if factors.etas.is_empty() {
-                    return Ok(Some(y));
-                }
-                factors = Factors::new(&self.a, &self.basis);
-                continue;
-            };
-
-            // Moving x_j by sign·t moves the basic variables by t·change, with d = B⁻¹aⱼ.
-            let d = factors.solve(&self.a.column(j).into_owned())?;
-            let change = d.scale(-sign);
-            let pivot = 1e-9 * change.amax();
-            // The step at which each variable reaches a bound, the entering one included, by
-            // variable index: the smallest step wins, and among equal steps the lowest index.
-            // Changes within rounding of zero don't block, so that a pivot is never on noise.
-            // The entering variable blocks itself at its other bound whenever both are finite.
-            // Bounds more than `f64::MAX` apart give a range of infinity, which blocks only if
-            // nothing else does: it still isn't unbounded.
-            let own = (self.lower[j].is_finite() && self.upper[j].is_finite())
-                .then(|| (self.upper[j] - self.lower[j], j, None));
-            // A step is never negative, and a step of zero is +0. `total_cmp` puts -0 before
-            // +0, and `f64::max(-0.0, 0.0)` is either zero depending on the target, the
-            // compiler and the optimization level: -0 unoptimized on x86_64 and wasm with Rust
-            // 1.92, +0 on arm64. A -0 step would win a tie that the lowest index should, and
-            // the same problem could end at another vertex.
-            let step = |gap: f64, rate: f64| {
-                let step = gap / rate;
-                if step > 0.0 { step } else { 0.0 }
-            };
-            let ratio = |i: usize, counts: &dyn Fn(f64) -> bool| {
-                let k = self.basis[i];
-                let d = change[i];
-                if d < 0.0 && counts(d) && self.lower[k].is_finite() {
-                    Some((
-                        step(self.x[k] - self.lower[k], -d),
-                        k,
-                        Some((i, Status::Lower)),
-                    ))
-                } else if d > 0.0 && counts(d) && self.upper[k].is_finite() {
-                    Some((
-                        step(self.upper[k] - self.x[k], d),
-                        k,
-                        Some((i, Status::Upper)),
-                    ))
-                } else {
-                    None
-                }
-            };
-            let smallest = |candidates: Vec<Block>| {
-                candidates
-                    .into_iter()
-                    .chain(own)
-                    .min_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)))
-            };
-            let mut blocking = smallest(
-                (0..m)
-                    .filter_map(|i| ratio(i, &|d| d.abs() > pivot))
-                    .collect(),
-            );
-            // But a change that small still moves its variable, and a long enough step can
-            // carry it past a bound. If one would end up beyond rounding of its bound, it
-            // blocks too.
-            let step = blocking.map_or(f64::INFINITY, |(step, _, _)| step);
-            let overshoots = |i: usize| {
-                let k = self.basis[i];
-                let next = self.x[k] + step * change[i];
-                let slack = 1e-12 * self.x[k].abs().max(1.0);
-                change[i] != 0.0 && (next < self.lower[k] - slack || next > self.upper[k] + slack)
-            };
-            if (0..m).any(|i| change[i].abs() <= pivot && overshoots(i)) {
-                // With nothing else to block the step, only a change that small stops it
-                // running off without limit, and the eta matrices' rounding can make one where
-                // the change is nothing: then pivoting on it leaves the basis singular. So such
-                // a block, like unboundedness, counts only from fresh factors. An entering
-                // variable's range that overflows blocks only if nothing else does, so it
-                // counts as nothing blocking here.
-                if blocking.is_none_or(|(step, _, _)| step.is_infinite())
-                    && !factors.etas.is_empty()
-                {
-                    factors = Factors::new(&self.a, &self.basis);
-                    continue;
-                }
-                blocking = smallest(
-                    (0..m)
-                        .filter_map(|i| ratio(i, &|d| d.abs() > pivot || overshoots(i)))
-                        .collect(),
-                );
-            }
-            // Unboundedness, like the optimum, is declared only from fresh factors: the eta
-            // matrices' rounding could hide a change that blocks.
-            let Some((step, _, leaving)) = blocking else {
-                if factors.etas.is_empty() {
-                    return Ok(None);
-                }
-                factors = Factors::new(&self.a, &self.basis);
-                continue;
-            };
-            // Nor does a step of infinity, where only an overflowing range blocks: the same
-            // rounding could hide a change that stops it sooner.
-            if step.is_infinite() && !factors.etas.is_empty() {
-                factors = Factors::new(&self.a, &self.basis);
-                continue;
-            }
-
-            // A step stalls when the leaving variable moves within rounding of nothing. The
-            // basic variables are recomputed each pivot, so even a degenerate step comes out
-            // as noise rather than exactly zero.
-            let stalls = leaving.is_some_and(|(row, _)| {
-                let k = self.basis[row];
-                step * change[row].abs() <= 1e-12 * self.x[k].abs().max(1.0)
-            });
-            stalled = if stalls { stalled + 1 } else { 0 };
-            // The entering variable is set here only if it reaches its other bound: if it
-            // enters the basis, the next pivot solves for it with the other basic variables.
-            match leaving {
-                // The entering variable reaches its other bound before anything blocks it.
-                None => {
-                    self.status[j] = if sign > 0.0 {
-                        Status::Upper
-                    } else {
-                        Status::Lower
-                    };
-                    self.x[j] = if sign > 0.0 {
-                        self.upper[j]
-                    } else {
-                        self.lower[j]
-                    };
-                }
-                Some((row, side)) => {
-                    let k = self.basis[row];
-                    self.status[k] = side;
-                    self.x[k] = match side {
-                        Status::Upper => self.upper[k],
-                        _ => self.lower[k],
-                    };
-                    self.status[j] = Status::Basic;
-                    self.basis[row] = j;
-                    factors.update(&self.a, &self.basis, row, d);
-                }
-            }
-        }
-        Err(CutupError::NotConverged)
-    }
-
-    /// Widens the finite bounds of each basic variable not yet perturbed, returning whether
-    /// any had a finite bound to widen. Each bound `l` moves out by `self.perturbation` times
-    /// `max(1, |l|)` times a factor from 1 to 2 that differs from bound to bound, so that no two
-    /// variables reach their bounds on the same step. Widening keeps `x` within them, and a
-    /// finite bound finite: one that would widen past what an f64 holds stops at `±f64::MAX`.
-    fn perturb(&mut self, perturbed: &mut [bool]) -> bool {
-        // The fractional parts of the multiples of an irrational number spread evenly over
-        // [0, 1).
-        let spread = |k: usize| 1.0 + (k as f64 * std::f64::consts::SQRT_2).fract();
-        let mut any = false;
-        for &j in &self.basis {
-            if perturbed[j] {
-                continue;
-            }
-            perturbed[j] = true;
-            if self.lower[j].is_finite() {
-                let widening = self.perturbation * spread(2 * j) * self.lower[j].abs().max(1.0);
-                self.lower[j] = (self.lower[j] - widening).max(f64::MIN);
-                any = true;
-            }
-            if self.upper[j].is_finite() {
-                let widening = self.perturbation * spread(2 * j + 1) * self.upper[j].abs().max(1.0);
-                self.upper[j] = (self.upper[j] + widening).min(f64::MAX);
-                any = true;
-            }
-        }
-        any
-    }
-
-    /// Restores the problem's own bounds, moving each nonbasic variable back onto its bound.
-    fn restore(&mut self, lower: &DVector<f64>, upper: &DVector<f64>) {
-        self.lower.copy_from(lower);
-        self.upper.copy_from(upper);
-        for j in 0..self.x.len() {
-            match self.status[j] {
-                Status::Lower => self.x[j] = lower[j],
-                Status::Upper => self.x[j] = upper[j],
-                Status::Basic | Status::Free => {}
-            }
-        }
-    }
-
-    /// The row of the basic variable furthest beyond one of its bounds, relative to
-    /// `max(1, |x|)`, and how far, if any is beyond it by more than `1e-12` of that.
-    fn most_infeasible(&self) -> Option<(usize, f64)> {
-        let beyond = |i: usize| {
-            let k = self.basis[i];
-            (self.lower[k] - self.x[k]).max(self.x[k] - self.upper[k]) / self.x[k].abs().max(1.0)
-        };
-        (0..self.basis.len())
-            .map(|i| (i, beyond(i)))
-            .filter(|&(_, excess)| excess > 1e-12)
-            .max_by(|p, q| p.1.total_cmp(&q.1))
-    }
-
-    /// After the bounds are restored, a dual pivot on the basic variable furthest beyond its
-    /// bounds, if any is beyond rounding of them, returning whether it took one. If none can
-    /// enter, one within `1e-9` of `max(1, |x|)` is left there.
-    ///
-    /// # Errors
-    ///
-    /// [`CutupError::NotConverged`] if a basis can't be factored, or if nothing can bring back
-    /// a basic variable further beyond its bound than that.
-    fn repair(
-        &mut self,
-        reduced: &DVector<f64>,
-        factors: &mut Factors,
-    ) -> Result<bool, CutupError> {
-        let Some((row, excess)) = self.most_infeasible() else {
-            return Ok(false);
-        };
-        if self.dual_pivot(row, reduced, factors)? {
-            return Ok(true);
-        }
-        if excess > 1e-9 {
-            return Err(CutupError::NotConverged);
-        }
-        Ok(false)
-    }
-
-    /// One pivot of the dual simplex method: the basic variable at `row`, beyond a bound, leaves
-    /// the basis at that bound, and the nonbasic variable that enters is the one that keeps
-    /// every reduced cost's sign, so the basis stays optimal for the costs.
-    ///
-    /// Row `row` of `B⁻¹A` is `α = Aᵀρ`, with `ρ = B⁻ᵀeᵣ`. Moving a nonbasic `xⱼ` by `t` moves
-    /// the leaving variable by `−αⱼt`, so `xⱼ` can bring it back only if it's free to move the
-    /// way that takes. The reduced costs then change by `−(dⱼ/αⱼ)α`, so the one with the
-    /// smallest `|dⱼ/αⱼ|` enters: any other would push it past zero.
-    ///
-    /// Returns whether it pivoted. No variable can bring the leaving one back only if the
-    /// problem is infeasible, which after phase 1 only rounding can make it.
-    ///
-    /// # Errors
-    ///
-    /// [`CutupError::NotConverged`] if a basis can't be factored.
-    fn dual_pivot(
-        &mut self,
-        row: usize,
-        reduced: &DVector<f64>,
-        factors: &mut Factors,
-    ) -> Result<bool, CutupError> {
-        let k = self.basis[row];
-        // The bound the leaving variable is brought back to, and whether that's up.
-        let bound = self.x[k].max(self.lower[k]).min(self.upper[k]);
-        let rises = (bound - self.x[k]).is_sign_positive();
-        let alpha = self.tableau_row(row, factors)?;
-        let pivot = 1e-9 * alpha.amax();
-        let Some(entering) = (0..self.x.len())
-            .filter(|&j| alpha[j].abs() > pivot)
-            .filter(|&j| {
-                // The direction xⱼ must move in: against αⱼ to raise the leaving variable.
-                let up = alpha[j].is_sign_negative() == rises;
-                let movable = self.upper[j] > self.lower[j];
-                match self.status[j] {
-                    Status::Lower => movable && up,
-                    Status::Upper => movable && !up,
-                    Status::Free => true,
-                    Status::Basic => false,
-                }
-            })
-            .min_by(|&p, &q| {
-                (reduced[p] / alpha[p])
-                    .abs()
-                    .total_cmp(&(reduced[q] / alpha[q]).abs())
-                    .then(alpha[q].abs().total_cmp(&alpha[p].abs()))
-                    .then(p.cmp(&q))
-            })
-        else {
-            return Ok(false);
-        };
-
-        let d = factors.solve(&self.a.column(entering).into_owned())?;
-        let side = if rises { Status::Lower } else { Status::Upper };
-        self.exchange(row, entering, (side, bound), d, factors);
-        Ok(true)
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::factors::{Factors, REFACTOR};
+    use super::pivots::{Perturbation, STALL, State, iteration_cap};
     use super::*;
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
@@ -1368,16 +577,16 @@ mod tests {
     }
 
     /// A problem with one row per basic variable, at `x` with the given bounds and statuses,
-    /// for testing the steps of [`Problem::minimize`] on their own.
+    /// for testing the steps of [`State::minimize`] on their own.
     fn problem(
         (lower, upper): (DVector<f64>, DVector<f64>),
         x: DVector<f64>,
         basis: Vec<usize>,
         status: Vec<Status>,
         perturbation: f64,
-    ) -> Problem {
+    ) -> State {
         let a = DMatrix::zeros(basis.len(), x.len());
-        Problem {
+        State {
             a_abs: a.clone(),
             a,
             b: DVector::zeros(basis.len()),
@@ -1500,7 +709,7 @@ mod tests {
     /// One row, `x₀ + Σαⱼxⱼ = 0`, with `x₀` basic and beyond its bounds of `[0, 1]` at `x0`,
     /// so `B = [1]` and row 0 of `B⁻¹A` is the row itself. Its reduced costs are optimal for
     /// each variable's status.
-    fn one_row(x0: f64) -> (Problem, DVector<f64>) {
+    fn one_row(x0: f64) -> (State, DVector<f64>) {
         use Status::{Basic, Free, Lower, Upper};
         // x₄ is fixed, and α₇ is exactly 1e-9 of the largest |α|, at the pivot tolerance.
         let alpha = [1.0, -0.5, 1.0, 1.0, -4.0, -0.2, -1.0, -1e-9 * 4.0];
@@ -1849,7 +1058,7 @@ mod tests {
         // c₀x₀ + c₁x₁ + a = b with a basic, x₀ at its floor and x₁ at 0: the one with the larger
         // entry would take a's place, and move by a over its entry. Phase 1 can end with a
         // anywhere within its tolerance of zero.
-        let problem = |a: f64, c: [f64; 2], floor: f64| Problem {
+        let problem = |a: f64, c: [f64; 2], floor: f64| State {
             a: dmatrix![c[0], c[1], 1.0],
             a_abs: dmatrix![c[0].abs(), c[1].abs(), 1.0],
             b: dvector![a],
@@ -1899,7 +1108,7 @@ mod tests {
         // artificial variable and 1e-7 under x₁, which would count against the artificial's
         // own entry of 1. Against the row's largest it's within 1e-9, and doesn't pivot.
         let a = dmatrix![1.0, 1e-7, 1.0, 0.0; 1e-3, 0.0, 0.0, 1.0];
-        let mut problem = Problem {
+        let mut problem = State {
             a_abs: a.abs(),
             a,
             b: DVector::zeros(2),
@@ -2111,7 +1320,7 @@ mod tests {
     #[test]
     fn a_basis_with_an_artificial_variable_is_no_start() {
         // The problem's own variables are 0 and 1; 2 is the first artificial one.
-        let problem = |basis: Vec<usize>| Problem {
+        let problem = |basis: Vec<usize>| State {
             a: DMatrix::zeros(1, 3),
             a_abs: DMatrix::zeros(1, 3),
             b: dvector![0.0],
@@ -2239,7 +1448,7 @@ mod tests {
         let with_slacks = |own: f64, slacks: [f64; M]| {
             DVector::from_fn(M + 1, |j, _| if j == 0 { own } else { slacks[j - 1] })
         };
-        let mut problem = Problem {
+        let mut problem = State {
             a_abs: a.abs(),
             a,
             b: DVector::from_column_slice(&b),
@@ -2343,14 +1552,14 @@ mod tests {
         assert_optimal(&solution, (&c, &a, &b), (&lower, &upper));
     }
 
-    /// The problem [`Problem::minimize`] leaves after [`STALL`] pivots and then running off
+    /// The problem [`State::minimize`] leaves after [`STALL`] pivots and then running off
     /// without limit. Each `xᵢ`, at zero, enters row `i` of `entry·xᵢ + sᵢ = b`, where its
     /// slack `sᵢ ≥ floor` leaves; they cost the most, so they go first. Then `w` and `u`, in
     /// no row, are left: `w` improves faster but stops at a cap of 1, and `u`, the
     /// lower-indexed, has nothing to stop it. An unbounded solve returns with the bounds as
     /// they are, so they show whether the run of pivots was counted as stalled, and `w`
     /// which rule chose after it.
-    fn ray_after_a_run(entry: f64, b: f64, floor: f64, free: bool) -> Problem {
+    fn ray_after_a_run(entry: f64, b: f64, floor: f64, free: bool) -> State {
         // The columns: the xᵢ, their slacks, then u and w.
         let (m, u, total) = (STALL, 2 * STALL, 2 * STALL + 2);
         let mut a = DMatrix::zeros(m, total);
@@ -2366,7 +1575,7 @@ mod tests {
                 _ => w_value,
             })
         };
-        let mut problem = Problem {
+        let mut problem = State {
             a_abs: a.abs(),
             a,
             b: DVector::from_element(m, b),
