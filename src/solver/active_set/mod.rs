@@ -2153,6 +2153,29 @@ mod tests {
     }
 
     #[test]
+    fn a_problem_with_no_quadratic_form_is_solved_with_q_zero() {
+        // −x₀ − 2x₁ on the unit box, summing to 1: linear, so the optimum is the vertex that
+        // puts all of it on x₁, the same as with a quadratic form of zeros.
+        let (e, b) = budget(2);
+        let mut constraints = Constraints::bounds(DVector::zeros(2), DVector::from_element(2, 1.0));
+        constraints.equalities = crate::problem::Equalities {
+            e: e.clone(),
+            b: b.clone(),
+            origins: vec![crate::problem::Origin::Budget],
+        };
+        let problem = Problem::new(Objective::linear(dvector![-1.0, -2.0]), constraints);
+        let start = dvector![0.5, 0.5];
+        let x = solve(&problem, start.clone());
+        assert_eq!(x, Ok(dvector![0.0, 1.0]));
+        let bounds = Bounds::new(DVector::zeros(2), DVector::from_element(2, 1.0));
+        let zeros = DMatrix::zeros(2, 2);
+        assert_eq!(
+            x,
+            solve_bounded(&zeros, &dvector![1.0, 2.0], &e, &b, &bounds, start)
+        );
+    }
+
+    #[test]
     fn the_iterations_allowed_grow_by_several_for_each_variable() {
         // Fifty variables each go from 0 through a kink at 0.5 to a cap of 1, pulled by c = 2
         // against a cost of 0.25. Each is released from 0, blocks at its kink, is released
