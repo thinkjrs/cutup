@@ -133,8 +133,9 @@ Coverage, from `cargo llvm-cov`, is 98.7% of lines. Outside the test modules
 57 lines aren't run by any test, and each is one of these:
 
 - **A solver that doesn't converge: 12.** The `NotConverged` returns in
-  `solver/simplex`, `solver/active_set`, `dual.rs`, `cdar.rs`, `turnover.rs`
-  and `risk_parity.rs`, behind iteration caps that no test reaches.
+  `solver/simplex`, `solver/active_set`, `solver/cuts`, `solver/newton`,
+  `dual.rs`, `turnover.rs` and `risk_parity.rs`, behind iteration caps that no
+  test reaches.
 - **Arithmetic that isn't finite, or a system that's singular: 15.** The
   `SingularCovariance`, `NonFiniteCovariance` and `DegenerateViews` returns in
   `solver/active_set`, `max_sharpe.rs`, `black_litterman.rs` and

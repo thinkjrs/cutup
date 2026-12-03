@@ -359,9 +359,9 @@ The layers:
    | QP, linear constraints | active set, `solver/active_set` | yes | exists; Cholesky steps with rank-one updates in 1.4.2, dual warm starts in 1.17.2 |
    | QP with factor structure | active set on `w` and `y = Bᵀw`, solving through the Woodbury identity | yes | 1.5.0 |
    | LP | bounded revised simplex, `solver/simplex` | yes | exists; sparse LU in 1.27.1 |
-   | Convex and piecewise linear | cutting planes with in-out stabilization, `cdar.rs` | yes | exists for CDaR; generalized in 1.10.1 and 1.11.0 |
+   | Convex and piecewise linear | cutting planes with in-out stabilization, `solver/cuts` | yes | exists for CDaR; generalized in 1.10.1 and 1.11.0 |
    | Parametric QP | homotopy on the active set: the critical line algorithm | yes | 1.13.0 |
-   | Smooth convex over a polyhedron | Newton's method within the constraints, as risk parity's | to tolerance | exists for risk parity; generalized in 1.14.0 |
+   | Smooth convex over a polyhedron | Newton's method within the constraints, as risk parity's, `solver/newton` | to tolerance | exists for risk parity; generalized in 1.14.0 |
    | Conic: second-order, exponential, power | Clarabel behind `conic`, or in-house | to tolerance | 1.20.0 |
    | Mixed integer | branch and bound over the above, warm-started | exact, or best with a gap | 1.18.0 |
 
