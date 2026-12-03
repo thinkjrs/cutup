@@ -186,6 +186,7 @@ mod returns;
 mod rolling;
 #[cfg(feature = "serde")]
 mod serde_support;
+mod solver;
 mod stats;
 #[cfg(test)]
 mod test_support;
