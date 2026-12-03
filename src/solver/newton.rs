@@ -13,8 +13,8 @@ thread_local! {
 /// Minimizes `f(y) = ½yᵀQy − Σᵢ βᵢ ln yᵢ` over `y > 0`, from `start`, with Newton's method and
 /// a backtracking line search (Spinu, 2013). `problem` has a quadratic form and a barrier, and
 /// no linear term, kinks or constraints but `y > 0`, which the barrier keeps. For a positive
-/// definite `Q`, or one positive definite on the positive orthant, `f` is strictly convex, and
-/// the iteration converges from any start.
+/// semidefinite `Q`, the barrier makes `f` strictly convex. When no nonzero `d ≥ 0` has
+/// `dᵀQd = 0` as well, `f` has a minimum, and the iteration converges to it from any start.
 ///
 /// Each step is the Newton step for the Hessian `Q + diag(βᵢ / yᵢ²)`. While the squared Newton
 /// decrement, divided by the smallest `βᵢ`, is at least `1e-2`, the line search halves the step
