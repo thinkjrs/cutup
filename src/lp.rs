@@ -1,3 +1,78 @@
-//! The simplex method as the methods call it, from [`solver::simplex`](crate::solver::simplex).
+//! The simplex method as the methods call it: each of these builds the problem form of
+//! `minimize cᵀx subject to Ax = b and l ≤ x ≤ u`, where a bound may be infinite, and solves it
+//! with [`simplex::solve`].
 
-pub(crate) use crate::solver::simplex::{Basis, Outcome, solve, solve_from, solve_warm};
+use crate::CutupError;
+use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::simplex::{self, Start};
+use nalgebra::{DMatrix, DVector};
+
+pub(crate) use crate::solver::simplex::{Basis, Outcome};
+
+/// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form: each row of `a` an
+/// equality of the formulation's own.
+fn program(
+    c: &DVector<f64>,
+    a: &DMatrix<f64>,
+    b: &DVector<f64>,
+    lower: &DVector<f64>,
+    upper: &DVector<f64>,
+) -> Problem {
+    let mut constraints = Constraints::bounds(lower.clone(), upper.clone());
+    constraints.equalities = Equalities {
+        e: a.transpose(),
+        b: b.clone(),
+        origins: vec![Origin::Formulation; a.nrows()],
+    };
+    Problem::new(Objective::linear(c.clone()), constraints)
+}
+
+/// Solves `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` from scratch.
+///
+/// # Errors
+///
+/// As for [`simplex::solve`].
+pub(crate) fn solve(
+    c: &DVector<f64>,
+    a: &DMatrix<f64>,
+    b: &DVector<f64>,
+    lower: &DVector<f64>,
+    upper: &DVector<f64>,
+) -> Result<Outcome, CutupError> {
+    solve_from(c, a, b, lower, upper, &[])
+}
+
+/// [`solve`], with the variables in `at_upper` starting at their upper bound where it's
+/// finite: [`Start::Cold`].
+///
+/// # Errors
+///
+/// As for [`simplex::solve`].
+pub(crate) fn solve_from(
+    c: &DVector<f64>,
+    a: &DMatrix<f64>,
+    b: &DVector<f64>,
+    lower: &DVector<f64>,
+    upper: &DVector<f64>,
+    at_upper: &[usize],
+) -> Result<Outcome, CutupError> {
+    let problem = program(c, a, b, lower, upper);
+    Ok(simplex::solve(&problem, Start::Cold(at_upper))?.0)
+}
+
+/// [`solve`], from `warm`, an earlier optimum's [`Basis`] for this problem, if it can start
+/// there, returning the basis it ends at, if it can be a later start: [`Start::Warm`].
+///
+/// # Errors
+///
+/// As for [`simplex::solve`].
+pub(crate) fn solve_warm(
+    c: &DVector<f64>,
+    a: &DMatrix<f64>,
+    b: &DVector<f64>,
+    lower: &DVector<f64>,
+    upper: &DVector<f64>,
+    warm: Option<&Basis>,
+) -> Result<(Outcome, Option<Basis>), CutupError> {
+    simplex::solve(&program(c, a, b, lower, upper), Start::Warm(warm))
+}

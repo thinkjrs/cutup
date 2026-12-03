@@ -7,7 +7,7 @@ use super::{Outcome, crossed, scaled};
 use nalgebra::{DMatrix, DVector};
 
 /// Where a solve ended: each row's basic variable and every variable's status, to start a later
-/// solve from with [`solve_warm`](super::solve_warm).
+/// solve from with [`Start::Warm`](super::Start::Warm).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Basis {
     pub(super) basis: Vec<usize>,
@@ -33,8 +33,8 @@ pub(super) fn repair_cap(m: usize) -> usize {
     100 + 10 * m
 }
 
-/// [`solve_warm`](super::solve_warm) from `warm`, or `None` if it can't start or finish there,
-/// or if repairing the basis takes more than `repairs` dual pivots.
+/// A solve from `warm`, as [`Start::Warm`](super::Start::Warm) asks, or `None` if it can't
+/// start or finish there, or if repairing the basis takes more than `repairs` dual pivots.
 pub(super) fn from_basis(
     c: &DVector<f64>,
     a: &DMatrix<f64>,

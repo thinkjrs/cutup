@@ -14,6 +14,7 @@ mod pivots;
 mod warm;
 
 use crate::CutupError;
+use crate::problem::{Constraints, Objective, Problem};
 use nalgebra::{DMatrix, DVector};
 use perturbation::PERTURBATION;
 use phases::solve_perturbing;
@@ -51,12 +52,45 @@ enum Status {
     Free,
 }
 
-/// Solves `minimize cᵀx subject to Ax = b and l ≤ x ≤ u`, where a bound may be infinite.
+/// Where a solve starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Start<'a> {
+    /// From scratch, with the variables listed starting at their upper bound where it's finite,
+    /// and the rest at their lower bound if it's finite, or else their upper bound, or zero.
+    ///
+    /// The start matters on rows where `b` is zero. If it leaves such rows with no residual,
+    /// their artificial variables start in the basis at zero, a degenerate vertex. Widening the
+    /// bounds gets the solve off it, but a start that leaves every row a residual avoids it,
+    /// and can be faster.
+    Cold(&'a [usize]),
+    /// From an earlier optimum's [`Basis`] for this problem, if it has one and the solve can
+    /// start there, and otherwise from scratch.
+    ///
+    /// The warm start fits a problem grown from an earlier one by rows, each with a variable of
+    /// its own that's basic in it, such as a slack for a new inequality: see
+    /// [`Basis::add_row`]. The costs and the earlier rows haven't changed, so the earlier basis
+    /// is still optimal for them, if not feasible: the new rows' variables can start beyond
+    /// their bounds. Dual simplex pivots bring them back, keeping it optimal, as after restoring
+    /// perturbed bounds, and then the primal method carries on from there. Far fewer pivots
+    /// than from scratch, which starts from a basis of artificial variables.
+    ///
+    /// Anything that goes wrong from the warm start, such as a basis that can't be factored, a
+    /// variable nothing can bring back, or a repair that takes more than [`repair_cap`] dual
+    /// pivots, falls back to solving from scratch. A warm optimum meets the same tolerances as
+    /// a cold one after its bounds are restored: a basic variable can end up to `1e-9` of
+    /// `max(1, |x|)` beyond one of its bounds, where a cold solve might land on another vertex.
+    Warm(Option<&'a Basis>),
+}
+
+/// Solves `problem`, a linear program `minimize cᵀx subject to Eᵀx = b and l ≤ x ≤ u`, where a
+/// bound may be infinite, from `start`. Returns how it ended, with the basis it ended at if a
+/// later solve can start there. The problem's equalities are the program's rows, and it has no
+/// quadratic form, kinks, barrier, rows of limits or turnover cap.
 ///
 /// This is the revised simplex method for bounded variables (Chvátal, 1983). Variables
 /// out of the basis sit at one of their bounds, so bounds need no constraint rows: an `m × n`
 /// problem keeps an `m × m` basis however many variables are bounded. Phase 1 starts from
-/// artificial variables carrying the residual of `Ax = b`, one per row, and minimizes their
+/// artificial variables carrying the residual of `Eᵀx = b`, one per row, and minimizes their
 /// sum; if that can't reach zero, the problem is infeasible. Phase 2 then fixes the
 /// artificial variables at zero and minimizes `cᵀx`.
 ///
@@ -79,82 +113,53 @@ enum Status {
 /// restored, the lowest-indexed improving variable enters instead, with ties in the ratio test
 /// going to the lowest index: Bland's rule, which can't cycle. It holds until `x` moves again.
 ///
-/// Nonbasic variables start at their lower bound if it's finite, or else their upper bound,
-/// or zero. [`solve_from`] can start some at their upper bound instead.
-///
 /// # Errors
 ///
 /// [`CutupError::NotConverged`] if a basis can't be factored or the iteration cap is reached,
 /// or if restoring the bounds leaves a basic variable beyond one that no pivot can bring back.
 /// Only rounding trouble should cause either.
 pub(crate) fn solve(
-    c: &DVector<f64>,
-    a: &DMatrix<f64>,
-    b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
-) -> Result<Outcome, CutupError> {
-    solve_from(c, a, b, lower, upper, &[])
-}
-
-/// [`solve`], with the variables in `at_upper` starting at their upper bound where it's
-/// finite.
-///
-/// The start matters on rows where `b` is zero. If it leaves such rows with no residual,
-/// their artificial variables start in the basis at zero, a degenerate vertex. Widening the
-/// bounds gets the solve off it, but a start that leaves every row a residual avoids it, and
-/// can be faster.
-///
-/// # Errors
-///
-/// As for [`solve`].
-pub(crate) fn solve_from(
-    c: &DVector<f64>,
-    a: &DMatrix<f64>,
-    b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
-    at_upper: &[usize],
-) -> Result<Outcome, CutupError> {
-    Ok(solve_perturbing(c, a, b, lower, upper, at_upper, PERTURBATION)?.0)
-}
-
-/// [`solve`], from `warm`, an earlier optimum's [`Basis`] for this problem, if it can start
-/// there, returning the basis it ends at, if it can be a later start.
-///
-/// The warm start fits a problem grown from an earlier one by rows, each with a variable of
-/// its own that's basic in it, such as a slack for a new inequality: see [`Basis::add_row`].
-/// The costs and the earlier rows haven't changed, so the earlier basis is still optimal for
-/// them, if not feasible: the new rows' variables can start beyond their bounds. Dual simplex
-/// pivots bring them back, keeping it optimal, as after restoring perturbed bounds, and then
-/// the primal method carries on from there. Far fewer pivots than from scratch, which starts
-/// from a basis of artificial variables.
-///
-/// Anything that goes wrong from the warm start, such as a basis that can't be factored, a
-/// variable nothing can bring back, or a repair that takes more than [`repair_cap`] dual
-/// pivots, falls back to solving from scratch. A warm optimum meets
-/// the same tolerances as a cold one after its bounds are restored: a basic variable can end
-/// up to `1e-9` of `max(1, |x|)` beyond one of its bounds, where a cold solve might land on
-/// another vertex.
-///
-/// # Errors
-///
-/// As for [`solve`].
-pub(crate) fn solve_warm(
-    c: &DVector<f64>,
-    a: &DMatrix<f64>,
-    b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
-    warm: Option<&Basis>,
+    problem: &Problem,
+    start: Start,
 ) -> Result<(Outcome, Option<Basis>), CutupError> {
-    // Nested rather than a let chain, which takes Rust 1.88.
-    if let Some(warm) = warm {
-        if let Some(solved) = from_basis(c, a, b, lower, upper, warm, repair_cap(a.nrows())) {
-            return Ok(solved);
+    let Objective {
+        quadratic,
+        linear: c,
+        kinks,
+        barrier,
+    } = &problem.objective;
+    let Constraints {
+        lower,
+        upper,
+        equalities,
+        rows,
+        turnover,
+    } = &problem.constraints;
+    debug_assert!(
+        quadratic.is_none() && kinks.is_none() && barrier.is_none(),
+        "the simplex method minimizes a linear objective"
+    );
+    debug_assert!(
+        rows.a.ncols() == 0 && turnover.is_none(),
+        "the simplex method takes equalities and bounds"
+    );
+    // The program's rows, with a column per variable, as the pivots read them.
+    let a = equalities.e.transpose();
+    let b = &equalities.b;
+    match start {
+        Start::Cold(at_upper) => solve_perturbing(c, &a, b, lower, upper, at_upper, PERTURBATION),
+        Start::Warm(warm) => {
+            // Nested rather than a let chain, which takes Rust 1.88.
+            if let Some(warm) = warm {
+                if let Some(solved) =
+                    from_basis(c, &a, b, lower, upper, warm, repair_cap(a.nrows()))
+                {
+                    return Ok(solved);
+                }
+            }
+            solve_perturbing(c, &a, b, lower, upper, &[], PERTURBATION)
         }
     }
-    solve_perturbing(c, a, b, lower, upper, &[], PERTURBATION)
 }
 
 /// Each row of `a` and `b` divided by the row's largest entry in `a`, and those entries, so
@@ -187,6 +192,7 @@ mod tests {
     use super::factors::{Factors, REFACTOR};
     use super::pivots::{Perturbation, STALL, State, iteration_cap};
     use super::*;
+    use crate::lp::{solve, solve_from, solve_warm};
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;

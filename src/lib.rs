@@ -178,7 +178,7 @@ mod kkt;
 mod lp;
 mod mad;
 mod methods;
-// Nothing builds a problem until the solvers take one.
+// Only the simplex method takes a problem so far, and only its linear parts.
 #[allow(dead_code, unused_imports)]
 mod problem;
 mod qp;

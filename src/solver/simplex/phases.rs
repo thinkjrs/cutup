@@ -8,9 +8,10 @@ use super::{Outcome, Solution, Status, crossed, scaled};
 use crate::CutupError;
 use nalgebra::{DMatrix, DVector};
 
-/// [`solve_from`](super::solve_from), widening bounds on a degenerate vertex by
-/// `perturbation` rather than [`PERTURBATION`](super::perturbation::PERTURBATION), so that a
-/// test can widen them enough that restoring them breaks some.
+/// A solve from scratch, as [`Start::Cold`](super::Start::Cold) asks, widening bounds on a
+/// degenerate vertex by `perturbation` rather than
+/// [`PERTURBATION`](super::perturbation::PERTURBATION), so that a test can widen them enough
+/// that restoring them breaks some.
 pub(super) fn solve_perturbing(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
