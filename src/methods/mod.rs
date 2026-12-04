@@ -22,7 +22,8 @@ pub use min_variance::MinVariance;
 pub use risk_parity::RiskParity;
 
 use crate::eigen::SymmetricEigen;
-use crate::problem::Problem;
+use crate::measures::variance;
+use crate::problem::{Constraints, Equalities, Origin, Problem};
 use crate::solver::active_set;
 use crate::{CutupError, Returns, qp};
 use nalgebra::{DMatrix, DVector};
@@ -162,15 +163,17 @@ pub(crate) fn long_only_max_ratio(
     let (correlation, volatilities) = correlation(cov)?;
     let mut start = DVector::zeros(n);
     start[best] = 1.0;
-    // Not a budget but aᵀy = 1, so the weights are y scaled to sum to 1.
-    let weights = normalized(qp::solve_bounded(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_column_slice(n, 1, a.as_slice()),
-        &DVector::from_element(1, 1.0),
-        &qp::Bounds::nonnegative(n),
-        start,
-    )?);
+    // Not a budget but aᵀy = 1, the formulation's, so the weights are y scaled to sum to 1.
+    let constraints = Constraints {
+        equalities: Equalities {
+            e: DMatrix::from_column_slice(n, 1, a.as_slice()),
+            b: DVector::from_element(1, 1.0),
+            origins: vec![Origin::Formulation],
+        },
+        ..Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY))
+    };
+    let problem = variance::least(cov, constraints);
+    let weights = normalized(active_set::solve(&problem, start)?);
 
     let u = DVector::from_column_slice(weights.as_slice()).component_mul(&volatilities);
     if in_null_space(&correlation, &u)? {
