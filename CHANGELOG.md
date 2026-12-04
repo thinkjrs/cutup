@@ -32,6 +32,10 @@ All notable changes to this project are documented here. The format follows
 - **Min CVaR and min MAD build their dual program the same way,** its rows labeled as the
   formulation's, and the simplex method solves it directly. Min CDaR's cutting planes have
   taken their problem this way since 1.0.4. No result changes.
+- **The old paths are gone.** The linear programs behind the feasible starts, the range of
+  reachable returns and the least turnover build their problems too, each row labeled as the
+  budget, a target return, a group, the turnover cap or the formulation. `qp.rs` is removed,
+  and `lp.rs` only states the tests' programs. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
