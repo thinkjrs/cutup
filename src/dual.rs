@@ -14,7 +14,7 @@
 //! optimum. A group limit the bounds already meet has no multiplier. That program has a row
 //! per asset rather than per scenario, and a row more if the weighting must sum to 1.
 
-use crate::constraints::bounds::{ReturnRange, feasible_start};
+use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::methods::within_bounds;
 use crate::problem::{self, Constraints, Equalities, Objective, Origin, Problem};
 #[cfg(test)]

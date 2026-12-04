@@ -1,0 +1,511 @@
+//! Feasibility: a portfolio within resolved bounds and groups to start a solver from, and the
+//! range of expected returns the portfolios within them reach, with the program the simplex
+//! method finds both from.
+
+use crate::{CutupError, lp, qp};
+use nalgebra::{DMatrix, DVector};
+
+/// A portfolio summing to 1 within resolved `bounds`, to start the solver from:
+/// [`interior_start`] without groups. With them, a vertex from the simplex method's first
+/// phase, which also finds whether the groups can all be met at once.
+///
+/// # Errors
+///
+/// [`CutupError::InfeasibleGroups`] with no name if they can't.
+pub(crate) fn feasible_start(bounds: &qp::Bounds) -> Result<DVector<f64>, CutupError> {
+    let rows = &bounds.rows;
+    let (n, r) = rows.a.shape();
+    if r == 0 {
+        return Ok(interior_start(bounds));
+    }
+    let infeasible = CutupError::InfeasibleGroups { group: None };
+    let Some(w) = Program::new(bounds, None).vertex(n)? else {
+        return Err(infeasible);
+    };
+    // The simplex method accepts rows missed by up to 1e-9 of their terms, far more than the
+    // rounding of a sum of weights, which the bounds and each group are held to. The solver
+    // can't meet groups that only that looser tolerance can, so they can't all be met.
+    if meets(bounds, &w, qp::sum_rounding(n, 1.0)) {
+        Ok(w)
+    } else {
+        Err(infeasible)
+    }
+}
+
+/// The linear program over the weights `w`, then each group's total `tⱼ`: `1ᵀw = 1`, then
+/// `μᵀw = ρ` for a target `(μ, ρ)` if there's one, then `aⱼᵀw − tⱼ = 0` for each group, with the
+/// weights within resolved bounds and the totals within the groups' limits.
+struct Program {
+    a: DMatrix<f64>,
+    b: DVector<f64>,
+    lower: DVector<f64>,
+    upper: DVector<f64>,
+}
+
+impl Program {
+    fn new(bounds: &qp::Bounds, target: Option<(&DVector<f64>, f64)>) -> Self {
+        let rows = &bounds.rows;
+        let (n, r) = rows.a.shape();
+        let first = 1 + usize::from(target.is_some());
+        let mut a = DMatrix::zeros(first + r, n + r);
+        let mut b = DVector::zeros(first + r);
+        a.row_mut(0).columns_mut(0, n).fill(1.0);
+        b[0] = 1.0;
+        if let Some((mu, rho)) = target {
+            a.view_mut((1, 0), (1, n)).copy_from(&mu.transpose());
+            b[1] = rho;
+        }
+        a.view_mut((first, 0), (r, n))
+            .copy_from(&rows.a.transpose());
+        a.view_mut((first, n), (r, r)).fill_diagonal(-1.0);
+        let both = |weights: &DVector<f64>, groups: &DVector<f64>| {
+            DVector::from_iterator(n + r, weights.iter().chain(groups.iter()).copied())
+        };
+        Program {
+            a,
+            b,
+            lower: both(&bounds.lower, &rows.lower),
+            upper: both(&bounds.upper, &rows.upper),
+        }
+    }
+
+    fn solve(&self, cost: &DVector<f64>) -> Result<lp::Outcome, CutupError> {
+        lp::solve(cost, &self.a, &self.b, &self.lower, &self.upper)
+    }
+
+    /// The `n` weights of a vertex of this program, from the simplex method with no objective,
+    /// or `None` if it has none. With no objective, nothing is unbounded.
+    fn vertex(&self, n: usize) -> Result<Option<DVector<f64>>, CutupError> {
+        Ok(match self.solve(&DVector::zeros(self.a.ncols()))? {
+            lp::Outcome::Optimal(solution) => Some(solution.x.rows(0, n).into_owned()),
+            _ => None,
+        })
+    }
+
+    /// The lowest expected return `μᵀw` within resolved `bounds`, from this program without a
+    /// target, or with `highest` the highest, and the bounds of every portfolio that reaches
+    /// it. [`CutupError::InfeasibleGroups`] if the program has no solution, or only one that
+    /// misses the bounds or a group by more than the rounding of a sum, as [`feasible_start`]
+    /// finds.
+    ///
+    /// Those portfolios are the program's optimal face: at an optimum with multipliers `y`,
+    /// each variable whose reduced cost `cⱼ − aⱼᵀy` isn't 0 is held where the optimum has it,
+    /// at a bound, by every optimum. So the face holds those weights and groups' totals there,
+    /// and keeps the others' bounds. A reduced cost counts as 0 within the simplex method's own
+    /// rounding of it. A group's total is never held with all of its members: its row has a
+    /// basic variable, a member, the total or the row's artificial variable, and either of the
+    /// last two leaves the total a reduced cost of 0.
+    fn end(
+        &self,
+        mu: &DVector<f64>,
+        bounds: &qp::Bounds,
+        highest: bool,
+    ) -> Result<End, CutupError> {
+        let (n, columns) = (mu.len(), self.a.ncols());
+        let sign = if highest { -1.0 } else { 1.0 };
+        let cost = DVector::from_fn(columns, |j, _| if j < n { sign * mu[j] } else { 0.0 });
+        let lp::Outcome::Optimal(solution) = self.solve(&cost)? else {
+            return Err(CutupError::InfeasibleGroups { group: None });
+        };
+        let x = &solution.x;
+        let weights = x.rows(0, n).into_owned();
+        // As for feasible_start: the simplex method accepts rows missed by up to 1e-9 of
+        // their terms, so groups only that looser tolerance meets can't all be met.
+        if !meets(bounds, &weights, qp::sum_rounding(n, 1.0)) {
+            return Err(CutupError::InfeasibleGroups { group: None });
+        }
+        let (reduced, held) = reduced_costs(&cost, &self.a, &solution.y);
+        let mut face = bounds.clone();
+        for j in (0..n).filter(|&j| held[j]) {
+            face.lower[j] = weights[j];
+            face.upper[j] = weights[j];
+        }
+        for k in (0..bounds.rows.a.ncols()).filter(|&k| held[n + k]) {
+            face.rows.lower[k] = x[n + k];
+            face.rows.upper[k] = x[n + k];
+        }
+        // The asset a target just inside the end moves weight into: of those at their lower
+        // bound with room above them, the one whose reduced cost is least, as the greedy
+        // fill's next in order. Not only those held: at a degenerate end, one can sit in the
+        // basis at its bound, with a reduced cost of 0, and a basic variable comes back only
+        // within rounding of its bound, so within 1e-12 of it counts, as the reference counts.
+        let next = (0..n)
+            .filter(|&j| {
+                (weights[j] - bounds.lower[j]).abs() <= 1e-12 && weights[j] < bounds.upper[j]
+            })
+            .min_by(|&i, &j| reduced[i].abs().total_cmp(&reduced[j].abs()))
+            .map_or(0.0, |j| mu[j].abs());
+        Ok(End {
+            value: mu.dot(&weights),
+            rounding: (mu.component_mul(&weights).abs() * 1e-12).sum() + next * 1e-12,
+            face,
+        })
+    }
+}
+
+/// The reduced costs `cⱼ − aⱼᵀy` of a linear program `min cᵀx` subject to `Ax = b` at an
+/// optimum with multipliers `y`, and which aren't 0. As the simplex method counts them, each is
+/// a difference of terms up to `|cⱼ| + |aⱼ|ᵀ|y|`, so only beyond `1e-9` of that counts, but
+/// never less than `1e-14` of the largest such sum.
+pub(super) fn reduced_costs(
+    cost: &DVector<f64>,
+    a: &DMatrix<f64>,
+    y: &DVector<f64>,
+) -> (DVector<f64>, Vec<bool>) {
+    let reduced = cost - a.tr_mul(y);
+    let magnitude = cost.abs() + a.abs().tr_mul(&y.abs());
+    let floor = 1e-14 * magnitude.amax();
+    let nonzero = (0..cost.len())
+        .map(|j| reduced[j].abs() > (1e-9 * magnitude[j]).max(floor))
+        .collect();
+    (reduced, nonzero)
+}
+
+/// An end of the range of expected returns within the bounds, from [`Program::end`]: its
+/// expected return, the rounding of that, and the bounds of every portfolio that reaches it.
+struct End {
+    value: f64,
+    rounding: f64,
+    face: qp::Bounds,
+}
+
+/// Whether `w` sums to 1 and meets resolved `bounds`, groups included, each to within
+/// `rounding`.
+pub(super) fn meets(bounds: &qp::Bounds, w: &DVector<f64>, rounding: f64) -> bool {
+    let within = |x: &DVector<f64>, lower: &DVector<f64>, upper: &DVector<f64>| {
+        (0..x.len()).all(|i| lower[i] - rounding <= x[i] && x[i] <= upper[i] + rounding)
+    };
+    let rows = &bounds.rows;
+    let one = DVector::from_element(1, 1.0);
+    within(&DVector::from_element(1, w.sum()), &one, &one)
+        && within(w, &bounds.lower, &bounds.upper)
+        && within(&rows.a.tr_mul(w), &rows.lower, &rows.upper)
+}
+
+/// A point strictly inside resolved `bounds` with weights summing to 1, where they allow one:
+/// `l + t(u − l)` for the `t` that sums to 1. With the default bounds that's equal weights.
+pub(crate) fn interior_start(bounds: &qp::Bounds) -> DVector<f64> {
+    let room = &bounds.upper - &bounds.lower;
+    let t = match room.sum() {
+        total if total > 0.0 => ((1.0 - bounds.lower.sum()) / total).clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    &bounds.lower + room * t
+}
+
+/// A target-return problem from [`ReturnRange::target_problem`].
+pub(crate) struct TargetProblem {
+    pub(crate) e: DMatrix<f64>,
+    pub(crate) b: DVector<f64>,
+    pub(crate) bounds: qp::Bounds,
+    pub(crate) start: DVector<f64>,
+}
+
+/// The lowest and highest expected return of any portfolio within resolved bounds, and the
+/// portfolios that reach them. Without groups: start every asset at its lower bound, then
+/// raise assets to their upper bounds in order of expected return until the weights sum to 1.
+/// With groups, which that can break, from the simplex method.
+pub(crate) struct ReturnRange {
+    pub(super) lowest: f64,
+    pub(super) highest: f64,
+    /// How far from the lowest and the highest a target is within rounding of them.
+    pub(super) tolerances: (f64, f64),
+    pub(super) ends: Ends,
+}
+
+/// How a [`ReturnRange`] found its ends, and what it keeps of them.
+pub(super) enum Ends {
+    /// Filled in order of expected return.
+    Filled {
+        /// The portfolios with the lowest and the highest expected return.
+        weights: Box<(DVector<f64>, DVector<f64>)>,
+        /// The expected return of the last asset raised above its lower bound by more than
+        /// rounding leaves of the budget, for the lowest and the highest, or `None` if the
+        /// lower bounds already sum to 1, to rounding.
+        margins: (Option<f64>, Option<f64>),
+        /// The assets by expected return, highest first, ties in column order.
+        descending: Vec<usize>,
+    },
+    /// From the simplex method: the bounds of the portfolios at the lowest, and at the highest.
+    Faces(Box<(qp::Bounds, qp::Bounds)>),
+}
+
+impl ReturnRange {
+    /// [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every group.
+    pub(crate) fn new(mu: &DVector<f64>, bounds: &qp::Bounds) -> Result<Self, CutupError> {
+        if bounds.rows.a.ncols() == 0 {
+            return Ok(ReturnRange::filled(mu, bounds));
+        }
+        let program = Program::new(bounds, None);
+        let (low, high) = (
+            program.end(mu, bounds, false)?,
+            program.end(mu, bounds, true)?,
+        );
+        Ok(ReturnRange {
+            lowest: low.value,
+            highest: high.value,
+            tolerances: (low.rounding, high.rounding),
+            ends: Ends::Faces(Box::new((low.face, high.face))),
+        })
+    }
+
+    /// [`ReturnRange::new`] without groups.
+    fn filled(mu: &DVector<f64>, bounds: &qp::Bounds) -> Self {
+        // Stable sorts, so that ties are filled in column order, as argmin and argmax pick.
+        // `total_cmp` puts -0 before +0, so the sorts compare each expected return plus 0,
+        // which turns a -0 into +0 and leaves every other value as it is: they're a tie, as
+        // `<` has them.
+        let key: Vec<f64> = mu.iter().map(|&m| m + 0.0).collect();
+        let mut ascending: Vec<usize> = (0..mu.len()).collect();
+        ascending.sort_by(|&i, &j| key[i].total_cmp(&key[j]));
+        let mut descending: Vec<usize> = (0..mu.len()).collect();
+        descending.sort_by(|&i, &j| key[j].total_cmp(&key[i]));
+        // What the raises' rounding can leave of the budget, as a sum of weights is held to: ten
+        // caps of 0.1 leave 1.4e-16 of it.
+        let spent = qp::sum_rounding(mu.len(), 1.0);
+        let fill = |order: &[usize]| {
+            let mut weights = bounds.lower.clone();
+            let mut left = 1.0 - bounds.lower.sum();
+            let mut margin = None;
+            for &i in order {
+                if left <= 0.0 {
+                    break;
+                }
+                let room = bounds.upper[i] - bounds.lower[i];
+                let raise = room.min(left);
+                if raise > 0.0 {
+                    // A raise to the cap is the cap: l + (u − l) can round past u, or short of
+                    // it, where the asset would pass for one with room left. A raise by what's
+                    // left can still round past u.
+                    weights[i] = if raise == room {
+                        bounds.upper[i]
+                    } else {
+                        (weights[i] + raise).min(bounds.upper[i])
+                    };
+                    left -= raise;
+                    // An asset raised only by what rounding left of the budget, so that the
+                    // weights still sum to 1, isn't the margin: it's the next asset a target
+                    // moves weight into, and as the margin it would be left out of that end's
+                    // rounding.
+                    if raise > spent {
+                        margin = Some(mu[i]);
+                    }
+                }
+            }
+            (mu.dot(&weights), weights, margin)
+        };
+        let (lowest, lowest_weights, low_margin) = fill(&ascending);
+        let (highest, highest_weights, high_margin) = fill(&descending);
+        // The terms an end's expected return sums, and the next asset a target just inside it
+        // moves weight into: the first in fill order with room left whose expected return isn't
+        // tied with the margin's, since moving weight between those doesn't change the return.
+        // Each term is scaled before summing, so that means near f64::MAX can't overflow.
+        let rounding = |w: &DVector<f64>, order: &[usize], margin: Option<f64>| {
+            let next = order
+                .iter()
+                .find(|&&i| w[i] < bounds.upper[i] && Some(mu[i]) != margin)
+                .map_or(0.0, |&i| mu[i].abs());
+            (mu.component_mul(w).abs() * 1e-12).sum() + next * 1e-12
+        };
+        ReturnRange {
+            lowest,
+            highest,
+            tolerances: (
+                rounding(&lowest_weights, &ascending, low_margin),
+                rounding(&highest_weights, &descending, high_margin),
+            ),
+            ends: Ends::Filled {
+                weights: Box::new((lowest_weights, highest_weights)),
+                margins: (low_margin, high_margin),
+                descending,
+            },
+        }
+    }
+
+    /// The highest expected return of any portfolio within the bounds.
+    pub(crate) fn highest(&self) -> f64 {
+        self.highest
+    }
+
+    /// Returns `target` if some portfolio within the bounds reaches it: one within rounding
+    /// of the lowest or highest is moved onto it.
+    ///
+    /// Rounding is measured at each end on its own, as `1e-12` of `Σ|μᵢwᵢ| + |μₖ|`: the terms
+    /// that end's portfolio sums for its expected return, and the expected return of `k`, the
+    /// next asset in fill order with room left and not tied with the margin, which a target
+    /// just inside the end moves weight into. A target closer than that needs a change in
+    /// `k`'s weight below the rounding of the others'. A mean far from the rest widens only
+    /// the tolerance of an end that holds its asset or would move into it next.
+    pub(crate) fn reachable(&self, target: f64) -> Result<f64, CutupError> {
+        let (lowest, highest) = (self.lowest, self.highest);
+        let (low, high) = self.tolerances;
+        if target < lowest - low || target > highest + high {
+            return Err(CutupError::TargetReturnOutOfRange {
+                target_return: target,
+                lowest,
+                highest,
+            });
+        }
+        // From either side: just inside an end, only a sliver of portfolios next to its face
+        // reach the target, and the solvers resolve that to rounding no better than the face.
+        // In a range narrower than that, to the nearer end.
+        let (below, above) = (target - lowest, highest - target);
+        Ok(match (below <= low, above <= high) {
+            (false, false) => target,
+            (true, false) => lowest,
+            (false, true) => highest,
+            (true, true) if below < above => lowest,
+            (true, true) => highest,
+        })
+    }
+
+    /// The constraints `eᵀw = b` and bounds of a long-only problem at expected return
+    /// `target`, and a start that meets them. At an end of the range, the bounds are those of
+    /// the portfolios that reach it, its face, and the target needs no constraint of its own.
+    /// Without groups, those fill the bounds in order of expected return, so every asset but
+    /// those tied at the margin is fixed, and a start inside the range holds only assets next
+    /// to each other in expected return. With groups, the face and the start come from the
+    /// simplex method.
+    pub(crate) fn target_problem(
+        mu: &DVector<f64>,
+        bounds: qp::Bounds,
+        target: f64,
+    ) -> Result<TargetProblem, CutupError> {
+        ReturnRange::new(mu, &bounds)?.problem(mu, bounds, target)
+    }
+
+    /// [`ReturnRange::target_problem`] on this range, which `mu` and `bounds` built, so that a
+    /// caller solving at many targets finds the range's ends once.
+    pub(crate) fn problem(
+        &self,
+        mu: &DVector<f64>,
+        bounds: qp::Bounds,
+        target: f64,
+    ) -> Result<TargetProblem, CutupError> {
+        let n = mu.len();
+        let target = self.reachable(target)?;
+        if target == self.lowest || target == self.highest {
+            let bounds = self.face(mu, &bounds, target == self.highest);
+            return Ok(TargetProblem {
+                e: DMatrix::from_element(n, 1, 1.0),
+                b: DVector::from_element(1, 1.0),
+                start: feasible_start(&bounds)?,
+                bounds,
+            });
+        }
+        Ok(TargetProblem {
+            e: DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu.clone()]),
+            b: DVector::from_vec(vec![1.0, target]),
+            start: self.start(mu, &bounds, target)?,
+            bounds,
+        })
+    }
+
+    /// A portfolio within the bounds reaching `target`. With every asset at its lower bound,
+    /// the budget left over is a window laid along the assets sorted by expected return, each
+    /// taking up to its room above its lower bound. At one end the window holds the highest
+    /// return portfolio and at the other the lowest, and between them its return falls
+    /// linearly from one breakpoint, where it meets an asset's edge, to the next. So the target
+    /// is reached exactly by holding only assets next to each other in expected return. An
+    /// asset whose expected return is far from the rest is held only if the target needs it:
+    /// a start holding a little of every asset would leave it free in the solver's first step,
+    /// where its expected return swamps the target's constraint.
+    ///
+    /// With groups, a vertex from the simplex method of the portfolios that reach the target.
+    fn start(
+        &self,
+        mu: &DVector<f64>,
+        bounds: &qp::Bounds,
+        target: f64,
+    ) -> Result<DVector<f64>, CutupError> {
+        let Ends::Filled {
+            descending,
+            weights,
+            ..
+        } = &self.ends
+        else {
+            // The target is inside the range, so some portfolio reaches it.
+            return Program::new(bounds, Some((mu, target)))
+                .vertex(mu.len())?
+                .ok_or(CutupError::NotConverged);
+        };
+        // Divided by the largest in magnitude, so that no sum below can overflow. The target
+        // is strictly inside the range, so some expected return isn't 0.
+        let scale = mu.amax();
+        let (mu, target) = (mu / scale, target / scale);
+        let budget = 1.0 - bounds.lower.sum();
+        // Highest first, ties in column order, as the highest return portfolio fills them.
+        let order = descending;
+        // Each asset's stretch of the line, no longer than the budget.
+        let mut edges = vec![0.0];
+        for &i in order {
+            let room = (bounds.upper[i] - bounds.lower[i]).min(budget);
+            edges.push(edges[edges.len() - 1] + room);
+        }
+        // The window starting `s` along the line. l + (u − l) can round past u.
+        let at = |s: f64| {
+            let mut w = bounds.lower.clone();
+            for (k, &i) in order.iter().enumerate() {
+                let held = edges[k + 1].min(s + budget) - edges[k].max(s);
+                w[i] = (w[i] + held.max(0.0)).min(bounds.upper[i]);
+            }
+            w
+        };
+        // Where either end of the window meets an edge, from the start of the line. The window
+        // reaches the lowest return portfolio, at or below the target, at the last edge less
+        // the budget, so the search stops by then.
+        let mut breaks: Vec<f64> = edges
+            .iter()
+            .flat_map(|&edge| [edge, edge - budget])
+            .filter(|&s| s >= 0.0)
+            .collect();
+        breaks.sort_by(f64::total_cmp);
+        // Each break's return is the next pair's high, so it's computed once.
+        let mut high = mu.dot(&at(breaks[0]));
+        for pair in breaks.windows(2) {
+            let low = mu.dot(&at(pair[1]));
+            if low <= target {
+                #[allow(
+                    clippy::manual_clamp,
+                    reason = "f64::max drops the NaN of a segment that doesn't move the return, \
+                              which clamp keeps"
+                )]
+                let t = ((high - target) / (high - low)).max(0.0).min(1.0);
+                return Ok(at(pair[0] + t * (pair[1] - pair[0])));
+            }
+            high = low;
+        }
+        Ok(weights.0.clone())
+    }
+
+    /// The bounds of the portfolios with the highest expected return, or the lowest. Without
+    /// groups, assets whose expected return is above the margin's (below it, for the lowest)
+    /// are held at their upper bound, those on the other side at their lower bound, and only
+    /// assets tied with the margin keep their bounds. With groups, the face the simplex method
+    /// found.
+    pub(super) fn face(&self, mu: &DVector<f64>, bounds: &qp::Bounds, highest: bool) -> qp::Bounds {
+        let (weights, margins) = match &self.ends {
+            Ends::Filled {
+                weights, margins, ..
+            } => (weights, margins),
+            Ends::Faces(faces) => {
+                return if highest {
+                    faces.1.clone()
+                } else {
+                    faces.0.clone()
+                };
+            }
+        };
+        let (weights, margin) = if highest {
+            (&weights.1, margins.1)
+        } else {
+            (&weights.0, margins.0)
+        };
+        let mut face = bounds.clone();
+        for i in (0..mu.len()).filter(|&i| margin != Some(mu[i])) {
+            face.lower[i] = weights[i];
+            face.upper[i] = weights[i];
+        }
+        face
+    }
+}

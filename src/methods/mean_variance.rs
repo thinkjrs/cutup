@@ -2,7 +2,7 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
-use crate::constraints::bounds::{ReturnRange, feasible_start};
+use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{

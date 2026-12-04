@@ -3,6 +3,7 @@
 //! method's current weights.
 
 pub(crate) mod bounds;
+pub(crate) mod feasibility;
 pub(crate) mod trading;
 
 pub use bounds::WeightBounds;

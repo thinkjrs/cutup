@@ -1,7 +1,7 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
 use super::long_only_weights;
-use crate::constraints::bounds::feasible_start;
+use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
