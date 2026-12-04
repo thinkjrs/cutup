@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
   drawdowns, with CDaR's cuts, in `drawdowns.rs`. Each gives its value, which the statistics
   report, and the form a method minimizes it in: the scenarios of a min-max for CVaR and the
   MAD, and cuts for CDaR. No result changes.
+- **Min variance builds its problem in the problem form,** inside the crate, with its budget
+  labeled as one, and the active set solves it directly, long-short by its equality-constrained
+  solve. Rebalancing, for min variance and mean-variance alike, adds the trading terms to its
+  problem: the costs as kinks at the current weights, and the turnover cap. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
