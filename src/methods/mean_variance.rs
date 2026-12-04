@@ -1031,7 +1031,7 @@ fn utility(q: DMatrix<f64>, mu: &DVector<f64>, mut constraints: Constraints) -> 
 }
 
 /// The long-short portfolio with the least variance at expected return `target`.
-fn target_return(
+pub(crate) fn target_return(
     cov: &DMatrix<f64>,
     mu: &DVector<f64>,
     target: f64,

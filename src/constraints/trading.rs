@@ -3,9 +3,8 @@
 
 use crate::asset::check_values;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
-use crate::measures::variance;
-use crate::methods::{normalized, within_bounds};
-use crate::problem::{Constraints, Equalities, Kinks, Objective, Problem};
+use crate::methods::{normalized, target_return, within_bounds};
+use crate::problem::{Equalities, Kinks, Objective, Problem};
 use crate::solver::active_set;
 use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights, lp, qp};
 use nalgebra::{DMatrix, DVector};
@@ -264,17 +263,9 @@ pub(crate) fn rebalance_to_target(
         }
         None => {
             let cov = cov()?;
+            // The least variance at the target, which meets the target's equalities.
+            let start = target_return(&cov, &mu, target)?;
             let equalities = Equalities::target_return(&mu, target);
-            let least = variance::least(
-                &cov,
-                Constraints {
-                    equalities: equalities.clone(),
-                    ..Constraints::none(n)
-                },
-            );
-            let start = active_set::solve_equalities(&least)?
-                .ok_or(CutupError::DegenerateExpectedReturns)?
-                .0;
             let bounds = unbounded(n);
             (
                 cov,
