@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-02 · Current release: 1.0.3
+Status: agreed · Last updated: 2026-12-03 · Current release: 1.0.4
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -555,6 +555,36 @@ Tasks:
   and risk parity's Newton method into `solver/newton`, each taking the problem form. No bits
   change.
 - **Release.**
+
+As built:
+
+- **The problem form (#114):** `src/problem/`, one `Problem` of an objective and constraints.
+  - **The objective** is `½xᵀQx + cᵀx`, the kinks' costs `Σᵢ κᵢ|xᵢ − aᵢ|`, and a barrier
+    `−Σᵢ βᵢ ln xᵢ`.
+  - **The constraints** are bounds, equalities and two-sided rows, each row labeled with the
+    constraint it stands for as RFC 0001 proposes, and a turnover cap from the kinks' points.
+  - **Cuts** come from a `Cuts`, not a field.
+  - **`Problem::check`** checks the numbers, and nothing calls it until 1.0.5's methods build
+    their own problems. It rejects a lower bound of +∞ or an upper one of −∞, which the review
+    found leaves a variable no value.
+- **The solvers (#115, #116, #117):** each moved whole, split into files, and given an entry
+  point that takes a `Problem`. The functions the methods call build one, so the methods are
+  unchanged until 1.0.5, and the golden corpus didn't move.
+  - **`solver/simplex`:** phases, warm starts, pivots, perturbation and factors. It now reads a
+    bound of +∞ below or −∞ above as no room, so such a program is infeasible.
+  - **`solver/active_set`:** the equality solve, the Cholesky factor, steps, slack rows and the
+    turnover search.
+  - **`solver/cuts`:** CDaR's loop, with the master program built from a problem's constraints.
+  - **`solver/newton`:** risk parity's iteration, on a quadratic form and a barrier.
+- **The PRs' mutation checks:** the `diff` job counts moved code as new. So it mutated the
+  whole of each solver and missed exactly the survivors 1.0.3's run had there, and the active
+  set's ran past its two-hour cap.
+- **The release's checks:**
+  - the public API against 1.0.3, with every feature and with none: no change;
+  - mutation: the same 41 missed of 3,322 viable as 1.0.3, each where its code moved, and the
+    39 new viable mutants all caught;
+  - fuzzing: four targets for 30 minutes each, 44.2 million inputs between them, and no
+    crash.
 
 ### 1.0.5: every method on the core
 
