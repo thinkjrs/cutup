@@ -181,7 +181,6 @@ mod mad;
 mod measures;
 mod methods;
 mod problem;
-mod qp;
 mod returns;
 mod rolling;
 #[cfg(feature = "serde")]

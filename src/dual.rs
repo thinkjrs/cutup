@@ -18,16 +18,17 @@ use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::measures::Scenarios;
 use crate::methods::within_bounds;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::active_set;
 #[cfg(test)]
 use crate::solver::cuts::Master;
 use crate::solver::simplex::{self, Outcome, Start};
-use crate::{CutupError, Returns, WeightBounds, constraints, qp};
+use crate::{CutupError, Returns, WeightBounds, constraints};
 use nalgebra::{DMatrix, DVector};
 
 /// The portfolios a min-max method chooses from: within its bounds and groups, with its
 /// target return if it has one, checked before any program is built.
 pub(crate) struct Portfolios {
-    bounds: qp::Bounds,
+    bounds: active_set::Bounds,
     /// The target return and the sample mean it's reached by.
     target: Option<(f64, DVector<f64>)>,
 }

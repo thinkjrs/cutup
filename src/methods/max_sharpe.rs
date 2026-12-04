@@ -2,7 +2,7 @@
 
 use super::{correlation, long_only_max_ratio, normalized};
 use crate::eigen::SymmetricEigen;
-use crate::qp::norm;
+use crate::solver::active_set::norm;
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, Weights};
 use nalgebra::DVector;

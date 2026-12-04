@@ -2,9 +2,10 @@
 //! range of expected returns the portfolios within them reach, with the program the simplex
 //! method finds both from.
 
+use crate::CutupError;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
-use crate::{CutupError, qp};
 use nalgebra::{DMatrix, DVector};
 
 /// A portfolio summing to 1 within resolved `bounds`, to start the solver from:
@@ -14,7 +15,7 @@ use nalgebra::{DMatrix, DVector};
 /// # Errors
 ///
 /// [`CutupError::InfeasibleGroups`] with no name if they can't.
-pub(crate) fn feasible_start(bounds: &qp::Bounds) -> Result<DVector<f64>, CutupError> {
+pub(crate) fn feasible_start(bounds: &active_set::Bounds) -> Result<DVector<f64>, CutupError> {
     let rows = &bounds.rows;
     let (n, r) = rows.a.shape();
     if r == 0 {
@@ -27,7 +28,7 @@ pub(crate) fn feasible_start(bounds: &qp::Bounds) -> Result<DVector<f64>, CutupE
     // The simplex method accepts rows missed by up to 1e-9 of their terms, far more than the
     // rounding of a sum of weights, which the bounds and each group are held to. The solver
     // can't meet groups that only that looser tolerance can, so they can't all be met.
-    if meets(bounds, &w, qp::sum_rounding(n, 1.0)) {
+    if meets(bounds, &w, active_set::sum_rounding(n, 1.0)) {
         Ok(w)
     } else {
         Err(infeasible)
@@ -47,7 +48,7 @@ struct Program {
 }
 
 impl Program {
-    fn new(bounds: &qp::Bounds, target: Option<(&DVector<f64>, f64)>) -> Self {
+    fn new(bounds: &active_set::Bounds, target: Option<(&DVector<f64>, f64)>) -> Self {
         let rows = &bounds.rows;
         let (n, r) = rows.a.shape();
         let first = 1 + usize::from(target.is_some());
@@ -116,7 +117,7 @@ impl Program {
     fn end(
         &self,
         mu: &DVector<f64>,
-        bounds: &qp::Bounds,
+        bounds: &active_set::Bounds,
         highest: bool,
     ) -> Result<End, CutupError> {
         let (n, columns) = (mu.len(), self.a.ncols());
@@ -129,7 +130,7 @@ impl Program {
         let weights = x.rows(0, n).into_owned();
         // As for feasible_start: the simplex method accepts rows missed by up to 1e-9 of
         // their terms, so groups only that looser tolerance meets can't all be met.
-        if !meets(bounds, &weights, qp::sum_rounding(n, 1.0)) {
+        if !meets(bounds, &weights, active_set::sum_rounding(n, 1.0)) {
             return Err(CutupError::InfeasibleGroups { group: None });
         }
         let (reduced, held) = reduced_costs(&cost, &self.a, &solution.y);
@@ -184,12 +185,12 @@ pub(super) fn reduced_costs(
 struct End {
     value: f64,
     rounding: f64,
-    face: qp::Bounds,
+    face: active_set::Bounds,
 }
 
 /// Whether `w` sums to 1 and meets resolved `bounds`, groups included, each to within
 /// `rounding`.
-pub(super) fn meets(bounds: &qp::Bounds, w: &DVector<f64>, rounding: f64) -> bool {
+pub(super) fn meets(bounds: &active_set::Bounds, w: &DVector<f64>, rounding: f64) -> bool {
     let within = |x: &DVector<f64>, lower: &DVector<f64>, upper: &DVector<f64>| {
         (0..x.len()).all(|i| lower[i] - rounding <= x[i] && x[i] <= upper[i] + rounding)
     };
@@ -202,7 +203,7 @@ pub(super) fn meets(bounds: &qp::Bounds, w: &DVector<f64>, rounding: f64) -> boo
 
 /// A point strictly inside resolved `bounds` with weights summing to 1, where they allow one:
 /// `l + t(u − l)` for the `t` that sums to 1. With the default bounds that's equal weights.
-pub(crate) fn interior_start(bounds: &qp::Bounds) -> DVector<f64> {
+pub(crate) fn interior_start(bounds: &active_set::Bounds) -> DVector<f64> {
     let room = &bounds.upper - &bounds.lower;
     let t = match room.sum() {
         total if total > 0.0 => ((1.0 - bounds.lower.sum()) / total).clamp(0.0, 1.0),
@@ -215,7 +216,7 @@ pub(crate) fn interior_start(bounds: &qp::Bounds) -> DVector<f64> {
 /// and a start that meets them.
 pub(crate) struct TargetProblem {
     pub(crate) equalities: Equalities,
-    pub(crate) bounds: qp::Bounds,
+    pub(crate) bounds: active_set::Bounds,
     pub(crate) start: DVector<f64>,
 }
 
@@ -255,12 +256,12 @@ pub(super) enum Ends {
         descending: Vec<usize>,
     },
     /// From the simplex method: the bounds of the portfolios at the lowest, and at the highest.
-    Faces(Box<(qp::Bounds, qp::Bounds)>),
+    Faces(Box<(active_set::Bounds, active_set::Bounds)>),
 }
 
 impl ReturnRange {
     /// [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every group.
-    pub(crate) fn new(mu: &DVector<f64>, bounds: &qp::Bounds) -> Result<Self, CutupError> {
+    pub(crate) fn new(mu: &DVector<f64>, bounds: &active_set::Bounds) -> Result<Self, CutupError> {
         if bounds.rows.a.ncols() == 0 {
             return Ok(ReturnRange::filled(mu, bounds));
         }
@@ -278,7 +279,7 @@ impl ReturnRange {
     }
 
     /// [`ReturnRange::new`] without groups.
-    fn filled(mu: &DVector<f64>, bounds: &qp::Bounds) -> Self {
+    fn filled(mu: &DVector<f64>, bounds: &active_set::Bounds) -> Self {
         // Stable sorts, so that ties are filled in column order, as argmin and argmax pick.
         // `total_cmp` puts -0 before +0, so the sorts compare each expected return plus 0,
         // which turns a -0 into +0 and leaves every other value as it is: they're a tie, as
@@ -290,7 +291,7 @@ impl ReturnRange {
         descending.sort_by(|&i, &j| key[j].total_cmp(&key[i]));
         // What the raises' rounding can leave of the budget, as a sum of weights is held to: ten
         // caps of 0.1 leave 1.4e-16 of it.
-        let spent = qp::sum_rounding(mu.len(), 1.0);
+        let spent = active_set::sum_rounding(mu.len(), 1.0);
         let fill = |order: &[usize]| {
             let mut weights = bounds.lower.clone();
             let mut left = 1.0 - bounds.lower.sum();
@@ -397,7 +398,7 @@ impl ReturnRange {
     /// simplex method.
     pub(crate) fn target_problem(
         mu: &DVector<f64>,
-        bounds: qp::Bounds,
+        bounds: active_set::Bounds,
         target: f64,
     ) -> Result<TargetProblem, CutupError> {
         ReturnRange::new(mu, &bounds)?.problem(mu, bounds, target)
@@ -408,7 +409,7 @@ impl ReturnRange {
     pub(crate) fn problem(
         &self,
         mu: &DVector<f64>,
-        bounds: qp::Bounds,
+        bounds: active_set::Bounds,
         target: f64,
     ) -> Result<TargetProblem, CutupError> {
         let n = mu.len();
@@ -442,7 +443,7 @@ impl ReturnRange {
     fn start(
         &self,
         mu: &DVector<f64>,
-        bounds: &qp::Bounds,
+        bounds: &active_set::Bounds,
         target: f64,
     ) -> Result<DVector<f64>, CutupError> {
         let Ends::Filled {
@@ -510,7 +511,12 @@ impl ReturnRange {
     /// are held at their upper bound, those on the other side at their lower bound, and only
     /// assets tied with the margin keep their bounds. With groups, the face the simplex method
     /// found.
-    pub(super) fn face(&self, mu: &DVector<f64>, bounds: &qp::Bounds, highest: bool) -> qp::Bounds {
+    pub(super) fn face(
+        &self,
+        mu: &DVector<f64>,
+        bounds: &active_set::Bounds,
+        highest: bool,
+    ) -> active_set::Bounds {
         let (weights, margins) = match &self.ends {
             Ends::Filled {
                 weights, margins, ..

@@ -25,7 +25,7 @@ use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
 use crate::solver::active_set;
-use crate::{CutupError, Returns, qp};
+use crate::{CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
 
 /// Splits a covariance into the correlation matrix `C` and the volatilities `σ`, with
@@ -54,7 +54,7 @@ pub(crate) fn correlation(cov: &DMatrix<f64>) -> Result<(DMatrix<f64>, DVector<f
 /// moves the rounding the solver leaves.
 pub(crate) fn long_only_weights(
     problem: &Problem,
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
     start: DVector<f64>,
 ) -> Result<Vec<f64>, CutupError> {
     let x = active_set::solve(problem, start)?;
@@ -82,7 +82,7 @@ pub(crate) fn normalized(x: DVector<f64>) -> Vec<f64> {
 /// How far the sum of `n` weights can round from 1: a few ulps of 1 for each. The budget is
 /// only met to this, so a weight this near a bound can't be told from one on it.
 pub(crate) fn budget_rounding(n: usize) -> f64 {
-    qp::sum_rounding(n, 1.0)
+    active_set::sum_rounding(n, 1.0)
 }
 
 /// A solver's weights `x`, within `bounds` and summing to 1. A solver meets the budget's row
@@ -100,7 +100,7 @@ pub(crate) fn budget_rounding(n: usize) -> f64 {
 ///
 /// Each weight then holds its own bounds exactly. Groups and a target hold to the rounding of
 /// their sums, as they did when the weights were scaled: what moves is rounding, about `1e-15`.
-pub(crate) fn within_bounds(x: &[f64], bounds: &qp::Bounds) -> Vec<f64> {
+pub(crate) fn within_bounds(x: &[f64], bounds: &active_set::Bounds) -> Vec<f64> {
     let (lower, upper) = (&bounds.lower, &bounds.upper);
     let rounding = budget_rounding(x.len());
     let mut weights: Vec<f64> = x
@@ -294,7 +294,7 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     /// Bounds `lower ≤ w ≤ upper` with no groups, for [`within_bounds`].
-    fn plain(lower: &[f64], upper: &[f64]) -> qp::Bounds {
+    fn plain(lower: &[f64], upper: &[f64]) -> active_set::Bounds {
         let labels: Vec<String> = (0..lower.len()).map(|i| i.to_string()).collect();
         WeightBounds::per_asset(lower.to_vec(), upper.to_vec())
             .resolve(&labels)
