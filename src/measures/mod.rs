@@ -1,11 +1,12 @@
 //! The risk measures the methods minimize and the statistics report: each one's value on a
-//! portfolio's returns, and the form a solver minimizes it in, the scenarios of a min-max or the
-//! cuts of a cutting-plane method.
+//! portfolio's returns, and the form a solver minimizes it in, a quadratic form, the scenarios
+//! of a min-max or the cuts of a cutting-plane method.
 
 pub(crate) mod cvar;
 pub(crate) mod deviation;
 pub(crate) mod drawdowns;
 pub(crate) mod tail;
+pub(crate) mod variance;
 
 use nalgebra::DMatrix;
 
