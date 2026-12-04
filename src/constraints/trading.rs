@@ -4,6 +4,8 @@
 use crate::asset::check_values;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
 use crate::methods::{normalized, within_bounds};
+use crate::problem::{Equalities, Kinks, Objective, Problem};
+use crate::solver::active_set;
 use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights, lp, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -111,7 +113,8 @@ pub(crate) struct Checked {
 /// within `bounds` or, without them, long-short, and with the turnover `Σᵢ|wᵢ − w₀ᵢ|` capped
 /// if `trading` caps it. `h` is the penalty's curvature in the caller's objective: 1 for min
 /// variance's `wᵀΣw + κ‖w − w₀‖²`, which is twice `½ wᵀΣw + ½κ‖w − w₀‖²`, and 2 for
-/// mean-variance's `−μᵀw + (γ/2) wᵀΣw + κ‖w − w₀‖²`.
+/// mean-variance's `−μᵀw + (γ/2) wᵀΣw + κ‖w − w₀‖²`. It's solved as a [`problem`] with the
+/// trading terms, by the active set.
 ///
 /// `q` builds `Q` once the settings, the bounds and the cap have been checked, so that what's
 /// wrong with them is reported before what's wrong with the data, as without trading settings
@@ -148,15 +151,13 @@ pub(crate) fn rebalance(
         return Ok(data.weights(kept(&current)));
     }
     let c = c + &current * penalty;
-    let (e, b) = (
-        DMatrix::from_element(n, 1, 1.0),
-        DVector::from_element(1, 1.0),
-    );
-    let kinks = qp::Kinks {
-        at: current,
+    let kinks = Kinks {
+        at: current.clone(),
         slopes: checked.costs,
     };
-    let current = &kinks.at;
+    // The problem form's linear term is `c` negated, which the active set negates back.
+    let objective = Objective::quadratic(q, -c);
+    let problem = problem(objective, &bounds, kinks, trading.max_turnover);
     // Long-short, the optimum without the kinks is a feasible start that, unlike the current
     // weights, isn't at every kink at once. Where there's none, as when a singular covariance
     // lets expected return grow without limit, the costs or the cap may still bound the
@@ -164,17 +165,30 @@ pub(crate) fn rebalance(
     // too ill-conditioned to meet the budget: the solve below only needs somewhere to start.
     let start = match inside {
         Some(start) => start,
-        None => match qp::solve_kkt(&q, &c, &e, &b) {
+        None => match active_set::solve_equalities(&problem) {
             Ok(Some((x, _))) => x,
             Ok(None) | Err(CutupError::SingularCovariance) => current.clone(),
             Err(error) => return Err(error),
         },
     };
-    let weights = match trading.max_turnover {
-        Some(cap) => qp::solve_turnover_capped(&q, &c, &e, &b, &bounds, (&kinks, cap), start)?,
-        None => qp::solve_piecewise(&q, &c, &e, &b, &bounds, &kinks, start)?,
-    };
-    Ok(data.weights(fully_invested(weights, &bounds, current)))
+    let weights = active_set::solve(&problem, start)?;
+    Ok(data.weights(fully_invested(weights, &bounds, &current)))
+}
+
+/// The problem of minimizing `objective` over portfolios summing to 1 within `bounds`, with
+/// the trading terms' part of it: the costs as `kinks` at the current weights, and the
+/// turnover from them capped at `cap` if there's one.
+fn problem(
+    mut objective: Objective,
+    bounds: &qp::Bounds,
+    kinks: Kinks,
+    cap: Option<f64>,
+) -> Problem {
+    objective.kinks = Some(kinks);
+    let mut constraints = super::bounds::constraints(bounds);
+    constraints.equalities = Equalities::budget(bounds.lower.len());
+    constraints.turnover = cap;
+    Problem::new(objective, constraints)
 }
 
 /// Whether each of `weights` is within its own `bounds`, exactly.
