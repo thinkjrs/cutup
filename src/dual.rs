@@ -16,10 +16,10 @@
 
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::methods::within_bounds;
-use crate::problem::{self, Constraints, Equalities, Objective, Origin, Problem};
+use crate::problem::{Equalities, Objective, Origin, Problem};
 #[cfg(test)]
 use crate::solver::cuts::Master;
-use crate::{CutupError, Returns, WeightBounds, lp, qp};
+use crate::{CutupError, Returns, WeightBounds, constraints, lp, qp};
 use nalgebra::{DMatrix, DVector};
 
 /// The portfolios a min-max method chooses from: within its bounds and groups, with its
@@ -181,18 +181,11 @@ impl Portfolios {
             Some(mu) if j == 1 => mu[i],
             _ => 1.0,
         });
-        let rows = &bounds.rows;
-        let mut constraints = Constraints::bounds(bounds.lower.clone(), bounds.upper.clone());
+        let mut constraints = constraints::bounds::constraints(bounds);
         constraints.equalities = Equalities {
             e,
             b: DVector::from_vec(b),
             origins,
-        };
-        constraints.rows = problem::Rows {
-            a: rows.a.clone(),
-            lower: rows.lower.clone(),
-            upper: rows.upper.clone(),
-            origins: (0..rows.a.ncols()).map(Origin::Group).collect(),
         };
         Problem::new(Objective::linear(DVector::zeros(n)), constraints)
     }

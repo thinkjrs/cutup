@@ -1,6 +1,7 @@
 //! Weight bounds: each asset's, and the groups' limits on their totals, resolved against the
 //! assets.
 
+use crate::problem::{self, Constraints, Origin};
 use crate::{Asset, CutupError, PerAsset, asset, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -388,6 +389,21 @@ impl WeightBounds {
             upper: row_upper,
         })
     }
+}
+
+/// Resolved `bounds` as the problem form's constraints: each asset's bounds, and a row for each
+/// group, labeled as the group it is, in the order they were added. A method adds its budget,
+/// any target and its trading terms.
+pub(crate) fn constraints(bounds: &qp::Bounds) -> Constraints {
+    let rows = &bounds.rows;
+    let mut constraints = Constraints::bounds(bounds.lower.clone(), bounds.upper.clone());
+    constraints.rows = problem::Rows {
+        a: rows.a.clone(),
+        lower: rows.lower.clone(),
+        upper: rows.upper.clone(),
+        origins: (0..rows.a.ncols()).map(Origin::Group).collect(),
+    };
+    constraints
 }
 
 /// The least and the most total weight the assets with `member` 1 can hold in a portfolio

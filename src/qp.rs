@@ -2,9 +2,9 @@
 //! `minimize ½xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b`, the bounds and their rows, and
 //! any turnover cap, and solves it with [`active_set::solve`].
 
-use crate::CutupError;
-use crate::problem::{self, Constraints, Equalities, Objective, Origin, Problem};
+use crate::problem::{Equalities, Objective, Origin, Problem};
 use crate::solver::active_set;
+use crate::{CutupError, constraints};
 use nalgebra::{DMatrix, DVector};
 
 pub(crate) use crate::solver::active_set::{
@@ -12,10 +12,10 @@ pub(crate) use crate::solver::active_set::{
 };
 
 /// The problem form of `minimize ½xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b` and
-/// `bounds`, with the turnover capped at `cap` if it's given. Each of the bounds' rows is a
-/// group's, in order, as resolving `WeightBounds` makes them. The equalities are labeled as the
-/// formulation's, since these functions don't know which is a budget or a target: the methods
-/// label them once they build the form themselves, in 1.0.5.
+/// `bounds`, with the turnover capped at `cap` if it's given. The bounds and their groups' rows
+/// are what [`constraints::bounds::constraints`] makes of them. The equalities are labeled as
+/// the formulation's, since these functions don't know which is a budget or a target: the
+/// methods label them once they build the form themselves, in 1.0.5.
 fn program(
     (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
     bounds: &Bounds,
@@ -24,17 +24,11 @@ fn program(
 ) -> Problem {
     let mut objective = Objective::quadratic(q.clone(), -c);
     objective.kinks = kinks.cloned();
-    let mut constraints = Constraints::bounds(bounds.lower.clone(), bounds.upper.clone());
+    let mut constraints = constraints::bounds::constraints(bounds);
     constraints.equalities = Equalities {
         e: e.clone(),
         b: b.clone(),
         origins: vec![Origin::Formulation; e.ncols()],
-    };
-    constraints.rows = problem::Rows {
-        a: bounds.rows.a.clone(),
-        lower: bounds.rows.lower.clone(),
-        upper: bounds.rows.upper.clone(),
-        origins: (0..bounds.rows.a.ncols()).map(Origin::Group).collect(),
     };
     constraints.turnover = cap;
     Problem::new(objective, constraints)
