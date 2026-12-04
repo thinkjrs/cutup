@@ -2,7 +2,7 @@
 //! range of expected returns the portfolios within them reach, with the program the simplex
 //! method finds both from.
 
-use crate::problem::Equalities;
+use crate::problem::{Constraints, Equalities};
 use crate::{CutupError, lp, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -200,6 +200,16 @@ pub(crate) struct TargetProblem {
     pub(crate) equalities: Equalities,
     pub(crate) bounds: qp::Bounds,
     pub(crate) start: DVector<f64>,
+}
+
+impl TargetProblem {
+    /// Its part of the problem form: the bounds, their groups' rows and the equalities.
+    pub(crate) fn constraints(&self) -> Constraints {
+        Constraints {
+            equalities: self.equalities.clone(),
+            ..super::bounds::constraints(&self.bounds)
+        }
+    }
 }
 
 /// The lowest and highest expected return of any portfolio within resolved bounds, and the

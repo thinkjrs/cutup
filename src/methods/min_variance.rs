@@ -1,6 +1,6 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
-use super::within_bounds;
+use super::long_only_weights;
 use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
@@ -310,8 +310,9 @@ pub(super) fn bounded_min_variance(
     // weights. With groups, from a vertex that meets them.
     let start = feasible_start(bounds)?;
     let problem = problem(cov, constraints::bounds::constraints(bounds));
-    let weights = active_set::solve(&problem, start)?;
-    Ok(DVector::from_vec(within_bounds(weights.as_slice(), bounds)))
+    Ok(DVector::from_vec(long_only_weights(
+        &problem, bounds, start,
+    )?))
 }
 
 #[cfg(test)]

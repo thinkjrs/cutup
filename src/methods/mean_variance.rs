@@ -2,6 +2,7 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
+use crate::constraints;
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
 use crate::measures::variance;
@@ -607,19 +608,12 @@ impl Returns {
         check_objective(objective)?;
         let mu = self.expected_returns(expected_returns)?;
         let bounds = bounds.resolve(&self.labels)?;
-        let budget = |n: usize| {
-            (
-                DMatrix::from_element(n, 1, 1.0),
-                DVector::from_element(1, 1.0),
-            )
-        };
         let target = match objective {
             Objective::RiskAversion(gamma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                let (e, b) = budget(cov.ncols());
                 let start = feasible_start(&bounds)?;
-                return long_only_weights(&(cov * gamma), &mu, &e, &b, &bounds, start)
-                    .map(|w| self.weights(w));
+                let problem = utility(cov * gamma, &mu, constraints::bounds::constraints(&bounds));
+                return long_only_weights(&problem, &bounds, start).map(|w| self.weights(w));
             }
             Objective::TargetReturn(target) => target,
             Objective::TargetVolatility(sigma) => {
@@ -631,15 +625,8 @@ impl Returns {
         // An unreachable target is rejected before the covariance is built.
         let problem = ReturnRange::target_problem(&mu, bounds, target)?;
         let cov = self.adjusted_covariance(covariance)?;
-        long_only_weights(
-            &cov,
-            &DVector::zeros(cov.ncols()),
-            &problem.equalities.e,
-            &problem.equalities.b,
-            &problem.bounds,
-            problem.start,
-        )
-        .map(|w| self.weights(w))
+        let least = variance::least(&cov, problem.constraints());
+        long_only_weights(&least, &problem.bounds, problem.start).map(|w| self.weights(w))
     }
 }
 
@@ -1069,11 +1056,9 @@ fn bounded_target_return(
     target: f64,
 ) -> Result<DVector<f64>, CutupError> {
     let problem = range.problem(mu, bounds.clone(), target)?;
+    let least = variance::least(cov, problem.constraints());
     Ok(DVector::from_vec(long_only_weights(
-        cov,
-        &DVector::zeros(cov.ncols()),
-        &problem.equalities.e,
-        &problem.equalities.b,
+        &least,
         &problem.bounds,
         problem.start,
     )?))
