@@ -16,11 +16,14 @@ pub use hrp::Hrp;
 pub use inverse::{InverseVariance, InverseVolatility};
 pub use max_diversification::MaxDiversification;
 pub use max_sharpe::MaxSharpe;
+pub(crate) use mean_variance::target_return;
 pub use mean_variance::{FrontierPoint, MeanVariance};
 pub use min_variance::MinVariance;
 pub use risk_parity::RiskParity;
 
 use crate::eigen::SymmetricEigen;
+use crate::problem::Problem;
+use crate::solver::active_set;
 use crate::{CutupError, Returns, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -45,18 +48,15 @@ pub(crate) fn correlation(cov: &DMatrix<f64>) -> Result<(DMatrix<f64>, DVector<f
     Ok((correlation, volatilities))
 }
 
-/// Solves `minimize ½ wᵀQw − cᵀw subject to Eᵀw = b and l ≤ w ≤ u` from the feasible
-/// `start`, where `E`'s first column is the budget `1ᵀw = 1`, and meets the budget
-/// [within the bounds](within_bounds), which only moves the rounding the solver leaves.
+/// Solves `problem`, a portfolio's within resolved `bounds`, its own, on the active set from
+/// the feasible `start`, and meets the budget [within the bounds](within_bounds), which only
+/// moves the rounding the solver leaves.
 pub(crate) fn long_only_weights(
-    q: &DMatrix<f64>,
-    c: &DVector<f64>,
-    e: &DMatrix<f64>,
-    b: &DVector<f64>,
+    problem: &Problem,
     bounds: &qp::Bounds,
     start: DVector<f64>,
 ) -> Result<Vec<f64>, CutupError> {
-    let x = qp::solve_bounded(q, c, e, b, bounds, start)?;
+    let x = active_set::solve(problem, start)?;
     Ok(within_bounds(x.as_slice(), bounds))
 }
 

@@ -1,10 +1,11 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
-use super::within_bounds;
+use super::long_only_weights;
 use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
-use crate::problem::{Constraints, Equalities, Objective, Problem};
+use crate::measures::variance;
+use crate::problem::{Constraints, Equalities, Problem};
 use crate::solver::active_set;
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
@@ -282,19 +283,11 @@ impl Returns {
     }
 }
 
-/// Min variance's problem: minimize `½wᵀΣw` over portfolios summing to 1, within
-/// `constraints`.
-///
-/// Its linear term is `−0` in each entry. The active set minimizes `½xᵀQx − cᵀx`, so it
-/// negates that to the `+0` min variance has always been solved with, and the solvers'
-/// arithmetic is the same to the sign of every zero.
+/// Min variance's problem: the [least variance](variance::least) over portfolios summing to 1,
+/// within `constraints`.
 fn problem(cov: &DMatrix<f64>, mut constraints: Constraints) -> Problem {
-    let n = cov.ncols();
-    constraints.equalities = Equalities::budget(n);
-    Problem::new(
-        Objective::quadratic(cov.clone(), -DVector::zeros(n)),
-        constraints,
-    )
+    constraints.equalities = Equalities::budget(cov.ncols());
+    variance::least(cov, constraints)
 }
 
 /// The long-short minimum variance portfolio. It always exists, since `wᵀΣw ≥ 0` on the
@@ -317,8 +310,9 @@ pub(super) fn bounded_min_variance(
     // weights. With groups, from a vertex that meets them.
     let start = feasible_start(bounds)?;
     let problem = problem(cov, constraints::bounds::constraints(bounds));
-    let weights = active_set::solve(&problem, start)?;
-    Ok(DVector::from_vec(within_bounds(weights.as_slice(), bounds)))
+    Ok(DVector::from_vec(long_only_weights(
+        &problem, bounds, start,
+    )?))
 }
 
 #[cfg(test)]

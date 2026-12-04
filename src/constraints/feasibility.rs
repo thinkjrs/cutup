@@ -2,6 +2,7 @@
 //! range of expected returns the portfolios within them reach, with the program the simplex
 //! method finds both from.
 
+use crate::problem::{Constraints, Equalities};
 use crate::{CutupError, lp, qp};
 use nalgebra::{DMatrix, DVector};
 
@@ -193,12 +194,22 @@ pub(crate) fn interior_start(bounds: &qp::Bounds) -> DVector<f64> {
     &bounds.lower + room * t
 }
 
-/// A target-return problem from [`ReturnRange::target_problem`].
+/// A target-return problem from [`ReturnRange::target_problem`]: its equalities and bounds,
+/// and a start that meets them.
 pub(crate) struct TargetProblem {
-    pub(crate) e: DMatrix<f64>,
-    pub(crate) b: DVector<f64>,
+    pub(crate) equalities: Equalities,
     pub(crate) bounds: qp::Bounds,
     pub(crate) start: DVector<f64>,
+}
+
+impl TargetProblem {
+    /// Its part of the problem form: the bounds, their groups' rows and the equalities.
+    pub(crate) fn constraints(&self) -> Constraints {
+        Constraints {
+            equalities: self.equalities.clone(),
+            ..super::bounds::constraints(&self.bounds)
+        }
+    }
 }
 
 /// The lowest and highest expected return of any portfolio within resolved bounds, and the
@@ -359,9 +370,10 @@ impl ReturnRange {
         })
     }
 
-    /// The constraints `eᵀw = b` and bounds of a long-only problem at expected return
-    /// `target`, and a start that meets them. At an end of the range, the bounds are those of
-    /// the portfolios that reach it, its face, and the target needs no constraint of its own.
+    /// The equalities and bounds of a long-only problem at expected return `target`, the
+    /// budget and the target, and a start that meets them. At an end of the range, the bounds
+    /// are those of the portfolios that reach it, its face, and the target needs no equality of
+    /// its own.
     /// Without groups, those fill the bounds in order of expected return, so every asset but
     /// those tied at the margin is fixed, and a start inside the range holds only assets next
     /// to each other in expected return. With groups, the face and the start come from the
@@ -387,15 +399,13 @@ impl ReturnRange {
         if target == self.lowest || target == self.highest {
             let bounds = self.face(mu, &bounds, target == self.highest);
             return Ok(TargetProblem {
-                e: DMatrix::from_element(n, 1, 1.0),
-                b: DVector::from_element(1, 1.0),
+                equalities: Equalities::budget(n),
                 start: feasible_start(&bounds)?,
                 bounds,
             });
         }
         Ok(TargetProblem {
-            e: DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu.clone()]),
-            b: DVector::from_vec(vec![1.0, target]),
+            equalities: Equalities::target_return(mu, target),
             start: self.start(mu, &bounds, target)?,
             bounds,
         })

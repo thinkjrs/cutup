@@ -3,7 +3,7 @@
 
 use crate::asset::check_values;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
-use crate::methods::{normalized, within_bounds};
+use crate::methods::{normalized, target_return, within_bounds};
 use crate::problem::{Equalities, Kinks, Objective, Problem};
 use crate::solver::active_set;
 use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights, lp, qp};
@@ -157,7 +157,8 @@ pub(crate) fn rebalance(
     };
     // The problem form's linear term is `c` negated, which the active set negates back.
     let objective = Objective::quadratic(q, -c);
-    let problem = problem(objective, &bounds, kinks, trading.max_turnover);
+    let budget = (&bounds, Equalities::budget(n));
+    let problem = problem(objective, budget, kinks, trading.max_turnover);
     // Long-short, the optimum without the kinks is a feasible start that, unlike the current
     // weights, isn't at every kink at once. Where there's none, as when a singular covariance
     // lets expected return grow without limit, the costs or the cap may still bound the
@@ -175,18 +176,18 @@ pub(crate) fn rebalance(
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
-/// The problem of minimizing `objective` over portfolios summing to 1 within `bounds`, with
-/// the trading terms' part of it: the costs as `kinks` at the current weights, and the
-/// turnover from them capped at `cap` if there's one.
+/// The problem of minimizing `objective` subject to `equalities` within `bounds`, with the
+/// trading terms' part of it: the costs as `kinks` at the current weights, and the turnover
+/// from them capped at `cap` if there's one.
 fn problem(
     mut objective: Objective,
-    bounds: &qp::Bounds,
+    (bounds, equalities): (&qp::Bounds, Equalities),
     kinks: Kinks,
     cap: Option<f64>,
 ) -> Problem {
     objective.kinks = Some(kinks);
     let mut constraints = super::bounds::constraints(bounds);
-    constraints.equalities = Equalities::budget(bounds.lower.len());
+    constraints.equalities = equalities;
     constraints.turnover = cap;
     Problem::new(objective, constraints)
 }
@@ -251,8 +252,7 @@ pub(crate) fn rebalance_to_target(
     let (
         cov,
         TargetProblem {
-            e,
-            b,
+            equalities,
             bounds,
             start,
         },
@@ -263,17 +263,14 @@ pub(crate) fn rebalance_to_target(
         }
         None => {
             let cov = cov()?;
-            let e = DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu]);
-            let b = DVector::from_vec(vec![1.0, target]);
-            let start = qp::solve_kkt(&cov, &DVector::zeros(n), &e, &b)?
-                .ok_or(CutupError::DegenerateExpectedReturns)?
-                .0;
+            // The least variance at the target, which meets the target's equalities.
+            let start = target_return(&cov, &mu, target)?;
+            let equalities = Equalities::target_return(&mu, target);
             let bounds = unbounded(n);
             (
                 cov,
                 TargetProblem {
-                    e,
-                    b,
+                    equalities,
                     bounds,
                     start,
                 },
@@ -283,10 +280,10 @@ pub(crate) fn rebalance_to_target(
     // With only the budget, as at an end of the range, the closed form gives the least.
     let minimum = if cap.is_infinite() {
         0.0
-    } else if e.ncols() == 1 {
+    } else if equalities.e.ncols() == 1 {
         minimum_turnover(&current, &bounds)?
     } else {
-        least_turnover(&current, &e, &b, &bounds)?
+        least_turnover(&current, &equalities.e, &equalities.b, &bounds)?
     };
     // A cap at the least turnover leaves only the portfolios that reach it, which the solver
     // finds only to the rounding of the target's constraint, a little worse than the linear
@@ -302,23 +299,21 @@ pub(crate) fn rebalance_to_target(
     if cap == 0.0 && within(&current, &bounds) {
         return Ok(data.weights(kept(&current)));
     }
-    // Half of wᵀΣw + κ‖w − w₀‖², less a constant: ½wᵀ(Σ + κI)w − κw₀ᵀw.
+    // Half of wᵀΣw + κ‖w − w₀‖², less a constant: ½wᵀ(Σ + κI)w − κw₀ᵀw. Its linear term in
+    // the problem form is `κw₀` negated, which the active set negates back. With no costs, the
+    // kinks only give the cap its points.
     let q = cov + DMatrix::identity(n, n) * penalty;
     let c = &current * penalty;
-    let kinks = qp::Kinks {
-        at: current,
-        slopes: DVector::zeros(n),
-    };
-    let weights = qp::solve_turnover_capped(
-        &q,
-        &c,
-        &e,
-        &b,
-        &bounds,
-        (&kinks, cap.max(minimum + rounding)),
-        start,
-    )?;
-    Ok(data.weights(fully_invested(weights, &bounds, &kinks.at)))
+    let kinks = Kinks::free(current.clone());
+    let cap = Some(cap.max(minimum + rounding));
+    let problem = problem(
+        Objective::quadratic(q, -c),
+        (&bounds, equalities),
+        kinks,
+        cap,
+    );
+    let weights = active_set::solve(&problem, start)?;
+    Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
 /// Minimizes `wᵀΣw + κ‖w − w₀‖²` over portfolios summing to 1 with a net return
@@ -386,22 +381,18 @@ pub(crate) fn rebalance_to_net_target(
         return Ok(data.weights(kept(&current)));
     }
     let anchor = &current * penalty;
-    let (e, b) = (
-        DMatrix::from_element(n, 1, 1.0),
-        DVector::from_element(1, 1.0),
-    );
     let net = |w: &DVector<f64>| mu.dot(w) - costs.dot(&(w - &current).abs());
     let solve = |lambda: f64, start: DVector<f64>| {
         let c = &anchor + &mu * lambda;
-        let kinks = qp::Kinks {
+        let kinks = Kinks {
             at: current.clone(),
             slopes: &costs * lambda,
         };
-        let w = if cap.is_finite() {
-            qp::solve_turnover_capped(&q, &c, &e, &b, &bounds, (&kinks, cap), start)?
-        } else {
-            qp::solve_piecewise(&q, &c, &e, &b, &bounds, &kinks, start)?
-        };
+        // The problem form's linear term is `c` negated, which the active set negates back.
+        let objective = Objective::quadratic(q.clone(), -c);
+        let budget = (&bounds, Equalities::budget(n));
+        let problem = problem(objective, budget, kinks, cap.is_finite().then_some(cap));
+        let w = active_set::solve(&problem, start)?;
         Ok((-net(&w), Some(w)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.
