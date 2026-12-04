@@ -138,7 +138,8 @@ Coverage, from `cargo llvm-cov`, is 98.7% of lines. Outside the test modules
 
 - **A solver that doesn't converge: 12.** The `NotConverged` returns in
   `solver/simplex`, `solver/active_set`, `solver/cuts`, `solver/newton`,
-  `dual.rs` and `turnover.rs`, behind iteration caps that no test reaches.
+  `dual.rs` and `constraints/trading.rs`, behind iteration caps that no test
+  reaches.
 - **Arithmetic that isn't finite, or a system that's singular: 15.** The
   `SingularCovariance`, `NonFiniteCovariance` and `DegenerateViews` returns in
   `solver/active_set`, `max_sharpe.rs`, `black_litterman.rs` and
@@ -148,7 +149,7 @@ Coverage, from `cargo llvm-cov`, is 98.7% of lines. Outside the test modules
 - **A guard another check covers: 9.** The two length checks above.
 - **An error that can't be passed on: 7.** A `?` on a call whose errors the
   caller has already ruled out, in `mean_variance.rs`, `min_variance.rs`,
-  `methods/mod.rs` and `turnover.rs`.
+  `methods/mod.rs` and `constraints/trading.rs`.
 - **An `unreachable!` arm: 4.** In `cluster.rs`, `mean_variance.rs` and
   `solver/active_set`, for states the code before them rules out.
 - **A branch of a search: 10.** Two steps of the target-volatility search
