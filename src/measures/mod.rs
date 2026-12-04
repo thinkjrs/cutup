@@ -1,4 +1,24 @@
-//! The risk measures the methods minimize and the statistics report, each in one place.
+//! The risk measures the methods minimize and the statistics report: each one's value on a
+//! portfolio's returns, and the form a solver minimizes it in, the scenarios of a min-max or the
+//! cuts of a cutting-plane method.
 
+pub(crate) mod cvar;
+pub(crate) mod deviation;
 pub(crate) mod drawdowns;
 pub(crate) mod tail;
+
+use nalgebra::DMatrix;
+
+/// A measure's min-max form: the most a weighting `z` of the scenario vectors `dₜ`, within
+/// bounds of its own, makes of `Σₜ zₜdₜᵀw`, which [`Portfolios::min_max`] minimizes over the
+/// portfolios.
+///
+/// [`Portfolios::min_max`]: crate::dual::Portfolios::min_max
+pub(crate) struct Scenarios {
+    /// The `dₜ`, a column each, in the units the returns were scaled to.
+    pub(crate) scenarios: DMatrix<f64>,
+    /// The bounds of each `zₜ`.
+    pub(crate) weighting: (f64, f64),
+    /// The periods whose `zₜ` start at their upper bound.
+    pub(crate) start: Vec<usize>,
+}

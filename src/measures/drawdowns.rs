@@ -1,6 +1,8 @@
 //! Drawdowns: how far a running sum of returns is below its highest so far, period by
 //! period, and the cuts CDaR, the tail of the drawdowns, is minimized by.
 
+use super::tail::{tail_loss, tail_weight};
+use crate::CutupError;
 use crate::problem::{Cut, Cuts};
 use nalgebra::{DMatrix, DVector};
 
@@ -14,6 +16,28 @@ pub(crate) fn drawdowns(returns: &[f64]) -> impl Iterator<Item = f64> + '_ {
         peak = peak.max(sum);
         peak - sum
     })
+}
+
+/// The CDaR at confidence `beta` of a portfolio's `returns`, one per period: the average of
+/// its worst `1 − β` drawdowns.
+///
+/// # Errors
+///
+/// [`CutupError::InvalidConfig`] for a `beta` outside (0, 1).
+pub(crate) fn cdar(returns: &[f64], beta: f64) -> Result<f64, CutupError> {
+    let cap = tail_weight(beta, returns.len())?;
+    Ok(tail_loss(drawdowns(returns).collect(), cap))
+}
+
+/// The largest drawdown of a portfolio's `returns`.
+pub(crate) fn max_drawdown(returns: &[f64]) -> f64 {
+    drawdowns(returns).fold(0.0, f64::max)
+}
+
+/// The average drawdown of a portfolio's `returns`, over every period.
+pub(crate) fn average_drawdown(returns: &[f64]) -> f64 {
+    let total: f64 = drawdowns(returns).sum();
+    total / returns.len() as f64
 }
 
 /// The running sums of a portfolio's scaled returns, to find its drawdowns and its cut.
@@ -87,7 +111,6 @@ impl Cuts for Drawdowns<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::measures::tail::tail_weight;
     use crate::test_support::factor_returns;
     use crate::{Returns, Weights};
     #[cfg(target_arch = "wasm32")]

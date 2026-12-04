@@ -1,9 +1,8 @@
 //! Conditional value at risk: measuring it, and the long-only portfolio that minimizes it.
 
 use crate::dual::{Portfolios, unit_scale};
-use crate::measures::tail::tail_weight;
+use crate::measures::{self, tail::tail_weight};
 use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
-use nalgebra::DMatrix;
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -187,9 +186,9 @@ impl Allocation for MinCvar {
         // tolerances meaningless. A power of two, so that the scaling is exact.
         let unit = unit_scale(returns.amax());
         let returns = &(returns * unit);
-        let losses = returns.transpose().map(|r| -r);
-        let start = starting_tail(returns, cap);
-        let (weights, _) = portfolios.min_max(&losses, unit, (0.0, cap), true, &start)?;
+        let form = measures::cvar::scenarios(returns, cap);
+        let (weights, _) =
+            portfolios.min_max(&form.scenarios, unit, form.weighting, true, &form.start)?;
         Ok(data.weights(weights))
     }
 }
@@ -237,34 +236,10 @@ impl Returns {
     }
 }
 
-/// The scenarios whose `zₜ` start at `cap` in [`MinCvar`]'s LP: those where the equal-weight
-/// portfolio loses most, worst first, as many as the whole number nearest `1/cap`, and at least
-/// one.
-///
-/// Every asset row of the LP has `b = 0`, so starting every `zₜ` at 0 leaves all those rows
-/// without a residual: a degenerate start, which the LP leaves only by widening its bounds,
-/// and more slowly. Starting these at the cap leaves asset `i`'s row a residual unless its
-/// returns over them sum to zero, and starts `z` near a tail the optimum is likely to share.
-/// From 200 assets that's faster than starting the first scenarios there: 0.31 s against
-/// 0.48 s at 200, and 1.4 s against 2.7 s at 300.
-///
-/// The nearest whole number, not the floor: `1/cap` is `(1 − β)T`, which rounding can leave
-/// just under a whole number, as for `β = 0.9` and `T = 10`. At least one, so that a cap over 1,
-/// under one scenario's worth of tail, doesn't bring back the start at 0. Then `Σzₜ` can start
-/// over 1, and the budget row's residual is negative, which phase 1 handles like any other.
-fn starting_tail(returns: &DMatrix<f64>, cap: f64) -> Vec<usize> {
-    let losses: Vec<f64> = returns.row_iter().map(|row| -row.sum()).collect();
-    let mut scenarios: Vec<usize> = (0..returns.nrows()).collect();
-    scenarios.sort_by(|&p, &q| losses[q].total_cmp(&losses[p]));
-    let count = (1.0 / cap).round().max(1.0) as usize;
-    scenarios.truncate(count.min(returns.nrows()));
-    scenarios
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nalgebra::dmatrix;
+    use nalgebra::{DMatrix, dmatrix};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -325,27 +300,6 @@ mod tests {
         assert!((allocator.cvar(&one, 0.7).unwrap() - expected).abs() < 1e-15);
         // Under one scenario, the worst loss.
         assert!((allocator.cvar(&one, 0.9).unwrap() - 0.04).abs() < 1e-15);
-    }
-
-    #[test]
-    fn the_start_is_the_equal_weight_tail_worst_first() {
-        let returns = dmatrix![
-            0.01, 0.02;
-            -0.03, 0.01;
-            -0.01, -0.04;
-            0.00, -0.01;
-            0.02, 0.01
-        ];
-        // At a cap of 1/2, two scenarios: the 5% loss, then the 2%.
-        assert_eq!(starting_tail(&returns, 0.5), vec![2, 1]);
-        // At 1/3, a third: the 1%.
-        assert_eq!(starting_tail(&returns, 1.0 / 3.0), vec![2, 1, 3]);
-        // Under one scenario's worth, still the worst, rather than every zₜ at 0.
-        assert_eq!(starting_tail(&returns, 2.0), vec![2]);
-        // A tail of 0.9 × 10 scenarios gives 1/cap just under 1, which still counts as one.
-        let cap = 1.0 / ((1.0 - 0.9) * 10.0);
-        assert!(1.0 / cap < 1.0);
-        assert_eq!(starting_tail(&returns, cap), vec![2]);
     }
 
     /// Every scenario weight used to start at 0, which left the LP on a degenerate vertex

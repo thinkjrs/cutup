@@ -1,8 +1,7 @@
 //! [`PortfolioStats`]: the expected return, risk and risk split of a portfolio, from
 //! [`Returns::stats`].
 
-use crate::measures::drawdowns::drawdowns;
-use crate::measures::tail::{tail_loss, tail_weight};
+use crate::measures::{cvar, deviation, drawdowns, tail::tail_weight};
 use crate::{CovarianceConfig, CutupError, Returns, Weights};
 use nalgebra::{DMatrix, DVector};
 
@@ -224,9 +223,7 @@ impl PortfolioStats {
     /// # Ok::<(), cutup::CutupError>(())
     /// ```
     pub fn cvar(&self, beta: f64) -> Result<f64, CutupError> {
-        let cap = tail_weight(beta, self.scaled.len())?;
-        let losses = self.scaled.iter().map(|r| -r).collect();
-        Ok(pow2_scaled(tail_loss(losses, cap), self.exponent))
+        Ok(pow2_scaled(cvar::value(&self.scaled, beta)?, self.exponent))
     }
 
     /// The mean absolute deviation, `(1/T) Σₜ |rₜ − r̄|`, of the portfolio's return in each
@@ -246,8 +243,7 @@ impl PortfolioStats {
     /// ```
     #[must_use]
     pub fn mad(&self) -> f64 {
-        let total: f64 = self.scaled.iter().map(|r| (r - self.mean).abs()).sum();
-        pow2_scaled(total / self.scaled.len() as f64, self.exponent)
+        pow2_scaled(deviation::mad(&self.scaled, self.mean), self.exponent)
     }
 
     /// The mean shortfall below `threshold`, `(1/T) Σₜ max(τ − rₜ, 0)`: how far the portfolio's
@@ -287,12 +283,11 @@ impl PortfolioStats {
         // Sharpe ratio's rate, so a threshold far past the returns doesn't overflow.
         let k = self.exponent_with(threshold);
         let tau = pow2_scaled(threshold, -k);
-        let total: f64 = self
+        let returns = self
             .scaled
             .iter()
-            .map(|&r| (tau - pow2_scaled(r, self.exponent - k)).max(0.0))
-            .sum();
-        Ok(pow2_scaled(total / self.scaled.len() as f64, k))
+            .map(|&r| pow2_scaled(r, self.exponent - k));
+        Ok(pow2_scaled(deviation::shortfall(returns, tau), k))
     }
 
     /// The conditional drawdown at risk at confidence `beta`, the same as [`Returns::cdar`]:
@@ -325,9 +320,8 @@ impl PortfolioStats {
     /// # Ok::<(), cutup::CutupError>(())
     /// ```
     pub fn cdar(&self, beta: f64) -> Result<f64, CutupError> {
-        let cap = tail_weight(beta, self.scaled.len())?;
         Ok(pow2_scaled(
-            tail_loss(drawdowns(&self.scaled).collect(), cap),
+            drawdowns::cdar(&self.scaled, beta)?,
             self.exponent,
         ))
     }
@@ -348,8 +342,7 @@ impl PortfolioStats {
     /// ```
     #[must_use]
     pub fn max_drawdown(&self) -> f64 {
-        let largest = drawdowns(&self.scaled).fold(0.0, f64::max);
-        pow2_scaled(largest, self.exponent)
+        pow2_scaled(drawdowns::max_drawdown(&self.scaled), self.exponent)
     }
 
     /// The average drawdown over every period. See [`cdar`](Self::cdar) for the drawdowns.
@@ -367,8 +360,7 @@ impl PortfolioStats {
     /// ```
     #[must_use]
     pub fn average_drawdown(&self) -> f64 {
-        let total: f64 = drawdowns(&self.scaled).sum();
-        pow2_scaled(total / self.scaled.len() as f64, self.exponent)
+        pow2_scaled(drawdowns::average_drawdown(&self.scaled), self.exponent)
     }
 
     /// The larger of the returns' binary exponent and `value`'s, to put `value` and the returns
