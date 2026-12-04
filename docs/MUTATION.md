@@ -32,7 +32,7 @@ the same seed, as CI does:
 PROPTEST_RNG_SEED=20261126 cargo mutants -j 4
 ```
 
-The whole crate has 4,207 mutants and takes about 2 hours on GitHub's eight
+The whole crate has 4,266 mutants and takes about 2 hours on GitHub's eight
 jobs. A mutant that makes a solver loop forever times out, which counts as
 caught.
 Run it on an otherwise idle machine: on a busy one, caught and missed mutants
@@ -57,12 +57,12 @@ GitHub runs scheduled workflows from `main` only.
 
 Full runs, on the code as it was at each:
 
-| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 |
-| Timed out | 19 | 34 | 37 | 37 | 37 | 37 |
-| Missed | 187 | 142 | 49 | 42 | 41 | 41 |
-| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 |
+| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 | 1.0.4 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 | 3,244 |
+| Timed out | 19 | 34 | 37 | 37 | 37 | 37 | 37 |
+| Missed | 187 | 142 | 49 | 42 | 41 | 41 | 41 |
+| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 | 944 |
 
 - **0.3.2** was the first, after the tests added with this setup. Before them
   it had 104 missed and 209 timed out, most of which were slow tests on a busy
@@ -86,10 +86,14 @@ Full runs, on the code as it was at each:
 - **1.0.3** changes the tests, apart from the simplex method's widening of a
   bound, which now stays finite. Its 18 mutants are all caught, and the same
   41 survive.
+- **1.0.4** moves the solvers into `solver/`, and the same 41 survive, each
+  where its code moved, matched by solver, function and replacement. The
+  problem form, the solvers' entry points and the bounds fix bring 39 more
+  viable mutants, all caught.
 
 ## Known survivors
 
-41 of the 3,283 viable mutants survive, so 98.8% are caught. None of them can
+41 of the 3,322 viable mutants survive, so 98.8% are caught. None of them can
 change a result, and each is one of these kinds:
 
 - **An exact boundary: 20.** `<` for `<=`, or `>` for `>=`, where the two
