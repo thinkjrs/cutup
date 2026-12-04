@@ -175,6 +175,7 @@ mod error;
 mod expected_returns;
 #[cfg(test)]
 mod kkt;
+#[cfg(test)]
 mod lp;
 mod mad;
 mod measures;

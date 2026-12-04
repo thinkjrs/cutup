@@ -1,6 +1,6 @@
-//! The simplex method as the methods call it: each of these builds the problem form of
-//! `minimize cᵀx subject to Ax = b and l ≤ x ≤ u`, where a bound may be infinite, and solves it
-//! with [`simplex::solve`].
+//! The simplex method as the tests state their programs: each of these builds the problem
+//! form of `minimize cᵀx subject to Ax = b and l ≤ x ≤ u`, where a bound may be infinite, and
+//! solves it with [`simplex::solve`]. The methods build their own problems.
 
 use crate::CutupError;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
@@ -11,8 +11,7 @@ pub(crate) use crate::solver::simplex::Outcome;
 
 /// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form. Each row of `a` is an
 /// equality labeled as the formulation's own, since these functions don't know which is a
-/// budget or a target: the methods label their rows once they build the form themselves, in
-/// 1.0.5.
+/// budget or a target.
 fn program(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
@@ -64,13 +63,11 @@ pub(crate) fn solve_from(
 
 /// [`solve`], from `warm`, an earlier optimum's [`Basis`](simplex::Basis) for this problem, if
 /// it can start there, returning the basis it ends at, if it can be a later start:
-/// [`Start::Warm`]. For the simplex method's tests: the cutting planes, which start warm, call
-/// it in the problem form.
+/// [`Start::Warm`].
 ///
 /// # Errors
 ///
 /// As for [`simplex::solve`].
-#[cfg(test)]
 pub(crate) fn solve_warm(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
