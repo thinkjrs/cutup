@@ -15,6 +15,7 @@
 //! per asset rather than per scenario, and a row more if the weighting must sum to 1.
 
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
+use crate::measures::Scenarios;
 use crate::methods::within_bounds;
 use crate::problem::{Equalities, Objective, Origin, Problem};
 #[cfg(test)]
@@ -70,11 +71,11 @@ impl Portfolios {
 
     /// The portfolio whose worst case over the scenarios is least, and that worst case.
     ///
-    /// The columns of `scenarios` are the `dₜ`, already multiplied by `unit`, the power of two
-    /// the method scales its returns by so that they're near 1 next to the bounds and the
-    /// budget, which don't scale. The target return is scaled by it here, and the worst case
-    /// unscaled. Each `zₜ` lies within `weighting`, and with `budget` the `zₜ` sum to 1. The
-    /// scenarios in `at_upper` start their `zₜ` at its upper bound: see [`lp::solve_from`].
+    /// The form's scenarios are the `dₜ`, already multiplied by `unit`, the power of two the
+    /// method scales its returns by so that they're near 1 next to the bounds and the budget,
+    /// which don't scale. The target return is scaled by it here, and the worst case unscaled.
+    /// Each `zₜ` lies within the form's weighting, and with its budget the `zₜ` sum to 1. The
+    /// periods in its start begin their `zₜ` at its upper bound: see [`lp::solve_from`].
     ///
     /// # Errors
     ///
@@ -82,21 +83,24 @@ impl Portfolios {
     /// should cause.
     pub(crate) fn min_max(
         &self,
-        scenarios: &DMatrix<f64>,
+        form: &Scenarios,
         unit: f64,
-        weighting: (f64, f64),
-        budget: bool,
-        at_upper: &[usize],
     ) -> Result<(Vec<f64>, f64), CutupError> {
+        let Scenarios {
+            scenarios,
+            weighting,
+            budget,
+            start,
+        } = form;
         let bounds = &self.bounds;
         let n = scenarios.nrows();
-        let mut dual = Columns::new(budget);
+        let mut dual = Columns::new(*budget);
         // The dual's columns, in order: z (one per scenario), ν, then η with a target, λ⁺ (n),
         // λ⁻ (n), and a γ for each finite group limit. Resolved bounds are all finite, so every
         // asset has a λ⁻. Maximizing ν + ρη + lᵀλ⁺ − uᵀλ⁻ + Lᵀγ⁺ − Uᵀγ⁻ is minimizing its
         // negative.
         for scenario in scenarios.column_iter() {
-            dual.push(scenario.iter().copied(), 1.0, 0.0, weighting);
+            dual.push(scenario.iter().copied(), 1.0, 0.0, *weighting);
         }
         let free = (f64::NEG_INFINITY, f64::INFINITY);
         dual.push(std::iter::repeat_n(-1.0, n), 0.0, -1.0, free);
@@ -123,7 +127,7 @@ impl Portfolios {
         }
         let a = DMatrix::from_columns(&dual.a);
         let mut b = DVector::zeros(a.nrows());
-        if budget {
+        if *budget {
             b[n] = 1.0;
         }
         let (c, lower, upper) = (
@@ -134,7 +138,7 @@ impl Portfolios {
 
         // The portfolio is feasible and the worst case is bounded below on it, so the dual has
         // an optimum.
-        let lp::Outcome::Optimal(solution) = lp::solve_from(&c, &a, &b, &lower, &upper, at_upper)?
+        let lp::Outcome::Optimal(solution) = lp::solve_from(&c, &a, &b, &lower, &upper, start)?
         else {
             return Err(CutupError::NotConverged);
         };
@@ -266,11 +270,14 @@ mod tests {
         assert_eq!(unit, 16.0);
         let beta = 0.8;
         let cap = crate::measures::tail::tail_weight(beta, 30).unwrap();
-        let losses = (&data.returns * unit).transpose().map(|r| -r);
+        let losses = Scenarios {
+            scenarios: (&data.returns * unit).transpose().map(|r| -r),
+            weighting: (0.0, cap),
+            budget: true,
+            start: vec![],
+        };
         let portfolios = Portfolios::new(&data, &WeightBounds::default(), None).unwrap();
-        let (weights, worst) = portfolios
-            .min_max(&losses, unit, (0.0, cap), true, &[])
-            .unwrap();
+        let (weights, worst) = portfolios.min_max(&losses, unit).unwrap();
         let cvar = data.cvar(&weights.into(), beta).unwrap();
         assert!(cvar > 0.0);
         assert!((worst - cvar).abs() <= 1e-15, "{worst} vs {cvar}");
@@ -294,15 +301,13 @@ mod tests {
         for target in [None, Some(0.4 * mu[0] + 0.3 * mu[2] + 0.3 * mu[4])] {
             let portfolios = Portfolios::new(&data, &bounds, target).unwrap();
             let (primal, worst) = portfolios.min_of_max(&cuts, unit).unwrap();
-            let (dual, worst_dual) = portfolios
-                .min_max(
-                    &DMatrix::from_columns(&cuts),
-                    unit,
-                    (0.0, f64::INFINITY),
-                    true,
-                    &[],
-                )
-                .unwrap();
+            let form = Scenarios {
+                scenarios: DMatrix::from_columns(&cuts),
+                weighting: (0.0, f64::INFINITY),
+                budget: true,
+                start: vec![],
+            };
+            let (dual, worst_dual) = portfolios.min_max(&form, unit).unwrap();
             assert!(
                 (worst / unit - worst_dual).abs() <= 1e-15,
                 "{worst} vs {worst_dual}"

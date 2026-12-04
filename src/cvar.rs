@@ -187,8 +187,7 @@ impl Allocation for MinCvar {
         let unit = unit_scale(returns.amax());
         let returns = &(returns * unit);
         let form = measures::cvar::scenarios(returns, cap);
-        let (weights, _) =
-            portfolios.min_max(&form.scenarios, unit, form.weighting, true, &form.start)?;
+        let (weights, _) = portfolios.min_max(&form, unit)?;
         Ok(data.weights(weights))
     }
 }

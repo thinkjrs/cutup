@@ -183,8 +183,7 @@ impl Allocation for MinMad {
         let unit = unit_scale(largest);
         let returns = returns * unit;
         let form = measures::deviation::scenarios(&returns, self.downside.map(|t| t * unit));
-        let (weights, _) =
-            portfolios.min_max(&form.scenarios, unit, form.weighting, false, &form.start)?;
+        let (weights, _) = portfolios.min_max(&form, unit)?;
         Ok(data.weights(weights))
     }
 }

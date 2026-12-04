@@ -19,6 +19,8 @@ pub(crate) struct Scenarios {
     pub(crate) scenarios: DMatrix<f64>,
     /// The bounds of each `zₜ`.
     pub(crate) weighting: (f64, f64),
+    /// Whether the `zₜ` sum to 1.
+    pub(crate) budget: bool,
     /// The periods whose `zₜ` start at their upper bound.
     pub(crate) start: Vec<usize>,
 }

@@ -41,6 +41,7 @@ pub(crate) fn scenarios(returns: &DMatrix<f64>, tau: Option<f64>) -> Scenarios {
     Scenarios {
         scenarios,
         weighting,
+        budget: false,
         start,
     }
 }

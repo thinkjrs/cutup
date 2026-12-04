@@ -23,6 +23,7 @@ pub(crate) fn scenarios(returns: &DMatrix<f64>, cap: f64) -> Scenarios {
     Scenarios {
         scenarios: returns.transpose().map(|r| -r),
         weighting: (0.0, cap),
+        budget: true,
         start: starting_tail(returns, cap),
     }
 }
