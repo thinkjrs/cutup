@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-03
+
+The solvers move into `solver/` and take one problem form, beside a fix for a linear
+program's bound at the wrong infinity. No change to the public API and no change to any
+method's results.
+
 ### Changed
 
 - **One problem form for every solver,** inside the crate. Its objective is a quadratic form,
@@ -1410,7 +1416,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.3...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.4...HEAD
+[1.0.4]: https://github.com/thinkjrs/cutup/compare/1.0.3...1.0.4
 [1.0.3]: https://github.com/thinkjrs/cutup/compare/1.0.2...1.0.3
 [1.0.2]: https://github.com/thinkjrs/cutup/compare/1.0.1...1.0.2
 [1.0.1]: https://github.com/thinkjrs/cutup/compare/1.0.0...1.0.1
