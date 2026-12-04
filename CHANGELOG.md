@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
   on its frontier and in its target-volatility search, with the variance's quadratic form from
   `measures/` and a target return labeled as one. So does rebalancing to a target return, gross
   or net of costs. No result changes.
+- **Long-only max Sharpe and max diversification build their problem the same way:** the
+  least variance subject to `aᵀy = 1` and `y ≥ 0`, which they share. Risk parity's has been
+  built this way since 1.0.4, and long-short max Sharpe is a closed form. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
