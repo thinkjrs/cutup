@@ -334,6 +334,19 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     #[test]
+    fn the_problems_linear_term_is_negative_zero() {
+        // The active set negates it to the +0 min variance has always been solved with, so that
+        // the solvers' arithmetic is the same to the sign of every zero. No result here tells
+        // the two zeros apart, so the sign is checked itself.
+        let problem = problem(&dmatrix![2.0, 0.5; 0.5, 1.0], Constraints::none(2));
+        let linear = &problem.objective.linear;
+        assert!(
+            linear.iter().all(|c| *c == 0.0 && c.is_sign_negative()),
+            "{linear}"
+        );
+    }
+
+    #[test]
     fn test_long_short_min_variance() {
         let prices = dmatrix![
             100.0, 200.0, 300.0;
