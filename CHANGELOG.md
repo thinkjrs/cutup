@@ -29,6 +29,9 @@ All notable changes to this project are documented here. The format follows
 - **Long-only max Sharpe and max diversification build their problem the same way:** the
   least variance subject to `aᵀy = 1` and `y ≥ 0`, which they share. Risk parity's has been
   built this way since 1.0.4, and long-short max Sharpe is a closed form. No result changes.
+- **Min CVaR and min MAD build their dual program the same way,** its rows labeled as the
+  formulation's, and the simplex method solves it directly. Min CDaR's cutting planes have
+  taken their problem this way since 1.0.4. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
