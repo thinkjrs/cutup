@@ -16,7 +16,7 @@ mod turnover;
 use crate::CutupError;
 use crate::problem::{Constraints, Objective, Problem};
 use factor::{Factoring, solve_factored};
-use kkt::{Units, checked, solve_noisy_kkt, step_noise};
+use kkt::{Solution, Units, checked, solve_noisy_kkt, step_noise};
 use nalgebra::{DMatrix, DVector};
 use slacks::{
     Slacked, meets_rows, scales_with_slacks, split_slacks, with_slack_steps, with_slacks,
@@ -142,6 +142,29 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
         Some(cap) => solve_turnover_capped(q, &c, e, b, &bounds, (kinks, cap), start),
         None => solve_piecewise(q, &c, e, b, &bounds, kinks, start),
     }
+}
+
+/// The minimum of `problem`'s quadratic and linear terms subject to its equalities alone, and
+/// the equalities' multipliers, by [`solve_kkt`]: its bounds, rows, kinks and cap are left out.
+/// For a problem with none of them, such as a long-short portfolio's, that's its optimum.
+///
+/// # Errors
+///
+/// As for [`solve_kkt`], whose `Ok(None)` means the terms have no minimum on the equalities.
+pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, CutupError> {
+    let n = problem.variables();
+    let objective = &problem.objective;
+    let zeros;
+    let q = match &objective.quadratic {
+        Some(q) => q,
+        None => {
+            zeros = DMatrix::zeros(n, n);
+            &zeros
+        }
+    };
+    let equalities = &problem.constraints.equalities;
+    // The solve minimizes `½xᵀQx − cᵀx`.
+    solve_kkt(q, &-&objective.linear, &equalities.e, &equalities.b)
 }
 
 /// Solves `minimize ½ xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b and l ≤ x ≤ u`, and the
@@ -673,6 +696,26 @@ mod tests {
         let (x, lambda) = solve_kkt(&k, &c, &e, &b).unwrap().unwrap();
         assert_close(&(&k * &x + &e * &lambda), &c, 1e-14);
         assert_close(&(e.transpose() * &x), &b, 1e-14);
+    }
+
+    #[test]
+    fn the_equalities_alone_minimize_the_problem_forms_objective() {
+        // Minimize x₀² + ½x₁² + x₀ − x₁ subject to x₀ + x₁ = 1: stationarity gives
+        // 2x₀ + 1 = x₁ − 1, so x = (−1/3, 4/3) with the budget's multiplier −1/3. With the
+        // linear term's sign the other way the minimum would be (1, 0). The bounds, a kink and a
+        // cap, all of which x breaks, are left out.
+        let mut objective = Objective::quadratic(dmatrix![2.0, 0.0; 0.0, 1.0], dvector![1.0, -1.0]);
+        objective.kinks = Some(Kinks {
+            at: dvector![0.5, 0.5],
+            slopes: dvector![1.0, 1.0],
+        });
+        let mut constraints = Constraints::bounds(dvector![0.0, 0.0], dvector![1.0, 1.0]);
+        constraints.equalities = crate::problem::Equalities::budget(2);
+        constraints.turnover = Some(0.1);
+        let problem = Problem::new(objective, constraints);
+        let (x, lambda) = solve_equalities(&problem).unwrap().unwrap();
+        assert_close(&x, &dvector![-1.0 / 3.0, 4.0 / 3.0], 1e-15);
+        assert_close(&lambda, &dvector![-1.0 / 3.0], 1e-15);
     }
 
     #[test]

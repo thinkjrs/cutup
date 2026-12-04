@@ -1,8 +1,11 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
-use super::long_only_weights;
+use super::within_bounds;
+use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
+use crate::problem::{Constraints, Equalities, Objective, Problem};
+use crate::solver::active_set;
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
 };
@@ -279,19 +282,29 @@ impl Returns {
     }
 }
 
+/// Min variance's problem: minimize `½wᵀΣw` over portfolios summing to 1, within
+/// `constraints`.
+///
+/// Its linear term is `−0` in each entry. The active set minimizes `½xᵀQx − cᵀx`, so it
+/// negates that to the `+0` min variance has always been solved with, and the solvers'
+/// arithmetic is the same to the sign of every zero.
+fn problem(cov: &DMatrix<f64>, mut constraints: Constraints) -> Problem {
+    let n = cov.ncols();
+    constraints.equalities = Equalities::budget(n);
+    Problem::new(
+        Objective::quadratic(cov.clone(), -DVector::zeros(n)),
+        constraints,
+    )
+}
+
 /// The long-short minimum variance portfolio. It always exists, since `wᵀΣw ≥ 0` on the
 /// budget's plane and full investment is always feasible, so failing to find one is
 /// numerical.
 pub(super) fn min_variance(cov: &DMatrix<f64>) -> Result<DVector<f64>, CutupError> {
-    let n = cov.ncols();
-    Ok(qp::solve_kkt(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_element(n, 1, 1.0),
-        &DVector::from_element(1, 1.0),
-    )?
-    .ok_or(CutupError::SingularCovariance)?
-    .0)
+    let problem = problem(cov, Constraints::none(cov.ncols()));
+    Ok(active_set::solve_equalities(&problem)?
+        .ok_or(CutupError::SingularCovariance)?
+        .0)
 }
 
 /// The minimum variance portfolio within resolved `bounds`.
@@ -299,19 +312,13 @@ pub(super) fn bounded_min_variance(
     cov: &DMatrix<f64>,
     bounds: &qp::Bounds,
 ) -> Result<DVector<f64>, CutupError> {
-    let n = cov.ncols();
     // Without groups, from a point strictly inside the bounds, the solver's first step is to
     // the unconstrained minimum variance portfolio; with the default bounds it's equal
     // weights. With groups, from a vertex that meets them.
     let start = feasible_start(bounds)?;
-    Ok(DVector::from_vec(long_only_weights(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_element(n, 1, 1.0),
-        &DVector::from_element(1, 1.0),
-        bounds,
-        start,
-    )?))
+    let problem = problem(cov, constraints::bounds::constraints(bounds));
+    let weights = active_set::solve(&problem, start)?;
+    Ok(DVector::from_vec(within_bounds(weights.as_slice(), bounds)))
 }
 
 #[cfg(test)]
@@ -325,6 +332,19 @@ mod tests {
     use nalgebra::dmatrix;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn the_problems_linear_term_is_negative_zero() {
+        // The active set negates it to the +0 min variance has always been solved with, so that
+        // the solvers' arithmetic is the same to the sign of every zero. No result here tells
+        // the two zeros apart, so the sign is checked itself.
+        let problem = problem(&dmatrix![2.0, 0.5; 0.5, 1.0], Constraints::none(2));
+        let linear = &problem.objective.linear;
+        assert!(
+            linear.iter().all(|c| *c == 0.0 && c.is_sign_negative()),
+            "{linear}"
+        );
+    }
 
     #[test]
     fn test_long_short_min_variance() {

@@ -36,6 +36,14 @@ impl Constraints {
             turnover: None,
         }
     }
+
+    /// No constraints on `n` variables: each is free, within `−∞` and `∞`.
+    pub(crate) fn none(n: usize) -> Self {
+        Constraints::bounds(
+            DVector::from_element(n, f64::NEG_INFINITY),
+            DVector::from_element(n, f64::INFINITY),
+        )
+    }
 }
 
 /// `Eᵀx = b`: one equality for each column of `e`, with its origin.
@@ -56,6 +64,15 @@ impl Equalities {
             e: DMatrix::zeros(n, 0),
             b: DVector::zeros(0),
             origins: Vec::new(),
+        }
+    }
+
+    /// The budget alone, `1ᵀx = 1`, on `n` variables.
+    pub(crate) fn budget(n: usize) -> Self {
+        Equalities {
+            e: DMatrix::from_element(n, 1, 1.0),
+            b: DVector::from_element(1, 1.0),
+            origins: vec![Origin::Budget],
         }
     }
 }
