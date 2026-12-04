@@ -1,6 +1,7 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
-use super::long_only_weights;
+use super::within_bounds;
+use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
 use crate::problem::{Constraints, Equalities, Objective, Problem};
@@ -311,19 +312,13 @@ pub(super) fn bounded_min_variance(
     cov: &DMatrix<f64>,
     bounds: &qp::Bounds,
 ) -> Result<DVector<f64>, CutupError> {
-    let n = cov.ncols();
     // Without groups, from a point strictly inside the bounds, the solver's first step is to
     // the unconstrained minimum variance portfolio; with the default bounds it's equal
     // weights. With groups, from a vertex that meets them.
     let start = feasible_start(bounds)?;
-    Ok(DVector::from_vec(long_only_weights(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_element(n, 1, 1.0),
-        &DVector::from_element(1, 1.0),
-        bounds,
-        start,
-    )?))
+    let problem = problem(cov, constraints::bounds::constraints(bounds));
+    let weights = active_set::solve(&problem, start)?;
+    Ok(DVector::from_vec(within_bounds(weights.as_slice(), bounds)))
 }
 
 #[cfg(test)]
