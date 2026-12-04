@@ -17,10 +17,11 @@
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::measures::Scenarios;
 use crate::methods::within_bounds;
-use crate::problem::{Equalities, Objective, Origin, Problem};
+use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
 #[cfg(test)]
 use crate::solver::cuts::Master;
-use crate::{CutupError, Returns, WeightBounds, constraints, lp, qp};
+use crate::solver::simplex::{self, Outcome, Start};
+use crate::{CutupError, Returns, WeightBounds, constraints, qp};
 use nalgebra::{DMatrix, DVector};
 
 /// The portfolios a min-max method chooses from: within its bounds and groups, with its
@@ -75,7 +76,7 @@ impl Portfolios {
     /// method scales its returns by so that they're near 1 next to the bounds and the budget,
     /// which don't scale. The target return is scaled by it here, and the worst case unscaled.
     /// Each `zₜ` lies within the form's weighting, and with its budget the `zₜ` sum to 1. The
-    /// periods in its start begin their `zₜ` at its upper bound: see [`lp::solve_from`].
+    /// periods in its start begin their `zₜ` at its upper bound: see [`Start::Cold`].
     ///
     /// # Errors
     ///
@@ -130,16 +131,21 @@ impl Portfolios {
         if *budget {
             b[n] = 1.0;
         }
-        let (c, lower, upper) = (
-            DVector::from_vec(dual.cost),
-            DVector::from_vec(dual.lower),
-            DVector::from_vec(dual.upper),
-        );
+        // Its rows are the formulation's: an asset's each, whose multiplier is its weight, and
+        // the weighting's budget.
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: a.transpose(),
+                b,
+                origins: vec![Origin::Formulation; a.nrows()],
+            },
+            ..Constraints::bounds(DVector::from_vec(dual.lower), DVector::from_vec(dual.upper))
+        };
+        let problem = Problem::new(Objective::linear(DVector::from_vec(dual.cost)), constraints);
 
         // The portfolio is feasible and the worst case is bounded below on it, so the dual has
         // an optimum.
-        let lp::Outcome::Optimal(solution) = lp::solve_from(&c, &a, &b, &lower, &upper, start)?
-        else {
+        let (Outcome::Optimal(solution), _) = simplex::solve(&problem, Start::Cold(start))? else {
             return Err(CutupError::NotConverged);
         };
         let weights = within_bounds(&solution.y.as_slice()[..n], bounds);
