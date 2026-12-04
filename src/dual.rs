@@ -265,7 +265,7 @@ mod tests {
         let unit = unit_scale(data.returns.amax());
         assert_eq!(unit, 16.0);
         let beta = 0.8;
-        let cap = crate::cvar::tail_weight(beta, 30).unwrap();
+        let cap = crate::measures::tail::tail_weight(beta, 30).unwrap();
         let losses = (&data.returns * unit).transpose().map(|r| -r);
         let portfolios = Portfolios::new(&data, &WeightBounds::default(), None).unwrap();
         let (weights, worst) = portfolios

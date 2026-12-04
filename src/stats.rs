@@ -1,7 +1,8 @@
 //! [`PortfolioStats`]: the expected return, risk and risk split of a portfolio, from
 //! [`Returns::stats`].
 
-use crate::cvar::{tail_loss, tail_weight};
+use crate::measures::drawdowns::drawdowns;
+use crate::measures::tail::{tail_loss, tail_weight};
 use crate::{CovarianceConfig, CutupError, Returns, Weights};
 use nalgebra::{DMatrix, DVector};
 
@@ -380,18 +381,6 @@ impl PortfolioStats {
             self.exponent.max(binary_exponent(value.abs()))
         }
     }
-}
-
-/// The drawdown after each period of `returns`: how far their running sum, from 0 before the
-/// first, is below its highest so far.
-fn drawdowns(returns: &[f64]) -> impl Iterator<Item = f64> + '_ {
-    let mut sum = 0.0f64;
-    let mut peak = 0.0f64;
-    returns.iter().map(move |r| {
-        sum += r;
-        peak = peak.max(sum);
-        peak - sum
-    })
 }
 
 impl Returns {

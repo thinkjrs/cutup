@@ -177,6 +177,7 @@ mod expected_returns;
 mod kkt;
 mod lp;
 mod mad;
+mod measures;
 mod methods;
 mod problem;
 mod qp;
