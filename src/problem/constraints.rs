@@ -75,6 +75,15 @@ impl Equalities {
             origins: vec![Origin::Budget],
         }
     }
+
+    /// The budget and a target return: `1ᵀx = 1` and `μᵀx = target`.
+    pub(crate) fn target_return(mu: &DVector<f64>, target: f64) -> Self {
+        Equalities {
+            e: DMatrix::from_columns(&[DVector::from_element(mu.len(), 1.0), mu.clone()]),
+            b: DVector::from_vec(vec![1.0, target]),
+            origins: vec![Origin::Budget, Origin::TargetReturn],
+        }
+    }
 }
 
 /// `lᵣ ≤ Aᵀx ≤ uᵣ`: two-sided limits on linear combinations of the variables, one for each

@@ -4,6 +4,9 @@ use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
+use crate::measures::variance;
+use crate::problem::{Constraints, Equalities, Origin, Problem};
+use crate::solver::active_set;
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
@@ -582,14 +585,10 @@ impl Returns {
 
         let weights = match objective {
             Objective::RiskAversion(gamma) => {
-                qp::solve_kkt(
-                    &(cov * gamma),
-                    &mu,
-                    &DMatrix::from_element(n, 1, 1.0),
-                    &DVector::from_element(1, 1.0),
-                )?
-                .ok_or(CutupError::Unbounded)?
-                .0
+                let problem = utility(cov * gamma, &mu, Constraints::none(n));
+                active_set::solve_equalities(&problem)?
+                    .ok_or(CutupError::Unbounded)?
+                    .0
             }
             Objective::TargetReturn(target) => target_return(&cov, &mu, target)?,
             Objective::TargetVolatility(sigma) => target_volatility(&cov, &mu, sigma)?,
@@ -1036,21 +1035,28 @@ fn volatility_floor(risk: &Risk, w: &DVector<f64>, sigma: f64) -> Result<f64, Cu
     Ok(target.max(floor))
 }
 
+/// Mean-variance's problem at a risk aversion: minimize `½wᵀQw − μᵀw` over portfolios summing
+/// to 1 within `constraints`, `Q` being the covariance times the risk aversion. Its linear term
+/// is `−μ`, which the active set negates back.
+fn utility(q: DMatrix<f64>, mu: &DVector<f64>, mut constraints: Constraints) -> Problem {
+    constraints.equalities = Equalities::budget(mu.len());
+    Problem::new(crate::problem::Objective::quadratic(q, -mu), constraints)
+}
+
 /// The long-short portfolio with the least variance at expected return `target`.
 fn target_return(
     cov: &DMatrix<f64>,
     mu: &DVector<f64>,
     target: f64,
 ) -> Result<DVector<f64>, CutupError> {
-    let n = cov.ncols();
-    Ok(qp::solve_kkt(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu.clone()]),
-        &DVector::from_vec(vec![1.0, target]),
-    )?
-    .ok_or(CutupError::DegenerateExpectedReturns)?
-    .0)
+    let constraints = Constraints {
+        equalities: Equalities::target_return(mu, target),
+        ..Constraints::none(cov.ncols())
+    };
+    let least = variance::least(cov, constraints);
+    Ok(active_set::solve_equalities(&least)?
+        .ok_or(CutupError::DegenerateExpectedReturns)?
+        .0)
 }
 
 /// The portfolio within `bounds` with the least variance at expected return `target`, `range`
@@ -1086,13 +1092,17 @@ fn target_volatility(
     let target = volatility_floor(&risk, &minimum, sigma)?;
     // The direction z adding one unit of expected return with the least variance. Σw₀ is a
     // multiple of 1 and 1ᵀz = 0, so z is uncorrelated with w₀. There's none when every
-    // expected return is the same: then w₀ is as good as any portfolio.
-    let Some((direction, _)) = qp::solve_kkt(
-        cov,
-        &DVector::zeros(n),
-        &DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu.clone()]),
-        &DVector::from_vec(vec![0.0, 1.0]),
-    )?
+    // expected return is the same: then w₀ is as good as any portfolio. Its equalities are the
+    // formulation's, standing for no constraint of the portfolio's.
+    let constraints = Constraints {
+        equalities: Equalities {
+            e: DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu.clone()]),
+            b: DVector::from_vec(vec![0.0, 1.0]),
+            origins: vec![Origin::Formulation; 2],
+        },
+        ..Constraints::none(n)
+    };
+    let Some((direction, _)) = active_set::solve_equalities(&variance::least(cov, constraints))?
     else {
         return Ok(minimum);
     };
