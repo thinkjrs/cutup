@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The constraints move to `constraints/`,** inside the crate: `WeightBounds` and their
+  resolution in `bounds.rs`, the feasible starts and the range of reachable returns in
+  `feasibility.rs`, and the trading terms in `trading.rs`. Resolved bounds give their part of
+  the problem form, each group's row labeled as that group, which the solvers' wrappers and
+  CDaR's cutting planes take from them. No result changes.
+
 ## [1.0.4] - 2026-12-03
 
 The solvers move into `solver/` and take one problem form, beside a fix for a linear
