@@ -251,8 +251,7 @@ pub(crate) fn rebalance_to_target(
     let (
         cov,
         TargetProblem {
-            e,
-            b,
+            equalities,
             bounds,
             start,
         },
@@ -263,17 +262,15 @@ pub(crate) fn rebalance_to_target(
         }
         None => {
             let cov = cov()?;
-            let e = DMatrix::from_columns(&[DVector::from_element(n, 1.0), mu]);
-            let b = DVector::from_vec(vec![1.0, target]);
-            let start = qp::solve_kkt(&cov, &DVector::zeros(n), &e, &b)?
+            let equalities = Equalities::target_return(&mu, target);
+            let start = qp::solve_kkt(&cov, &DVector::zeros(n), &equalities.e, &equalities.b)?
                 .ok_or(CutupError::DegenerateExpectedReturns)?
                 .0;
             let bounds = unbounded(n);
             (
                 cov,
                 TargetProblem {
-                    e,
-                    b,
+                    equalities,
                     bounds,
                     start,
                 },
@@ -283,10 +280,10 @@ pub(crate) fn rebalance_to_target(
     // With only the budget, as at an end of the range, the closed form gives the least.
     let minimum = if cap.is_infinite() {
         0.0
-    } else if e.ncols() == 1 {
+    } else if equalities.e.ncols() == 1 {
         minimum_turnover(&current, &bounds)?
     } else {
-        least_turnover(&current, &e, &b, &bounds)?
+        least_turnover(&current, &equalities.e, &equalities.b, &bounds)?
     };
     // A cap at the least turnover leaves only the portfolios that reach it, which the solver
     // finds only to the rounding of the target's constraint, a little worse than the linear
@@ -312,8 +309,8 @@ pub(crate) fn rebalance_to_target(
     let weights = qp::solve_turnover_capped(
         &q,
         &c,
-        &e,
-        &b,
+        &equalities.e,
+        &equalities.b,
         &bounds,
         (&kinks, cap.max(minimum + rounding)),
         start,

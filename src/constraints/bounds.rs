@@ -915,9 +915,12 @@ mod tests {
     fn test_a_target_at_an_end_needs_only_the_budget() {
         let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
         let mu = dvector![0.1, 0.2, 0.3];
-        for (target, columns) in [(0.1, 1), (0.3, 1), (0.2, 2)] {
+        let budget = vec![Origin::Budget];
+        let both = vec![Origin::Budget, Origin::TargetReturn];
+        for (target, origins) in [(0.1, &budget), (0.3, &budget), (0.2, &both)] {
             let problem = ReturnRange::target_problem(&mu, unit.clone(), target).unwrap();
-            assert_eq!(problem.e.ncols(), columns, "{target}");
+            assert_eq!(&problem.equalities.origins, origins, "{target}");
+            assert_eq!(problem.equalities.e.ncols(), origins.len(), "{target}");
         }
     }
 
@@ -1362,12 +1365,12 @@ mod tests {
             .unwrap();
         let mu = dvector![1.0, 2.0, 3.0];
         let problem = ReturnRange::target_problem(&mu, bounds.clone(), 2.1).unwrap();
-        assert_eq!(problem.e.ncols(), 2);
+        assert_eq!(problem.equalities.e.ncols(), 2);
         assert!((mu.dot(&problem.start) - 2.1).abs() < 1e-15);
         assert!(meets(&bounds, &problem.start, 1e-15));
         // At the top, the face, with only the budget.
         let top = ReturnRange::target_problem(&mu, bounds, 2.6).unwrap();
-        assert_eq!(top.e.ncols(), 1);
+        assert_eq!(top.equalities.e.ncols(), 1);
     }
 
     #[test]

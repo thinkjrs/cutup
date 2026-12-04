@@ -634,8 +634,8 @@ impl Returns {
         long_only_weights(
             &cov,
             &DVector::zeros(cov.ncols()),
-            &problem.e,
-            &problem.b,
+            &problem.equalities.e,
+            &problem.equalities.b,
             &problem.bounds,
             problem.start,
         )
@@ -1072,8 +1072,8 @@ fn bounded_target_return(
     Ok(DVector::from_vec(long_only_weights(
         cov,
         &DVector::zeros(cov.ncols()),
-        &problem.e,
-        &problem.b,
+        &problem.equalities.e,
+        &problem.equalities.b,
         &problem.bounds,
         problem.start,
     )?))
