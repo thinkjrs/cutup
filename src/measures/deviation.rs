@@ -46,9 +46,9 @@ pub(crate) fn scenarios(returns: &DMatrix<f64>, tau: Option<f64>) -> Scenarios {
     }
 }
 
-/// The periods whose `zₜ` start at their upper bound in [`MinMad`](crate::MinMad)'s program: those where
-/// equal weights deviate upward, or fall short of the threshold, the column of `scenarios`
-/// summing to more than 0.
+/// The periods whose `zₜ` start at their upper bound in [`MinMad`](crate::MinMad)'s program:
+/// those where equal weights deviate upward, or fall short of the threshold, the column of
+/// `scenarios` summing to more than 0.
 ///
 /// Every asset row has a right-hand side of 0, so starting every `zₜ` at its lower bound, 0
 /// for the shortfall, leaves those rows without a residual: a degenerate start, which the

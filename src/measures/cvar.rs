@@ -28,9 +28,9 @@ pub(crate) fn scenarios(returns: &DMatrix<f64>, cap: f64) -> Scenarios {
     }
 }
 
-/// The scenarios whose `zₜ` start at `cap` in [`MinCvar`](crate::MinCvar)'s LP: those where the equal-weight
-/// portfolio loses most, worst first, as many as the whole number nearest `1/cap`, and at least
-/// one.
+/// The scenarios whose `zₜ` start at `cap` in [`MinCvar`](crate::MinCvar)'s LP: those where
+/// the equal-weight portfolio loses most, worst first, as many as the whole number nearest
+/// `1/cap`, and at least one.
 ///
 /// Every asset row of the LP has `b = 0`, so starting every `zₜ` at 0 leaves all those rows
 /// without a residual: a degenerate start, which the LP leaves only by widening its bounds,
