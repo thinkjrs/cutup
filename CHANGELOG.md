@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   labeled as one, and the active set solves it directly, long-short by its equality-constrained
   solve. Rebalancing, for min variance and mean-variance alike, adds the trading terms to its
   problem: the costs as kinks at the current weights, and the turnover cap. No result changes.
+- **Mean-variance builds its problems the same way,** at a risk aversion, at a target return,
+  on its frontier and in its target-volatility search, with the variance's quadratic form from
+  `measures/` and a target return labeled as one. So does rebalancing to a target return, gross
+  or net of costs. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
