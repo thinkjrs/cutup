@@ -164,9 +164,9 @@ macro_rules! turnover_setters {
 mod allocation;
 mod asset;
 mod black_litterman;
-mod bounds;
 mod cdar;
 mod cluster;
+mod constraints;
 mod covariance;
 mod cvar;
 mod dual;
@@ -190,15 +190,14 @@ mod stats;
 mod test_support;
 #[cfg(all(test, feature = "ts-rs"))]
 mod ts_bindings;
-mod turnover;
 mod weights;
 
 pub use allocation::Allocation;
 pub use asset::{Asset, PerAsset};
 pub use black_litterman::{BlackLitterman, View};
-pub use bounds::WeightBounds;
 pub use cdar::MinCdar;
 pub use cluster::Linkage;
+pub use constraints::WeightBounds;
 pub use covariance::{CovarianceConfig, ShrinkageTarget};
 pub use cvar::MinCvar;
 pub use error::CutupError;

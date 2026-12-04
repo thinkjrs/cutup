@@ -2,12 +2,11 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
-use crate::bounds::{ReturnRange, feasible_start};
+use crate::constraints::bounds::{ReturnRange, feasible_start};
+use crate::constraints::trading::{self, Costs, Trading};
 use crate::stats::{binary_exponent, pow2_scaled};
-use crate::turnover::{Costs, Trading};
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
-    turnover,
 };
 use nalgebra::{DMatrix, DVector};
 
@@ -521,7 +520,7 @@ impl Allocation for MeanVariance {
                 Objective::RiskAversion(gamma) => {
                     let mu = data.expected_returns(expected_returns.as_ref())?;
                     let q = || Ok(covariance()? * gamma);
-                    turnover::rebalance(data, q, mu, self.bounds.as_ref(), &self.trading, 2.0)
+                    trading::rebalance(data, q, mu, self.bounds.as_ref(), &self.trading, 2.0)
                 }
                 Objective::TargetVolatility(_) => {
                     unreachable!("a target volatility with trading settings is rejected above")
@@ -533,7 +532,7 @@ impl Allocation for MeanVariance {
                     let cap = self.trading.max_turnover.unwrap_or(f64::INFINITY);
                     let bounds = self.bounds.as_ref();
                     if self.trading.costs.is_some() {
-                        turnover::rebalance_to_net_target(
+                        trading::rebalance_to_net_target(
                             data,
                             covariance,
                             mu,
@@ -543,7 +542,7 @@ impl Allocation for MeanVariance {
                             cap,
                         )
                     } else {
-                        turnover::rebalance_to_target(
+                        trading::rebalance_to_target(
                             data,
                             covariance,
                             mu,

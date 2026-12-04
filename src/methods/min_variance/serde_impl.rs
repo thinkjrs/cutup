@@ -8,8 +8,8 @@
 //! `turnover_penalty`. `{}` is [`MinVariance::default`].
 
 use super::MinVariance;
+use crate::constraints::trading::Trading;
 use crate::serde_support::{bounds_of, finite, is_default, long_only_fields, object};
-use crate::turnover::Trading;
 use crate::{CovarianceConfig, PerAsset, WeightBounds};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::ops::Not;

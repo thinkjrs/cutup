@@ -2,7 +2,7 @@
 //! mean-variance.
 
 use crate::asset::check_values;
-use crate::bounds::{ReturnRange, TargetProblem, feasible_start};
+use crate::constraints::bounds::{ReturnRange, TargetProblem, feasible_start};
 use crate::methods::{normalized, within_bounds};
 use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights, lp, qp};
 use nalgebra::{DMatrix, DVector};

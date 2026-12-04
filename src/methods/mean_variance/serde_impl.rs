@@ -10,8 +10,8 @@
 //! `max_turnover`, `turnover_penalty`, and `transaction_costs` or `transaction_costs_per_asset`.
 
 use super::{FrontierPoint, MeanVariance, Objective};
+use crate::constraints::trading::{Costs, Trading};
 use crate::serde_support::{bounds_of, finite, is_default, long_only_fields, object};
-use crate::turnover::{Costs, Trading};
 use crate::{CovarianceConfig, PerAsset, WeightBounds, Weights};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

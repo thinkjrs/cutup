@@ -1,11 +1,10 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
 use super::long_only_weights;
-use crate::bounds::feasible_start;
-use crate::turnover::Trading;
+use crate::constraints::bounds::feasible_start;
+use crate::constraints::trading::{self, Trading};
 use crate::{
     Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
-    turnover,
 };
 use nalgebra::{DMatrix, DVector};
 
@@ -242,7 +241,7 @@ impl MinVariance {
 impl Allocation for MinVariance {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         if self.trading.first_setting().is_some() {
-            return turnover::rebalance(
+            return trading::rebalance(
                 data,
                 || data.adjusted_covariance(&self.covariance),
                 DVector::zeros(data.labels().len()),
