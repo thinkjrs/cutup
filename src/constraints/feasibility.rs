@@ -2,8 +2,9 @@
 //! range of expected returns the portfolios within them reach, with the program the simplex
 //! method finds both from.
 
-use crate::problem::{Constraints, Equalities};
-use crate::{CutupError, lp, qp};
+use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::simplex::{self, Outcome, Start};
+use crate::{CutupError, qp};
 use nalgebra::{DMatrix, DVector};
 
 /// A portfolio summing to 1 within resolved `bounds`, to start the solver from:
@@ -35,10 +36,12 @@ pub(crate) fn feasible_start(bounds: &qp::Bounds) -> Result<DVector<f64>, CutupE
 
 /// The linear program over the weights `w`, then each group's total `tⱼ`: `1ᵀw = 1`, then
 /// `μᵀw = ρ` for a target `(μ, ρ)` if there's one, then `aⱼᵀw − tⱼ = 0` for each group, with the
-/// weights within resolved bounds and the totals within the groups' limits.
+/// weights within resolved bounds and the totals within the groups' limits. Its rows are
+/// labeled as the budget, the target return and each group.
 struct Program {
     a: DMatrix<f64>,
     b: DVector<f64>,
+    origins: Vec<Origin>,
     lower: DVector<f64>,
     upper: DVector<f64>,
 }
@@ -50,12 +53,15 @@ impl Program {
         let first = 1 + usize::from(target.is_some());
         let mut a = DMatrix::zeros(first + r, n + r);
         let mut b = DVector::zeros(first + r);
+        let mut origins = vec![Origin::Budget];
         a.row_mut(0).columns_mut(0, n).fill(1.0);
         b[0] = 1.0;
         if let Some((mu, rho)) = target {
             a.view_mut((1, 0), (1, n)).copy_from(&mu.transpose());
             b[1] = rho;
+            origins.push(Origin::TargetReturn);
         }
+        origins.extend((0..r).map(Origin::Group));
         a.view_mut((first, 0), (r, n))
             .copy_from(&rows.a.transpose());
         a.view_mut((first, n), (r, r)).fill_diagonal(-1.0);
@@ -65,20 +71,31 @@ impl Program {
         Program {
             a,
             b,
+            origins,
             lower: both(&bounds.lower, &rows.lower),
             upper: both(&bounds.upper, &rows.upper),
         }
     }
 
-    fn solve(&self, cost: &DVector<f64>) -> Result<lp::Outcome, CutupError> {
-        lp::solve(cost, &self.a, &self.b, &self.lower, &self.upper)
+    /// The program at `cost`, from scratch.
+    fn solve(&self, cost: &DVector<f64>) -> Result<Outcome, CutupError> {
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: self.a.transpose(),
+                b: self.b.clone(),
+                origins: self.origins.clone(),
+            },
+            ..Constraints::bounds(self.lower.clone(), self.upper.clone())
+        };
+        let problem = Problem::new(Objective::linear(cost.clone()), constraints);
+        Ok(simplex::solve(&problem, Start::Cold(&[]))?.0)
     }
 
     /// The `n` weights of a vertex of this program, from the simplex method with no objective,
     /// or `None` if it has none. With no objective, nothing is unbounded.
     fn vertex(&self, n: usize) -> Result<Option<DVector<f64>>, CutupError> {
         Ok(match self.solve(&DVector::zeros(self.a.ncols()))? {
-            lp::Outcome::Optimal(solution) => Some(solution.x.rows(0, n).into_owned()),
+            Outcome::Optimal(solution) => Some(solution.x.rows(0, n).into_owned()),
             _ => None,
         })
     }
@@ -105,7 +122,7 @@ impl Program {
         let (n, columns) = (mu.len(), self.a.ncols());
         let sign = if highest { -1.0 } else { 1.0 };
         let cost = DVector::from_fn(columns, |j, _| if j < n { sign * mu[j] } else { 0.0 });
-        let lp::Outcome::Optimal(solution) = self.solve(&cost)? else {
+        let Outcome::Optimal(solution) = self.solve(&cost)? else {
             return Err(CutupError::InfeasibleGroups { group: None });
         };
         let x = &solution.x;
