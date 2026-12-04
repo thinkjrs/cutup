@@ -13,6 +13,11 @@ All notable changes to this project are documented here. The format follows
   `feasibility.rs`, and the trading terms in `trading.rs`. Resolved bounds give their part of
   the problem form, each group's row labeled as that group, which the solvers' wrappers and
   CDaR's cutting planes take from them. No result changes.
+- **The risk measures move to `measures/`,** inside the crate: the tail CVaR and CDaR share in
+  `tail.rs`, CVaR in `cvar.rs`, the MAD and the mean shortfall in `deviation.rs`, and the
+  drawdowns, with CDaR's cuts, in `drawdowns.rs`. Each gives its value, which the statistics
+  report, and the form a method minimizes it in: the scenarios of a min-max for CVaR and the
+  MAD, and cuts for CDaR. No result changes.
 
 ## [1.0.4] - 2026-12-03
 
