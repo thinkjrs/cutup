@@ -2,7 +2,8 @@
 //! assets.
 
 use crate::problem::{self, Constraints, Origin};
-use crate::{Asset, CutupError, PerAsset, asset, qp};
+use crate::solver::active_set;
+use crate::{Asset, CutupError, PerAsset, asset};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -257,7 +258,7 @@ impl WeightBounds {
     /// Checks the bounds for the assets `labels`, and returns them with each upper bound
     /// lowered to what the other assets' lower bounds leave room for, `1 − Σⱼ≠ᵢ lⱼ`. That
     /// doesn't change which portfolios are feasible, and makes every upper bound finite.
-    pub(crate) fn resolve(&self, labels: &[String]) -> Result<qp::Bounds, CutupError> {
+    pub(crate) fn resolve(&self, labels: &[String]) -> Result<active_set::Bounds, CutupError> {
         let n = labels.len();
         // Uniform bounds aren't any one asset's, so they're checked as settings.
         if let Limit::Uniform(l) = self.lower {
@@ -315,7 +316,7 @@ impl WeightBounds {
             upper[i].min(1.0 - (lower_sum - lower[i])).max(lower[i])
         });
         let rows = self.rows(labels, &lower, &upper)?;
-        Ok(qp::Bounds { lower, upper, rows })
+        Ok(active_set::Bounds { lower, upper, rows })
     }
 
     /// The groups as the solver's rows, for the assets `labels` within resolved `lower` and
@@ -330,7 +331,7 @@ impl WeightBounds {
         labels: &[String],
         lower: &DVector<f64>,
         upper: &DVector<f64>,
-    ) -> Result<qp::Rows, CutupError> {
+    ) -> Result<active_set::Rows, CutupError> {
         let (n, r) = (labels.len(), self.groups.len());
         let mut a = DMatrix::zeros(n, r);
         let (mut row_lower, mut row_upper) = (DVector::zeros(r), DVector::zeros(r));
@@ -383,7 +384,7 @@ impl WeightBounds {
                 u.max(least)
             };
         }
-        Ok(qp::Rows {
+        Ok(active_set::Rows {
             a,
             lower: row_lower,
             upper: row_upper,
@@ -394,7 +395,7 @@ impl WeightBounds {
 /// Resolved `bounds` as the problem form's constraints: each asset's bounds, and a row for each
 /// group, labeled as the group it is, in the order they were added. A method adds its budget,
 /// any target and its trading terms.
-pub(crate) fn constraints(bounds: &qp::Bounds) -> Constraints {
+pub(crate) fn constraints(bounds: &active_set::Bounds) -> Constraints {
     let rows = &bounds.rows;
     let mut constraints = Constraints::bounds(bounds.lower.clone(), bounds.upper.clone());
     constraints.rows = problem::Rows {
@@ -632,7 +633,7 @@ mod tests {
 
     #[test]
     fn test_interior_start_spreads_the_room_above_the_floors() {
-        let bounds = qp::Bounds::new(dvector![0.1, 0.0, 0.0], dvector![0.5, 1.0, 1.0]);
+        let bounds = active_set::Bounds::new(dvector![0.1, 0.0, 0.0], dvector![0.5, 1.0, 1.0]);
         // Room 2.4 for the 0.9 left above the floors: 0.375 of each asset's room.
         assert_weights_close(
             &Weights::from(interior_start(&bounds).as_slice().to_vec()),
@@ -640,13 +641,13 @@ mod tests {
             1e-15,
         );
         // With no room, the floors.
-        let fixed = qp::Bounds::new(dvector![0.5, 0.5], dvector![0.5, 0.5]);
+        let fixed = active_set::Bounds::new(dvector![0.5, 0.5], dvector![0.5, 0.5]);
         assert_eq!(interior_start(&fixed), dvector![0.5, 0.5]);
     }
 
     #[test]
     fn test_reachable_snaps_targets_within_rounding_of_an_end() {
-        let unit = qp::Bounds::new(dvector![0.0, 0.0], dvector![1.0, 1.0]);
+        let unit = active_set::Bounds::new(dvector![0.0, 0.0], dvector![1.0, 1.0]);
         // From 0 to 1. The top's portfolio earns 1, and the next asset 0, so its rounding is
         // 1e-12: a target exactly that far inside snaps to it. The bottom's earns exactly 0,
         // but a target just above it moves weight into the asset earning 1, so it's 1e-12 too.
@@ -661,7 +662,7 @@ mod tests {
         assert!(range.reachable(-2e-12).is_err());
         // With no asset left to move into, as when the bounds hold every asset at its cap,
         // only the end's own terms count.
-        let full = qp::Bounds::new(dvector![0.0, 0.0], dvector![0.5, 0.5]);
+        let full = active_set::Bounds::new(dvector![0.0, 0.0], dvector![0.5, 0.5]);
         let range = ReturnRange::new(&dvector![1.0, 3.0], &full).unwrap();
         assert_eq!(range.tolerances, (2e-12, 2e-12));
         // In a range within rounding, a target goes to the nearer end, and halfway to the top.
@@ -679,7 +680,7 @@ mod tests {
 
     #[test]
     fn test_each_end_rounds_by_its_own_portfolio() {
-        let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
+        let unit = active_set::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
         // The top holds only the second asset, so the first's −1e6 doesn't widen its rounding,
         // 2e-14. The bottom holds the first, so its rounding is 1e-6.
         let mu = dvector![-1e6, 0.02, 0.02 - 5e-7];
@@ -694,7 +695,7 @@ mod tests {
 
     /// The start [`ReturnRange::target_problem`] gives for `target`, checked to be within the
     /// bounds, sum to 1 and reach the target.
-    fn start(mu: &DVector<f64>, bounds: &qp::Bounds, target: f64) -> DVector<f64> {
+    fn start(mu: &DVector<f64>, bounds: &active_set::Bounds, target: f64) -> DVector<f64> {
         let problem = ReturnRange::target_problem(mu, bounds.clone(), target).unwrap();
         let w = problem.start;
         assert!((w.sum() - 1.0).abs() <= 1e-15, "{w:?}");
@@ -713,7 +714,7 @@ mod tests {
         // -0 and +0 are the same expected return, so they fill in column order, as any tie
         // does. `total_cmp` alone puts -0 first, and a target between them and the highest
         // would start in the second asset rather than the first.
-        let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
+        let unit = active_set::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
         for signs in [[-0.0, 0.0], [0.0, -0.0], [-0.0, -0.0]] {
             let signed = dvector![signs[0], signs[1], 0.01];
             assert_eq!(
@@ -726,7 +727,8 @@ mod tests {
 
     #[test]
     fn test_the_start_holds_only_assets_near_the_target() {
-        let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0, 1.0]);
+        let unit =
+            active_set::Bounds::new(dvector![0.0, 0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0, 1.0]);
         let mu = dvector![-1e6, 0.02, 0.0199995, 0.01];
         // Near the top, only the second and third assets; lower, the third and fourth; far
         // lower, the fourth and first. The first is held only where the target needs it.
@@ -738,14 +740,15 @@ mod tests {
         assert_eq!((w[1], w[2]), (0.0, 0.0));
         assert!((w[0] - 0.5).abs() < 1e-6);
         // With floors and caps, and still reaching the target.
-        let bounds = qp::Bounds::new(dvector![0.0, 0.1, 0.0, 0.2], dvector![0.5, 0.6, 0.15, 1.0]);
+        let bounds =
+            active_set::Bounds::new(dvector![0.0, 0.1, 0.0, 0.2], dvector![0.5, 0.6, 0.15, 1.0]);
         assert_eq!(start(&mu, &bounds, 0.016)[0], 0.0);
         start(&mu, &bounds, -1e5);
         // Means near f64::MAX don't overflow it.
         let huge = dvector![-f64::MAX, f64::MAX / 2.0, f64::MAX];
         let w = start(
             &huge,
-            &qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]),
+            &active_set::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]),
             f64::MAX * 0.75,
         );
         assert_eq!(w[0], 0.0);
@@ -753,8 +756,8 @@ mod tests {
 
     #[test]
     fn test_the_start_slides_the_budget_along_the_returns() {
-        let cap = qp::Bounds::new(DVector::zeros(4), DVector::from_element(4, 0.5));
-        let start = |mu: &DVector<f64>, bounds: &qp::Bounds, target: f64| {
+        let cap = active_set::Bounds::new(DVector::zeros(4), DVector::from_element(4, 0.5));
+        let start = |mu: &DVector<f64>, bounds: &active_set::Bounds, target: f64| {
             start(mu, bounds, target)
                 .iter()
                 .map(|w| (w * 1e12).round() / 1e12)
@@ -768,12 +771,12 @@ mod tests {
         assert_eq!(start(&mu, &cap, 1600.0), [0.45, 0.5, 0.05, 0.0]);
         // Tied expected returns are laid in column order.
         let tied = dvector![0.0, 1.0, 1.0, 2.0];
-        let unit = qp::Bounds::new(DVector::zeros(4), DVector::from_element(4, 1.0));
+        let unit = active_set::Bounds::new(DVector::zeros(4), DVector::from_element(4, 1.0));
         assert_eq!(start(&tied, &unit, 1.2), [0.0, 0.8, 0.0, 0.2]);
         assert_eq!(start(&tied, &unit, 0.5), [0.5, 0.0, 0.5, 0.0]);
         assert_eq!(start(&tied, &cap, 1.2), [0.0, 0.5, 0.3, 0.2]);
         // Uncapped, each asset's stretch is the budget left after the floors, here 0.6.
-        let floors = qp::Bounds::new(
+        let floors = active_set::Bounds::new(
             dvector![0.1, 0.1, 0.1, 0.1],
             DVector::from_element(4, f64::INFINITY),
         );
@@ -913,7 +916,7 @@ mod tests {
 
     #[test]
     fn test_a_target_at_an_end_needs_only_the_budget() {
-        let unit = qp::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
+        let unit = active_set::Bounds::new(dvector![0.0, 0.0, 0.0], dvector![1.0, 1.0, 1.0]);
         let mu = dvector![0.1, 0.2, 0.3];
         let budget = vec![Origin::Budget];
         let both = vec![Origin::Budget, Origin::TargetReturn];
@@ -1059,7 +1062,7 @@ mod tests {
     }
 
     /// Checks `w` sums to 1 and meets resolved `bounds`, groups included, to `tolerance`.
-    fn assert_feasible(w: &DVector<f64>, bounds: &qp::Bounds, tolerance: f64) {
+    fn assert_feasible(w: &DVector<f64>, bounds: &active_set::Bounds, tolerance: f64) {
         assert!((w.sum() - 1.0).abs() <= tolerance, "{w:?}");
         for i in 0..w.len() {
             assert!(bounds.lower[i] - tolerance <= w[i] && w[i] <= bounds.upper[i] + tolerance);
@@ -1116,10 +1119,10 @@ mod tests {
     fn test_a_start_meets_the_bounds_and_groups_to_within_rounding() {
         // Rounding of 0.25, so every value is exact: bounds of 0 to 0.5, and the first two
         // from 0.25 to 0.75 together.
-        let bounds = qp::Bounds {
+        let bounds = active_set::Bounds {
             lower: DVector::zeros(3),
             upper: DVector::from_element(3, 0.5),
-            rows: qp::Rows {
+            rows: active_set::Rows {
                 a: DMatrix::from_column_slice(3, 1, &[1.0, 1.0, 0.0]),
                 lower: dvector![0.25],
                 upper: dvector![0.75],
@@ -1569,7 +1572,7 @@ mod tests {
         // Raised from its floor of 0.195 to its cap of 0.751, the first weight would round to
         // 0.7510000000000001: l + (u − l) isn't u. The highest return's portfolio, and with it a
         // target there, would then be a hair past the cap.
-        let bounds = qp::Bounds::new(dvector![0.195, 0.0], dvector![0.751, 1.0]);
+        let bounds = active_set::Bounds::new(dvector![0.195, 0.0], dvector![0.751, 1.0]);
         let mu = dvector![0.002, 0.001];
         let range = ReturnRange::new(&mu, &bounds).unwrap();
         let Ends::Filled { weights, .. } = &range.ends else {
@@ -1592,7 +1595,7 @@ mod tests {
         // 0.055999999999999994, short of the cap, and pass for the next asset with room. The
         // bottom's rounding would then leave out the first asset's 616.5, which a target just
         // above the bottom moves weight into.
-        let bounds = qp::Bounds::new(dvector![0.0, 0.011, 0.0], dvector![1.0, 0.056, 1.0]);
+        let bounds = active_set::Bounds::new(dvector![0.0, 0.011, 0.0], dvector![1.0, 0.056, 1.0]);
         let mu = dvector![616.5, -0.001, 0.0];
         let range = ReturnRange::new(&mu, &bounds).unwrap();
         let Ends::Filled { weights, .. } = &range.ends else {
@@ -1609,7 +1612,7 @@ mod tests {
         // it, which the eleventh asset is raised by. As the top's margin, its −1e6, which a
         // target just below the top moves weight into, would be left out of the rounding.
         let n = 11;
-        let bounds = qp::Bounds::new(DVector::zeros(n), DVector::from_element(n, 0.1));
+        let bounds = active_set::Bounds::new(DVector::zeros(n), DVector::from_element(n, 0.1));
         let mu = DVector::from_fn(n, |i, _| {
             if i == 10 {
                 -1e6
@@ -1650,7 +1653,7 @@ mod tests {
         let ulp = f64::EPSILON;
         let mu = dvector![0.03, 0.02, 0.01];
         let margin = |left: f64| {
-            let bounds = qp::Bounds::new(DVector::zeros(3), dvector![0.5, 0.5 - left, 1.0]);
+            let bounds = active_set::Bounds::new(DVector::zeros(3), dvector![0.5, 0.5 - left, 1.0]);
             let range = ReturnRange::new(&mu, &bounds).unwrap();
             let Ends::Filled {
                 weights, margins, ..

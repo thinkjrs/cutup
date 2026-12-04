@@ -9,9 +9,7 @@ use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
 use crate::solver::active_set;
 use crate::stats::{binary_exponent, pow2_scaled};
-use crate::{
-    Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
-};
+use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -1004,7 +1002,7 @@ fn above_floor(target: f64, floor: f64, rounding: f64) -> f64 {
 /// divided by `|uᵢ|`: `2n` sums of terms up to `(Σ|uᵢ|)²`.
 fn variance_rounding(u: &DVector<f64>) -> f64 {
     let size = u.abs().sum();
-    qp::sum_rounding(2 * u.len(), size * size)
+    active_set::sum_rounding(2 * u.len(), size * size)
 }
 
 /// The minimum variance portfolio's volatility, divided by `risk`'s scale, checked against the
@@ -1051,7 +1049,7 @@ pub(crate) fn target_return(
 fn bounded_target_return(
     cov: &DMatrix<f64>,
     mu: &DVector<f64>,
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
     range: &ReturnRange,
     target: f64,
 ) -> Result<DVector<f64>, CutupError> {
@@ -1121,7 +1119,7 @@ fn target_volatility(
 ///
 /// Read back from weights, which round, this is only where the bisection stops early:
 /// [`target_volatility_search`] checks what it finds there against the frontier itself.
-fn held(w: &DVector<f64>, bounds: &qp::Bounds) -> Vec<Option<bool>> {
+fn held(w: &DVector<f64>, bounds: &active_set::Bounds) -> Vec<Option<bool>> {
     let n = w.len();
     let rounding = budget_rounding(n);
     // A group's limit may be infinite, where nothing is held.
@@ -1147,7 +1145,7 @@ fn held(w: &DVector<f64>, bounds: &qp::Bounds) -> Vec<Option<bool>> {
 fn bounded_target_volatility(
     cov: &DMatrix<f64>,
     mu: &DVector<f64>,
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
     sigma: f64,
 ) -> Result<Vec<f64>, CutupError> {
     let same = |low: &DVector<f64>, high: &DVector<f64>| same_assets(low, high, bounds);
@@ -1156,7 +1154,7 @@ fn bounded_target_volatility(
 
 /// Whether `low` and `high` hold the same assets at the same bounds, and the same groups at the
 /// same limits, as [`held`] reads them.
-fn same_assets(low: &DVector<f64>, high: &DVector<f64>, bounds: &qp::Bounds) -> bool {
+fn same_assets(low: &DVector<f64>, high: &DVector<f64>, bounds: &active_set::Bounds) -> bool {
     held(low, bounds) == held(high, bounds)
 }
 
@@ -1184,7 +1182,7 @@ const ON_FRONTIER: f64 = 1e-9;
 fn target_volatility_search(
     cov: &DMatrix<f64>,
     mu: &DVector<f64>,
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
     sigma: f64,
     same_assets: impl Fn(&DVector<f64>, &DVector<f64>) -> bool,
 ) -> Result<(Vec<f64>, usize), CutupError> {
@@ -2242,7 +2240,7 @@ mod tests {
             Err(CutupError::TargetVolatilityOutOfRange { .. })
         ));
 
-        let bounds = qp::Bounds::new(
+        let bounds = active_set::Bounds::new(
             DVector::from_vec(vec![0.1, 0.1, 0.1]),
             DVector::from_vec(vec![0.5, 0.5, 0.5]),
         );
@@ -2264,7 +2262,7 @@ mod tests {
             .resolve(&["a", "b", "c", "d"].map(String::from))
             .unwrap();
         let w = DVector::from_vec(vec![0.03000000000000011, 0.0, 0.525, 0.445]);
-        assert!(w[0] > 0.03 + qp::sum_rounding(4, 0.03));
+        assert!(w[0] > 0.03 + active_set::sum_rounding(4, 0.03));
         assert_eq!(
             held(&w, &grouped),
             vec![None, Some(false), None, None, Some(false)]

@@ -175,12 +175,12 @@ mod error;
 mod expected_returns;
 #[cfg(test)]
 mod kkt;
+#[cfg(test)]
 mod lp;
 mod mad;
 mod measures;
 mod methods;
 mod problem;
-mod qp;
 mod returns;
 mod rolling;
 #[cfg(feature = "serde")]

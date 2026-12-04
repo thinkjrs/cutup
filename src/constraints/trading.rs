@@ -4,9 +4,10 @@
 use crate::asset::check_values;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
 use crate::methods::{normalized, target_return, within_bounds};
-use crate::problem::{Equalities, Kinks, Objective, Problem};
+use crate::problem::{Constraints, Equalities, Kinks, Objective, Origin, Problem};
 use crate::solver::active_set;
-use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights, lp, qp};
+use crate::solver::simplex::{self, Outcome, Start};
+use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
 
 /// The trading settings of [`MinVariance`](crate::MinVariance) and
@@ -181,7 +182,7 @@ pub(crate) fn rebalance(
 /// from them capped at `cap` if there's one.
 fn problem(
     mut objective: Objective,
-    (bounds, equalities): (&qp::Bounds, Equalities),
+    (bounds, equalities): (&active_set::Bounds, Equalities),
     kinks: Kinks,
     cap: Option<f64>,
 ) -> Problem {
@@ -193,7 +194,7 @@ fn problem(
 }
 
 /// Whether each of `weights` is within its own `bounds`, exactly.
-fn within(weights: &DVector<f64>, bounds: &qp::Bounds) -> bool {
+fn within(weights: &DVector<f64>, bounds: &active_set::Bounds) -> bool {
     (0..weights.len()).all(|i| bounds.lower[i] <= weights[i] && weights[i] <= bounds.upper[i])
 }
 
@@ -215,8 +216,12 @@ fn kept(current: &DVector<f64>) -> Vec<f64> {
 /// current weights [as they are](kept), if those are within the bounds. The solver holds a
 /// weight at its current one exactly, but it finds the last of them from the budget, an ulp
 /// off, and meeting the budget again would move another.
-fn fully_invested(weights: DVector<f64>, bounds: &qp::Bounds, current: &DVector<f64>) -> Vec<f64> {
-    let rounding = qp::sum_rounding(current.len(), current.amax().max(1.0));
+fn fully_invested(
+    weights: DVector<f64>,
+    bounds: &active_set::Bounds,
+    current: &DVector<f64>,
+) -> Vec<f64> {
+    let rounding = active_set::sum_rounding(current.len(), current.amax().max(1.0));
     // Not within it if it's NaN, which stays for `allocate` to reject.
     let held = |(w, c): (&f64, &f64)| (w - c).abs() <= rounding;
     if within(current, bounds) && weights.iter().zip(current.iter()).all(held) {
@@ -283,7 +288,7 @@ pub(crate) fn rebalance_to_target(
     } else if equalities.e.ncols() == 1 {
         minimum_turnover(&current, &bounds)?
     } else {
-        least_turnover(&current, &equalities.e, &equalities.b, &bounds)?
+        least_turnover(&current, &equalities, &bounds)?
     };
     // A cap at the least turnover leaves only the portfolios that reach it, which the solver
     // finds only to the rounding of the target's constraint, a little worse than the linear
@@ -323,7 +328,7 @@ pub(crate) fn rebalance_to_target(
 ///
 /// The net return is concave, so this is convex. A multiplier `λ ≥ 0` on the target turns it
 /// into the kinked problem `½wᵀ(Σ + κI)w − (κw₀ + λμ)ᵀw + λΣᵢ cᵢ|wᵢ − w₀ᵢ|`, whose optimum's
-/// net return grows with `λ`, so [`qp::search_multiplier`] finds the `λ` that reaches the
+/// net return grows with `λ`, so [`active_set::search_multiplier`] finds the `λ` that reaches the
 /// target. If the optimum at `λ = 0`, the least variance within the bounds and the cap,
 /// already nets the target, that's the answer.
 ///
@@ -396,7 +401,7 @@ pub(crate) fn rebalance_to_net_target(
         Ok((-net(&w), Some(w)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.
-    let slack = |w: &DVector<f64>| qp::sum_rounding(n, net_terms(&mu, &costs, &current, w));
+    let slack = |w: &DVector<f64>| active_set::sum_rounding(n, net_terms(&mu, &costs, &current, w));
     // The search doubles λ from its first value until it nets the target, then narrows it
     // down, so it finds λ from any first value the solver can handle. From the data's own
     // scale and, if the search doesn't converge from there, from 1, where it started before
@@ -404,7 +409,7 @@ pub(crate) fn rebalance_to_net_target(
     // rest, the scale is that asset's, and the solver can break down at a multiplier that
     // doubling from 1 never visits, as it can the other way round.
     let search =
-        |first: f64| qp::search_multiplier(&solve, (-target, &slack), first, start.clone());
+        |first: f64| active_set::search_multiplier(&solve, (-target, &slack), first, start.clone());
     let weights = match search(first_multiplier(&q, &mu, &costs)) {
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
@@ -428,24 +433,23 @@ fn first_multiplier(q: &DMatrix<f64>, mu: &DVector<f64>, costs: &DVector<f64>) -
     }
 }
 
-/// The least turnover `Σᵢ|wᵢ − w₀ᵢ|` from `current` to a portfolio with `eᵀw = b` within
+/// The least turnover `Σᵢ|wᵢ − w₀ᵢ|` from `current` to a portfolio meeting `equalities` within
 /// `bounds`. Unlike [`minimum_turnover`], it allows for constraints besides the budget, such as
 /// a target return.
 fn least_turnover(
     current: &DVector<f64>,
-    e: &DMatrix<f64>,
-    b: &DVector<f64>,
-    bounds: &qp::Bounds,
+    equalities: &Equalities,
+    bounds: &active_set::Bounds,
 ) -> Result<f64, CutupError> {
     let n = current.len();
-    let trades = Trades::new(current, e, b, bounds, None);
+    let trades = Trades::new(current, equalities, bounds, None);
     // The purchases and sales; not the weights or the groups' totals.
     let cost = DVector::from_fn(trades.columns(), |j, _| {
         if (n..3 * n).contains(&j) { 1.0 } else { 0.0 }
     });
     // A feasible portfolio exists, and turnover is bounded below by 0.
     match trades.solve(&cost)? {
-        lp::Outcome::Optimal(solution) => Ok(solution.objective),
+        Outcome::Optimal(solution) => Ok(solution.objective),
         _ => Err(CutupError::NotConverged),
     }
 }
@@ -456,14 +460,13 @@ fn least_turnover(
 fn highest_net_return(
     current: &DVector<f64>,
     (mu, costs): (&DVector<f64>, &DVector<f64>),
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
     cap: f64,
 ) -> Result<(f64, f64), CutupError> {
     let n = current.len();
     let trades = Trades::new(
         current,
-        &DMatrix::from_element(n, 1, 1.0),
-        &DVector::from_element(1, 1.0),
+        &Equalities::budget(n),
         bounds,
         cap.is_finite().then_some(cap),
     );
@@ -473,20 +476,20 @@ fn highest_net_return(
         _ => 0.0,
     });
     match trades.solve(&cost)? {
-        lp::Outcome::Optimal(solution) => {
+        Outcome::Optimal(solution) => {
             let w = solution.x.rows(0, n).into_owned();
             // The net return rounds with its terms. And the program meets the budget exactly
             // only by trading what rounding leaves of it, at up to the dearest cost: with
             // expected returns of 0 that trade is the whole net return, and weights that net
             // a target exactly, such as the current ones, would read as out of reach.
-            let budget = costs.amax() * qp::sum_rounding(n, 1.0);
+            let budget = costs.amax() * active_set::sum_rounding(n, 1.0);
             Ok((
                 -solution.objective,
                 1e-12 * net_terms(mu, costs, current, &w) + budget,
             ))
         }
-        lp::Outcome::Unbounded => Ok((f64::INFINITY, 0.0)),
-        lp::Outcome::Infeasible => Err(CutupError::NotConverged),
+        Outcome::Unbounded => Ok((f64::INFINITY, 0.0)),
+        Outcome::Infeasible => Err(CutupError::NotConverged),
     }
 }
 
@@ -507,10 +510,12 @@ fn net_terms(
 /// weights meet `eᵀw = b` within `bounds`, and with a cap a slack variable makes
 /// `Σᵢ(pᵢ + sᵢ) ≤ cap` a row. Each of the bounds' groups gets a row too, `aⱼᵀw − tⱼ = 0`, with
 /// its total `tⱼ` within its limits. The variables are `w`, `p` and `s`, then the cap's slack,
-/// then the groups' totals.
+/// then the groups' totals. The trades' rows are the formulation's, and the others are labeled
+/// as the equalities', the turnover cap and each group.
 struct Trades {
     a: DMatrix<f64>,
     rhs: DVector<f64>,
+    origins: Vec<Origin>,
     lower: DVector<f64>,
     upper: DVector<f64>,
 }
@@ -518,11 +523,11 @@ struct Trades {
 impl Trades {
     fn new(
         current: &DVector<f64>,
-        e: &DMatrix<f64>,
-        b: &DVector<f64>,
-        bounds: &qp::Bounds,
+        equalities: &Equalities,
+        bounds: &active_set::Bounds,
         cap: Option<f64>,
     ) -> Self {
+        let (e, b) = (&equalities.e, &equalities.b);
         let (n, k) = e.shape();
         let capped = usize::from(cap.is_some());
         let groups = &bounds.rows;
@@ -549,9 +554,14 @@ impl Trades {
             .copy_from(&groups.a.transpose());
         a.view_mut((first_row, first_total), (r, r))
             .fill_diagonal(-1.0);
+        let mut origins = vec![Origin::Formulation; n];
+        origins.extend(&equalities.origins);
+        origins.extend(cap.map(|_| Origin::Turnover));
+        origins.extend((0..r).map(Origin::Group));
         Trades {
             a,
             rhs,
+            origins,
             lower: DVector::from_fn(columns, |j, _| match j {
                 _ if j < n => bounds.lower[j],
                 _ if j < first_total => 0.0,
@@ -569,8 +579,18 @@ impl Trades {
         self.a.ncols()
     }
 
-    fn solve(&self, cost: &DVector<f64>) -> Result<lp::Outcome, CutupError> {
-        lp::solve(cost, &self.a, &self.rhs, &self.lower, &self.upper)
+    /// The program at `cost`, from scratch.
+    fn solve(&self, cost: &DVector<f64>) -> Result<Outcome, CutupError> {
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: self.a.transpose(),
+                b: self.rhs.clone(),
+                origins: self.origins.clone(),
+            },
+            ..Constraints::bounds(self.lower.clone(), self.upper.clone())
+        };
+        let problem = Problem::new(Objective::linear(cost.clone()), constraints);
+        Ok(simplex::solve(&problem, Start::Cold(&[]))?.0)
     }
 }
 
@@ -578,7 +598,7 @@ impl Trades {
 fn resolve_bounds(
     bounds: Option<&WeightBounds>,
     labels: &[String],
-) -> Result<qp::Bounds, CutupError> {
+) -> Result<active_set::Bounds, CutupError> {
     match bounds {
         Some(bounds) => bounds.resolve(labels),
         None => Ok(unbounded(labels.len())),
@@ -586,8 +606,8 @@ fn resolve_bounds(
 }
 
 /// No bounds on `n` weights.
-fn unbounded(n: usize) -> qp::Bounds {
-    qp::Bounds::new(
+fn unbounded(n: usize) -> active_set::Bounds {
+    active_set::Bounds::new(
         DVector::from_element(n, f64::NEG_INFINITY),
         DVector::from_element(n, f64::INFINITY),
     )
@@ -597,9 +617,13 @@ fn unbounded(n: usize) -> qp::Bounds {
 /// it's above `cap` by more than summing it rounds by: a few ulps of the largest current
 /// weight, or of 1. Long-short weights of 65 and -64 sum to 1 only to an ulp of 65, and that
 /// far from 1 isn't a trade a cap of 0 leaves unmade.
-fn check_cap(current: &DVector<f64>, bounds: &qp::Bounds, cap: f64) -> Result<f64, CutupError> {
+fn check_cap(
+    current: &DVector<f64>,
+    bounds: &active_set::Bounds,
+    cap: f64,
+) -> Result<f64, CutupError> {
     let minimum = minimum_turnover(current, bounds)?;
-    if minimum > cap + qp::sum_rounding(current.len(), current.amax().max(1.0)) {
+    if minimum > cap + active_set::sum_rounding(current.len(), current.amax().max(1.0)) {
         return Err(CutupError::InfeasibleTurnover { minimum, cap });
     }
     Ok(minimum)
@@ -609,14 +633,13 @@ fn check_cap(current: &DVector<f64>, bounds: &qp::Bounds, cap: f64) -> Result<f6
 /// weight into its bounds, then make up what that left over or short of 1 on assets with room.
 /// Every unit of that last step is turned over once, wherever it goes. With groups, which
 /// that can break, from the linear program.
-fn minimum_turnover(current: &DVector<f64>, bounds: &qp::Bounds) -> Result<f64, CutupError> {
+fn minimum_turnover(
+    current: &DVector<f64>,
+    bounds: &active_set::Bounds,
+) -> Result<f64, CutupError> {
     let n = current.len();
     if bounds.rows.a.ncols() != 0 {
-        let budget = (
-            DMatrix::from_element(n, 1, 1.0),
-            DVector::from_element(1, 1.0),
-        );
-        return least_turnover(current, &budget.0, &budget.1, bounds);
+        return least_turnover(current, &Equalities::budget(n), bounds);
     }
     let clipped = DVector::from_fn(n, |i, _| current[i].clamp(bounds.lower[i], bounds.upper[i]));
     Ok((&clipped - current).abs().sum() + (1.0 - clipped.sum()).abs())
@@ -1087,7 +1110,7 @@ mod tests {
         // a cap of 0 didn't allow.
         let leveraged = [-37.88974406760603, -25.967278987291273, 64.8570230548973];
         let missed = (scaled(leveraged).iter().sum::<f64>() - 1.0).abs();
-        assert!(missed > qp::sum_rounding(3, 1.0), "{missed:e}");
+        assert!(missed > active_set::sum_rounding(3, 1.0), "{missed:e}");
         let [_, (_, method), _] = rebalances(leveraged);
         for method in [
             Box::new(method.max_turnover(0.0)) as Box<dyn Allocation>,
@@ -1428,18 +1451,13 @@ mod tests {
 
     #[test]
     fn minimum_turnover_counts_both_sides_of_a_trade() {
-        let bounds = qp::Bounds::new(DVector::from_element(3, 0.1), DVector::from_element(3, 0.5));
+        let bounds =
+            active_set::Bounds::new(DVector::from_element(3, 0.1), DVector::from_element(3, 0.5));
         // Moving into the bounds sells 0.2 of the first asset and buys 0.1 of the third, 0.3 in
         // all, and leaves the weights summing to 0.9, so 0.1 more is bought.
         let current = DVector::from_vec(vec![0.7, 0.3, 0.0]);
         assert!((minimum_turnover(&current, &bounds).unwrap() - 0.4).abs() < 1e-15);
-        let least = least_turnover(
-            &current,
-            &DMatrix::from_element(3, 1, 1.0),
-            &DVector::from_element(1, 1.0),
-            &bounds,
-        )
-        .unwrap();
+        let least = least_turnover(&current, &Equalities::budget(3), &bounds).unwrap();
         assert!((least - 0.4).abs() < 1e-15, "{least}");
     }
 
@@ -1459,8 +1477,8 @@ mod tests {
     fn a_cap_at_the_least_turnover_into_the_bounds_counts_up_to_rounding() {
         // From all in the first asset to at most half in each: sell 0.5, buy 0.5.
         let current = DVector::from_vec(vec![1.0, 0.0, 0.0]);
-        let bounds = qp::Bounds::new(DVector::zeros(3), DVector::from_element(3, 0.5));
-        let rounding = qp::sum_rounding(3, 1.0);
+        let bounds = active_set::Bounds::new(DVector::zeros(3), DVector::from_element(3, 0.5));
+        let rounding = active_set::sum_rounding(3, 1.0);
         assert_eq!(check_cap(&current, &bounds, 1.0 - rounding), Ok(1.0));
         assert_eq!(
             check_cap(&current, &bounds, 1.0 - 2.0 * rounding),
@@ -1505,12 +1523,12 @@ mod tests {
         let current = DVector::from_vec(vec![0.2, 0.3, 0.5]);
         let mu = allocator().expected_returns(None).unwrap();
         let costs = DVector::from_element(3, 0.0004);
-        let bounds = qp::Bounds::new(DVector::zeros(3), DVector::from_element(3, 1.0));
+        let bounds = active_set::Bounds::new(DVector::zeros(3), DVector::from_element(3, 1.0));
         let (highest, rounding) =
             highest_net_return(&current, (&mu, &costs), &bounds, f64::INFINITY).unwrap();
         assert!((highest - 0.00176).abs() < 1e-15, "{highest}");
         // With the cost of trading what rounding leaves of the budget.
-        let budget = 0.0004 * qp::sum_rounding(3, 1.0);
+        let budget = 0.0004 * active_set::sum_rounding(3, 1.0);
         assert!(
             (rounding - (1e-12 * 0.00304 + budget)).abs() < 1e-24,
             "{rounding}"
@@ -1559,7 +1577,7 @@ mod tests {
         // would give all of the rounding to the first, the one the solver left at 0: scaled to
         // 1, it stays 0.
         let short = dvector![0.0, 0.625, 0.375 - 3e-16];
-        let unbounded = qp::Bounds::new(
+        let unbounded = active_set::Bounds::new(
             DVector::from_element(3, -f64::INFINITY),
             DVector::from_element(3, f64::INFINITY),
         );
@@ -1569,7 +1587,7 @@ mod tests {
         assert!((weights.iter().sum::<f64>() - 1.0).abs() <= 2.0 * f64::EPSILON);
         // With finite bounds, within them: a weight at its cap stays there, where scaling to 1
         // would move it past.
-        let capped = qp::Bounds::new(DVector::zeros(3), dvector![0.5, 1.0, 1.0]);
+        let capped = active_set::Bounds::new(DVector::zeros(3), dvector![0.5, 1.0, 1.0]);
         let weights = fully_invested(dvector![0.5, 0.3, 0.2 - 3e-15], &capped, &current);
         assert_eq!(weights[0], 0.5);
     }
@@ -1577,9 +1595,9 @@ mod tests {
     #[test]
     fn weights_within_rounding_of_the_current_ones_are_those() {
         // Of three weights, within 12 ulps of 1 each: the rounding of their sum.
-        let rounding = qp::sum_rounding(3, 1.0);
-        let capped = qp::Bounds::new(DVector::zeros(3), dvector![0.5, 1.0, 1.0]);
-        let unbounded = qp::Bounds::new(
+        let rounding = active_set::sum_rounding(3, 1.0);
+        let capped = active_set::Bounds::new(DVector::zeros(3), dvector![0.5, 1.0, 1.0]);
+        let unbounded = active_set::Bounds::new(
             DVector::from_element(3, -f64::INFINITY),
             DVector::from_element(3, f64::INFINITY),
         );

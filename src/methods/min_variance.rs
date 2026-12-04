@@ -7,9 +7,7 @@ use crate::constraints::trading::{self, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Problem};
 use crate::solver::active_set;
-use crate::{
-    Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights, qp,
-};
+use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -303,7 +301,7 @@ pub(super) fn min_variance(cov: &DMatrix<f64>) -> Result<DVector<f64>, CutupErro
 /// The minimum variance portfolio within resolved `bounds`.
 pub(super) fn bounded_min_variance(
     cov: &DMatrix<f64>,
-    bounds: &qp::Bounds,
+    bounds: &active_set::Bounds,
 ) -> Result<DVector<f64>, CutupError> {
     // Without groups, from a point strictly inside the bounds, the solver's first step is to
     // the unconstrained minimum variance portfolio; with the default bounds it's equal
@@ -718,7 +716,7 @@ mod tests {
                 DVector::from_element(1, 1.0),
             );
             let problem = (&allocator.cov_matrix, &zero, &ones, &one);
-            let bounds = crate::qp::Bounds::nonnegative(assets);
+            let bounds = crate::solver::active_set::Bounds::nonnegative(assets);
             let residuals = crate::kkt::quadratic(problem, &bounds, &w);
             assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
         }

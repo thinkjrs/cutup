@@ -125,6 +125,9 @@ pub(crate) enum Origin {
     /// The `g`th of the method's groups, in the order they were added. Its name comes from the
     /// bounds, under the rules RFC 0001 settles.
     Group(usize),
+    /// A turnover cap, where a formulation writes it as a row rather than as the
+    /// [`Constraints`]' cap.
+    Turnover,
     /// A row a method's formulation adds, such as a dual program's, that stands for no
     /// constraint of the user's.
     Formulation,

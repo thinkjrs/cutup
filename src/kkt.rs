@@ -20,7 +20,7 @@
 //! stationarity, and complementary slackness measures only what's left: a multiplier times
 //! the slack its constraint holds within.
 
-use crate::qp::Bounds;
+use crate::solver::active_set::Bounds;
 use nalgebra::{DMatrix, DVector};
 
 /// The tolerance policy: the largest residual, relative to the size of its terms, that still
