@@ -62,6 +62,7 @@ impl Bounds {
     }
 
     /// `x ≥ 0`, with no upper bound.
+    #[cfg(test)]
     pub(crate) fn nonnegative(n: usize) -> Self {
         Bounds::new(DVector::zeros(n), DVector::from_element(n, f64::INFINITY))
     }
@@ -648,11 +649,31 @@ mod tests {
     use super::slacks::slack_scale;
     use super::turnover::kink_multiplier;
     use super::*;
-    use crate::qp::solve_bounded;
+    use crate::problem::{Equalities, Origin};
     use crate::test_support::SplitMix64;
     use nalgebra::{Cholesky, dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    /// [`solve`] on the problem form of `minimize ½xᵀQx − cᵀx subject to Eᵀx = b` and
+    /// `bounds`, its equalities labeled as the formulation's.
+    fn solve_bounded(
+        q: &DMatrix<f64>,
+        c: &DVector<f64>,
+        e: &DMatrix<f64>,
+        b: &DVector<f64>,
+        bounds: &Bounds,
+        start: DVector<f64>,
+    ) -> Result<DVector<f64>, CutupError> {
+        let mut constraints = crate::constraints::bounds::constraints(bounds);
+        constraints.equalities = Equalities {
+            e: e.clone(),
+            b: b.clone(),
+            origins: vec![Origin::Formulation; e.ncols()],
+        };
+        let problem = Problem::new(Objective::quadratic(q.clone(), -c), constraints);
+        solve(&problem, start)
+    }
 
     fn budget(n: usize) -> (DMatrix<f64>, DVector<f64>) {
         (DMatrix::from_element(n, 1, 1.0), dvector![1.0])
