@@ -587,15 +587,18 @@ proptest! {
             let stats = allocator.stats(&weights).unwrap();
             let w = DVector::from_column_slice(weights.as_slice());
             // Long-short weights can be in the thousands, so the return is checked against the
-            // size of the positions, and everything else relative to itself.
+            // size of the positions, and everything else relative to itself. The expected return
+            // is a mean of the periods' returns, which rounds with them, not with the mean: the
+            // means of two assets can cancel to 1e-6 where their returns are 0.05.
             let gross: f64 = w.iter().map(|w| w.abs()).sum();
+            let size = gross * largest_return;
             let expected = mu.dot(&w);
-            prop_assert!((stats.expected_return() - expected).abs() <= 1e-12 * gross * mu.amax(), "{name}");
+            prop_assert!((stats.expected_return() - expected).abs() <= 1e-12 * size, "{name}");
             let volatility = variance(&cov, &weights).sqrt();
             prop_assert!((stats.volatility() - volatility).abs() <= 1e-9 * volatility, "{name}: {} vs {volatility}", stats.volatility());
             let ratio = stats.sharpe_ratio(rate).unwrap();
             let exact = (expected - rate) / volatility;
-            prop_assert!((ratio - exact).abs() <= 1e-9 * exact.abs() + 1e-12 * gross * mu.amax() / volatility, "{name}: {ratio} vs {exact}");
+            prop_assert!((ratio - exact).abs() <= 1e-9 * exact.abs() + 1e-12 * size / volatility, "{name}: {ratio} vs {exact}");
             let ratio = stats.diversification_ratio().unwrap();
             let exact = volatilities.dot(&w) / volatility;
             prop_assert!((ratio - exact).abs() <= 1e-9 * gross * volatilities.amax() / volatility, "{name}: {ratio} vs {exact}");
@@ -614,7 +617,6 @@ proptest! {
             // positions' sizes.
             let portfolio: Vec<f64> = (&matrix * &w).iter().copied().collect();
             let t = portfolio.len() as f64;
-            let size = gross * largest_return;
             let mean = portfolio.iter().sum::<f64>() / t;
             let mad = portfolio.iter().map(|r| (r - mean).abs()).sum::<f64>() / t;
             prop_assert!((stats.mad() - mad).abs() <= 1e-12 * size, "{name}: {} vs {mad}", stats.mad());
