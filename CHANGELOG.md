@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Names for constraints** ([RFC 0001](docs/rfcs/0001-constraint-names.md)).
+  - **`WeightBounds::named_group(name, members, lower, upper)`** adds a group with a name, and
+    `CutupError::InfeasibleGroups` calls a named group by it. A name is given to one group
+    only, or the bounds return the new `CutupError::DuplicateConstraint { name }`, and it
+    isn't empty, or they return `InvalidConfig` for `group_name`. An unnamed group reads as it
+    did.
+  - **`Constraint`** is the identity of each constraint a method can carry: the budget, an
+    asset's floor or cap by its label, a group's by its name, a target return, a target
+    volatility and a turnover cap, with `Side` for which limit. Reports will price constraints
+    by it.
+  - **In JSON,** a group takes an optional `"name"`, written only for a named group, so every
+    payload 1.0 writes reads and writes the same. A constraint is an object with its `kind`
+    and its fields. The TypeScript types follow: `name?: string` on a group's limits.
+
 ## [1.0.5] - 2026-12-06
 
 Every method builds its problem in the problem form and the solvers solve it directly, with
