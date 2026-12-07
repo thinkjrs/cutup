@@ -219,13 +219,14 @@ impl MinCdar {
         let problem = portfolios.problem(unit);
         let settle = |x: &[f64]| portfolios.settle(x);
         let start = vec![1.0 / n as f64; n];
-        cuts::solve(
+        let solved = cuts::solve(
             &problem,
             &settle,
             &drawdowns,
             (&start, t as f64 * f64::EPSILON),
             &mut Steps::default(),
-        )
+        )?;
+        Ok((solved.point, solved.rounds))
     }
 }
 

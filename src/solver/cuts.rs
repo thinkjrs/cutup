@@ -37,12 +37,16 @@ pub(crate) fn solve(
     cuts: &impl Cuts,
     (start, rounding): (&[f64], f64),
     steps: &mut Steps,
-) -> Result<(Vec<f64>, usize), CutupError> {
+) -> Result<Solved, CutupError> {
     let mut program = Master::new(problem, settle);
     program.add(cuts.cut(start).gradient);
     let mut best: Option<(Vec<f64>, f64)> = None;
-    for round in 1..=MAX_ROUNDS {
-        let (master, bound) = program.solve(steps)?;
+    for rounds in 1..=MAX_ROUNDS {
+        let Minimum {
+            point: master,
+            bound,
+            multipliers,
+        } = program.solve(steps)?;
         let master_cut = cuts.cut(&master);
         let (best_point, best_value) = match best.take() {
             Some((point, value)) if value <= master_cut.value => (point, value),
@@ -51,7 +55,11 @@ pub(crate) fn solve(
         // Within rounding of the bound.
         let tolerance = (1e-12 * best_value.abs()).max(rounding);
         if best_value - bound <= tolerance {
-            return Ok((best_point, round));
+            return Ok(Solved {
+                point: best_point,
+                rounds,
+                multipliers,
+            });
         }
         // The cut at a point between the best so far and the minimizer, if it cuts the
         // minimizer off and the bound doesn't have it yet; otherwise the minimizer's own,
@@ -78,11 +86,39 @@ pub(crate) fn solve(
             // The minimizer's cut is one the bound already has, so the bound is its value,
             // and the best so far is no worse.
             let (point, _) = best.unwrap();
-            return Ok((point, round));
+            return Ok(Solved {
+                point,
+                rounds,
+                multipliers,
+            });
         }
         program.add(cut);
     }
     Err(CutupError::NotConverged)
+}
+
+/// What the cutting planes end with.
+pub(crate) struct Solved {
+    /// The point: within the problem's constraints, with a value within rounding of the least.
+    pub(crate) point: Vec<f64>,
+    /// How many rounds it took, each a program with a cut more than the last.
+    pub(crate) rounds: usize,
+    /// The last program's multipliers, as [`Minimum::multipliers`] has them: what a report
+    /// prices the problem's constraints by.
+    // Nothing reads them until min CDaR's report does, in 1.1.0.
+    #[allow(dead_code)]
+    pub(crate) multipliers: DVector<f64>,
+}
+
+/// A [`Master`] program's minimum.
+pub(crate) struct Minimum {
+    /// The minimizer, [settled](Master::new).
+    pub(crate) point: Vec<f64>,
+    /// The least value: a lower bound on the least of the function the cuts are of.
+    pub(crate) bound: f64,
+    /// The program's multipliers, one for each of the problem's equalities, then each of its
+    /// rows, then each cut, as the simplex method ends with them.
+    pub(crate) multipliers: DVector<f64>,
 }
 
 /// The point whose largest `cutᵀx` over the cuts so far is least, within a problem's
@@ -160,7 +196,7 @@ impl<'a> Master<'a> {
     /// # Errors
     ///
     /// [`CutupError::NotConverged`] if the linear program stops early.
-    pub(crate) fn solve(&mut self, steps: &mut Steps) -> Result<(Vec<f64>, f64), CutupError> {
+    pub(crate) fn solve(&mut self, steps: &mut Steps) -> Result<Minimum, CutupError> {
         let Constraints {
             lower: bound_lower,
             upper: bound_upper,
@@ -229,7 +265,77 @@ impl<'a> Master<'a> {
         let Outcome::Optimal(solution) = outcome else {
             return Err(CutupError::NotConverged);
         };
-        let point = (self.settle)(&solution.x.as_slice()[..n]);
-        Ok((point, solution.objective))
+        Ok(Minimum {
+            point: (self.settle)(&solution.x.as_slice()[..n]),
+            bound: solution.objective,
+            multipliers: solution.y,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::Cut;
+    use nalgebra::dvector;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    /// The largest of some linear functions, each its own cut where it's the largest.
+    struct Largest(Vec<DVector<f64>>);
+
+    impl Cuts for Largest {
+        fn cut(&self, x: &[f64]) -> Cut {
+            let x = DVector::from_column_slice(x);
+            let (gradient, value) = self
+                .0
+                .iter()
+                .map(|c| (c, c.dot(&x)))
+                .max_by(|p, q| p.1.total_cmp(&q.1))
+                .unwrap();
+            Cut {
+                gradient: gradient.clone(),
+                value,
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_programs_multipliers_weigh_its_cuts() {
+        // The least of max(2x₀, 3x₁) over x₀ + x₁ = 1 within [0, 1]² is where the two meet, at
+        // (0.6, 0.4), worth 1.2.
+        let mut constraints = Constraints::bounds(dvector![0.0, 0.0], dvector![1.0, 1.0]);
+        constraints.equalities = Equalities::budget(2);
+        let problem = Problem::new(Objective::linear(dvector![0.0, 0.0]), constraints);
+        let largest = Largest(vec![dvector![2.0, 0.0], dvector![0.0, 3.0]]);
+        let settle = |x: &[f64]| x.to_vec();
+        let mut steps = Steps::default();
+        let solved = solve(&problem, &settle, &largest, (&[0.5, 0.5], 0.0), &mut steps).unwrap();
+        assert!((solved.point[0] - 0.6).abs() < 1e-15, "{:?}", solved.point);
+        assert!((solved.point[1] - 0.4).abs() < 1e-15, "{:?}", solved.point);
+
+        // One for the budget, then one for each round's cut. The budget's is what a unit more
+        // of it costs, the optimum itself, since the largest of linear functions scales with
+        // its point. The cuts' are how much each holds the bound up: none negative, in the
+        // simplex method's sign, and 1 between them. Here that's 0.6 on 3x₁ and 0.4 on 2x₀,
+        // which is what makes 0.6 · (0, 3) + 0.4 · (2, 0) the same in every weight.
+        let y = &solved.multipliers;
+        assert_eq!(y.len(), 1 + solved.rounds);
+        assert!((y[0] - 1.2).abs() < 1e-15, "{y:?}");
+        let cuts = y.rows(1, solved.rounds);
+        assert!(cuts.iter().all(|&weight| weight <= 0.0), "{y:?}");
+        assert!((cuts.sum() + 1.0).abs() < 1e-15, "{y:?}");
+        let held: Vec<f64> = cuts
+            .iter()
+            .map(|weight| -weight)
+            .filter(|&weight| weight > 0.0)
+            .collect();
+        assert_eq!(held.len(), 2, "{y:?}");
+        assert!(held.iter().any(|w| (w - 0.6).abs() < 1e-15), "{y:?}");
+        assert!(held.iter().any(|w| (w - 0.4).abs() < 1e-15), "{y:?}");
+
+        // Every step was a pivot of the simplex method's, and each round took at least one.
+        assert!(steps.simplex >= solved.rounds as u64, "{steps:?}");
+        assert_eq!((steps.active_set, steps.newton), (0, 0));
     }
 }

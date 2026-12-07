@@ -173,7 +173,8 @@ impl Portfolios {
         for cut in cuts {
             master.add(cut.clone());
         }
-        master.solve(&mut Steps::default())
+        let minimum = master.solve(&mut Steps::default())?;
+        Ok((minimum.point, minimum.bound))
     }
 
     /// The portfolios as a problem for [cutting planes](crate::solver::cuts), whose objective the
@@ -361,7 +362,8 @@ mod tests {
             master.add(cut.clone());
             assert!(master.contains(&cut));
             cuts.push(cut);
-            let (weights, worst) = master.solve(&mut Steps::default()).unwrap();
+            let minimum = master.solve(&mut Steps::default()).unwrap();
+            let (weights, worst) = (minimum.point, minimum.bound);
             // Each solve leaves a basis for the next to start from, so the rounds after the
             // first are warm starts.
             assert!(master.is_warm(), "{k}");
