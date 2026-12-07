@@ -626,25 +626,14 @@ impl MeanVariance {
                     let mu = data.expected_returns(expected_returns.as_ref())?;
                     let cap = self.trading.max_turnover.unwrap_or(f64::INFINITY);
                     let bounds = self.bounds.as_ref();
+                    let (target, trading) = ((mu, target), &self.trading);
                     let weights = if self.trading.costs.is_some() {
                         trading::rebalance_to_net_target(
-                            data,
-                            covariance,
-                            mu,
-                            target,
-                            bounds,
-                            &self.trading,
-                            cap,
+                            data, covariance, target, bounds, trading, cap, steps,
                         )
                     } else {
                         trading::rebalance_to_target(
-                            data,
-                            covariance,
-                            mu,
-                            target,
-                            bounds,
-                            &self.trading,
-                            cap,
+                            data, covariance, target, bounds, trading, cap, steps,
                         )
                     }?;
                     Ok(Solved::Weights(weights.iter().copied().collect()))

@@ -342,15 +342,15 @@ fn fully_invested(
 /// `μᵀw = target`, within `bounds` or, without them, long-short, with the turnover
 /// `Σᵢ|wᵢ − w₀ᵢ|` capped at `cap`, `κ` being `trading`'s penalty, if any. The caller sends
 /// costs to [`rebalance_to_net_target`] instead. `cov` builds the covariance, once an
-/// unreachable target has been rejected.
+/// unreachable target has been rejected. Every solve's steps count in `steps`.
 pub(crate) fn rebalance_to_target(
     data: &Returns,
     cov: impl FnOnce() -> Result<DMatrix<f64>, CutupError>,
-    mu: DVector<f64>,
-    target: f64,
+    (mu, target): (DVector<f64>, f64),
     bounds: Option<&WeightBounds>,
     trading: &Trading,
     cap: f64,
+    steps: &mut Steps,
 ) -> Result<Weights, CutupError> {
     let (n, labels) = (mu.len(), data.labels());
     let current = trading
@@ -369,12 +369,7 @@ pub(crate) fn rebalance_to_target(
         },
     ) = match bounds {
         Some(bounds) => {
-            let problem = ReturnRange::target_problem(
-                &mu,
-                bounds.resolve(labels)?,
-                target,
-                &mut Steps::default(),
-            )?;
+            let problem = ReturnRange::target_problem(&mu, bounds.resolve(labels)?, target, steps)?;
             (cov()?, problem)
         }
         None => {
@@ -398,9 +393,9 @@ pub(crate) fn rebalance_to_target(
     let minimum = if cap.is_infinite() {
         0.0
     } else if equalities.e.ncols() == 1 {
-        minimum_turnover(&current, &bounds, &mut Steps::default())?
+        minimum_turnover(&current, &bounds, steps)?
     } else {
-        least_turnover(&current, &equalities, &bounds, &mut Steps::default())?
+        least_turnover(&current, &equalities, &bounds, steps)?
     };
     // A cap at the least turnover leaves only the portfolios that reach it, which the solver
     // finds only to the rounding of the target's constraint, a little worse than the linear
@@ -429,7 +424,7 @@ pub(crate) fn rebalance_to_target(
         kinks,
         cap,
     );
-    let weights = active_set::solve(&problem, start, &mut Steps::default())?.x;
+    let weights = active_set::solve(&problem, start, steps)?.x;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -456,33 +451,32 @@ pub(crate) fn rebalance_to_target(
 pub(crate) fn rebalance_to_net_target(
     data: &Returns,
     cov: impl FnOnce() -> Result<DMatrix<f64>, CutupError>,
-    mu: DVector<f64>,
-    target: f64,
+    (mu, target): (DVector<f64>, f64),
     bounds: Option<&WeightBounds>,
     trading: &Trading,
     cap: f64,
+    steps: &mut Steps,
 ) -> Result<Weights, CutupError> {
     let (n, labels) = (mu.len(), data.labels());
     let checked = trading.check(labels)?;
     // Costs of 0 charge nothing, so they change nothing: the target is the expected return,
     // exactly, as without them.
     if checked.costs.iter().all(|&cost| cost == 0.0) {
-        return rebalance_to_target(data, cov, mu, target, bounds, trading, cap);
+        return rebalance_to_target(data, cov, (mu, target), bounds, trading, cap, steps);
     }
     let current = checked.current.ok_or(CutupError::MissingCurrentWeights)?;
     let costs = checked.costs;
     let bounds = resolve_bounds(bounds, labels)?;
     // First, so that groups that can't all be met say so before the linear programs below.
     let start = if bounds.lower.iter().all(|l| l.is_finite()) {
-        feasible_start(&bounds, &mut Steps::default())?
+        feasible_start(&bounds, steps)?
     } else {
         current.clone()
     };
     // A cap of 0 leaves no portfolio but the current weights, if they're within the bounds.
     let stay = cap == 0.0 && within(&current, &bounds);
-    let cap = cap.max(check_cap(&current, &bounds, cap, &mut Steps::default())?);
-    let (highest, rounding) =
-        highest_net_return(&current, (&mu, &costs), &bounds, cap, &mut Steps::default())?;
+    let cap = cap.max(check_cap(&current, &bounds, cap, steps)?);
+    let (highest, rounding) = highest_net_return(&current, (&mu, &costs), &bounds, cap, steps)?;
     if target > highest + rounding {
         return Err(CutupError::TargetReturnOutOfRange {
             target_return: target,
@@ -500,7 +494,7 @@ pub(crate) fn rebalance_to_net_target(
     }
     let anchor = &current * penalty;
     let net = |w: &DVector<f64>| mu.dot(w) - costs.dot(&(w - &current).abs());
-    let solve = |lambda: f64, start: DVector<f64>| {
+    let mut solve = |lambda: f64, start: DVector<f64>| {
         let c = &anchor + &mu * lambda;
         let kinks = Kinks {
             at: current.clone(),
@@ -510,7 +504,7 @@ pub(crate) fn rebalance_to_net_target(
         let objective = Objective::quadratic(q.clone(), -c);
         let budget = (&bounds, Equalities::budget(n));
         let problem = problem(objective, budget, kinks, cap.is_finite().then_some(cap));
-        let solved = active_set::solve(&problem, start, &mut Steps::default())?;
+        let solved = active_set::solve(&problem, start, steps)?;
         Ok((-net(&solved.x), Some(solved)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.
@@ -521,8 +515,9 @@ pub(crate) fn rebalance_to_net_target(
     // that: neither start suits every problem. With one asset's returns far larger than the
     // rest, the scale is that asset's, and the solver can break down at a multiplier that
     // doubling from 1 never visits, as it can the other way round.
-    let search =
-        |first: f64| active_set::search_multiplier(&solve, (-target, &slack), first, start.clone());
+    let mut search = |first: f64| {
+        active_set::search_multiplier(&mut solve, (-target, &slack), first, start.clone())
+    };
     let (solved, _) = match search(first_multiplier(&q, &mu, &costs)) {
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
