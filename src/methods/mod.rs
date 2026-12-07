@@ -57,7 +57,7 @@ pub(crate) fn long_only_weights(
     bounds: &active_set::Bounds,
     start: DVector<f64>,
 ) -> Result<Vec<f64>, CutupError> {
-    let x = active_set::solve(problem, start, &mut Steps::default())?;
+    let x = active_set::solve(problem, start, &mut Steps::default())?.x;
     Ok(within_bounds(x.as_slice(), bounds))
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn long_only_max_ratio(
         ..Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY))
     };
     let problem = variance::least(cov, constraints);
-    let weights = normalized(active_set::solve(&problem, start, &mut Steps::default())?);
+    let weights = normalized(active_set::solve(&problem, start, &mut Steps::default())?.x);
 
     let u = DVector::from_column_slice(weights.as_slice()).component_mul(&volatilities);
     if in_null_space(&correlation, &u)? {

@@ -295,7 +295,7 @@ pub(super) fn min_variance(cov: &DMatrix<f64>) -> Result<DVector<f64>, CutupErro
     let problem = problem(cov, Constraints::none(cov.ncols()));
     Ok(active_set::solve_equalities(&problem)?
         .ok_or(CutupError::SingularCovariance)?
-        .0)
+        .x)
 }
 
 /// The minimum variance portfolio within resolved `bounds`.

@@ -587,7 +587,7 @@ impl Returns {
                 let problem = utility(cov * gamma, &mu, Constraints::none(n));
                 active_set::solve_equalities(&problem)?
                     .ok_or(CutupError::Unbounded)?
-                    .0
+                    .x
             }
             Objective::TargetReturn(target) => target_return(&cov, &mu, target)?,
             Objective::TargetVolatility(sigma) => target_volatility(&cov, &mu, sigma)?,
@@ -1041,7 +1041,7 @@ pub(crate) fn target_return(
     let least = variance::least(cov, constraints);
     Ok(active_set::solve_equalities(&least)?
         .ok_or(CutupError::DegenerateExpectedReturns)?
-        .0)
+        .x)
 }
 
 /// The portfolio within `bounds` with the least variance at expected return `target`, `range`
@@ -1085,10 +1085,10 @@ fn target_volatility(
         },
         ..Constraints::none(n)
     };
-    let Some((direction, _)) = active_set::solve_equalities(&variance::least(cov, constraints))?
-    else {
+    let Some(solved) = active_set::solve_equalities(&variance::least(cov, constraints))? else {
         return Ok(minimum);
     };
+    let direction = solved.x;
     // A direction with no variance gains expected return for free, without limit.
     let units = direction.component_mul(&risk.volatilities);
     if in_null_space(&risk.correlation, &units)? {

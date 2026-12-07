@@ -169,12 +169,12 @@ pub(crate) fn rebalance(
     let start = match inside {
         Some(start) => start,
         None => match active_set::solve_equalities(&problem) {
-            Ok(Some((x, _))) => x,
+            Ok(Some(solved)) => solved.x,
             Ok(None) | Err(CutupError::SingularCovariance) => current.clone(),
             Err(error) => return Err(error),
         },
     };
-    let weights = active_set::solve(&problem, start, &mut Steps::default())?;
+    let weights = active_set::solve(&problem, start, &mut Steps::default())?.x;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -318,7 +318,7 @@ pub(crate) fn rebalance_to_target(
         kinks,
         cap,
     );
-    let weights = active_set::solve(&problem, start, &mut Steps::default())?;
+    let weights = active_set::solve(&problem, start, &mut Steps::default())?.x;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -398,8 +398,8 @@ pub(crate) fn rebalance_to_net_target(
         let objective = Objective::quadratic(q.clone(), -c);
         let budget = (&bounds, Equalities::budget(n));
         let problem = problem(objective, budget, kinks, cap.is_finite().then_some(cap));
-        let w = active_set::solve(&problem, start, &mut Steps::default())?;
-        Ok((-net(&w), Some(w)))
+        let solved = active_set::solve(&problem, start, &mut Steps::default())?;
+        Ok((-net(&solved.x), Some(solved)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.
     let slack = |w: &DVector<f64>| active_set::sum_rounding(n, net_terms(&mu, &costs, &current, w));
@@ -411,11 +411,11 @@ pub(crate) fn rebalance_to_net_target(
     // doubling from 1 never visits, as it can the other way round.
     let search =
         |first: f64| active_set::search_multiplier(&solve, (-target, &slack), first, start.clone());
-    let weights = match search(first_multiplier(&q, &mu, &costs)) {
+    let (solved, _) = match search(first_multiplier(&q, &mu, &costs)) {
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
     };
-    Ok(data.weights(fully_invested(weights, &bounds, &current)))
+    Ok(data.weights(fully_invested(solved.x, &bounds, &current)))
 }
 
 /// Where [`rebalance_to_net_target`]'s search for the target's multiplier `λ` starts. `λ` is

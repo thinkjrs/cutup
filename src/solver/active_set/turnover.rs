@@ -1,6 +1,6 @@
 //! A turnover cap, met by searching for the multiplier that adds to every kink's slope.
 
-use super::{Bounds, Kinks, solve_piecewise, sum_rounding};
+use super::{Bounds, Kinks, Solved, solve_piecewise, sum_rounding};
 use crate::CutupError;
 use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
@@ -9,6 +9,7 @@ use nalgebra::{DMatrix, DVector};
 /// being the kinks' points. A multiplier `λ ≥ 0` on the cap adds `λ` to every slope, and the
 /// turnover of the optimum with slopes `κ + λ` falls as `λ` grows, so [`search_multiplier`]
 /// finds the `λ` that reaches the cap, each solve starting from the last solution within it.
+/// That `λ` is the cap's multiplier, and the others are the ones the solve at it ended with.
 /// Every solve's iterations count in `steps`.
 ///
 /// The caller checks that some feasible `x` turns over at most `cap`. Then a large enough `λ`
@@ -25,7 +26,7 @@ pub(super) fn solve_turnover_capped(
     (kinks, cap): (&Kinks, f64),
     start: DVector<f64>,
     steps: &mut Steps,
-) -> Result<DVector<f64>, CutupError> {
+) -> Result<Solved, CutupError> {
     let turnover = |x: &DVector<f64>| (x - &kinks.at).abs().sum();
     // The optimum with every slope raised by `extra`, and its turnover. An objective with no
     // minimum runs the weights off without limit, past any cap, so it turns over infinitely.
@@ -35,12 +36,12 @@ pub(super) fn solve_turnover_capped(
             slopes: kinks.slopes.add_scalar(extra),
         };
         match solve_piecewise((q, c, e, b), bounds, &raised, start, steps) {
-            Ok(x) => Ok((turnover(&x), Some(x))),
+            Ok(solved) => Ok((turnover(&solved.x), Some(solved))),
             Err(CutupError::Unbounded) => Ok((f64::INFINITY, None)),
             Err(error) => Err(error),
         }
     };
-    search_multiplier(
+    let (mut solved, multiplier) = search_multiplier(
         solve,
         // Summing the turnover rounds by a few ulps of the largest weight, so within that of
         // the cap counts as at it.
@@ -49,7 +50,9 @@ pub(super) fn solve_turnover_capped(
         }),
         kink_multiplier(q, c, kinks),
         start,
-    )
+    )?;
+    solved.multipliers.turnover = Some(multiplier);
+    Ok(solved)
 }
 
 /// The slope `max |Qa − c|` at which every variable that can stay at its kink `a` does, where
@@ -60,9 +63,10 @@ pub(super) fn kink_multiplier(q: &DMatrix<f64>, c: &DVector<f64>, kinks: &Kinks)
 }
 
 /// Finds the multiplier `λ ≥ 0` of a constraint `g(x) ≤ limit` on a convex problem whose
-/// other constraints `solve(λ, start)` handles, returning the solution there. `solve` returns
-/// the optimum of the objective plus `λg`, starting from `start`, with its `g`, or `(∞, None)`
-/// if that objective has no minimum. `g` at the optimum falls as `λ` grows.
+/// other constraints `solve(λ, start)` handles, returning the solution there and that `λ`.
+/// `solve` returns the optimum of the objective plus `λg`, starting from `start`, with its
+/// `g`, or `(∞, None)` if that objective has no minimum. `g` at the optimum falls as `λ`
+/// grows.
 ///
 /// If `λ = 0` already meets the limit, within `slack` of the solution, that's the answer.
 /// Otherwise `λ` is bracketed by doubling from `first`, and then found by alternating secant
@@ -76,17 +80,17 @@ pub(super) fn kink_multiplier(q: &DMatrix<f64>, c: &DVector<f64>, kinks: &Kinks)
 /// and [`CutupError::NotConverged`] for any other error, or if no `λ` up to 2¹⁰⁰⁰ times `first`
 /// meets the limit.
 pub(crate) fn search_multiplier(
-    mut solve: impl FnMut(f64, DVector<f64>) -> Result<(f64, Option<DVector<f64>>), CutupError>,
+    mut solve: impl FnMut(f64, DVector<f64>) -> Result<(f64, Option<Solved>), CutupError>,
     (limit, slack): (f64, impl Fn(&DVector<f64>) -> f64),
     first: f64,
     start: DVector<f64>,
-) -> Result<DVector<f64>, CutupError> {
+) -> Result<(Solved, f64), CutupError> {
     let (mut low_value, unconstrained) = solve(0.0, start.clone())?;
-    if let Some(x) = unconstrained
+    if let Some(solved) = unconstrained
         .as_ref()
-        .filter(|x| low_value <= limit + slack(x))
+        .filter(|solved| low_value <= limit + slack(&solved.x))
     {
-        return Ok(x.clone());
+        return Ok((solved.clone(), 0.0));
     }
     // The problem itself solved at λ = 0, so a failure only at a larger λ, while bracketing it
     // or narrowing it down, is its arithmetic breaking down short of the limit: no λ the solver
@@ -96,15 +100,16 @@ pub(crate) fn search_multiplier(
         _ => CutupError::NotConverged,
     };
     let mut low = 0.0;
-    let mut warm = unconstrained.unwrap_or(start);
+    let mut warm = unconstrained.map_or(start, |solved| solved.x);
     let mut high = first;
+    // The best is the last solution within the limit, which is always the one at `high`.
     let (mut high_value, mut best) = loop {
         let solved = solve(high, warm.clone()).map_err(past_zero)?;
         match solved {
-            (value, Some(x)) if value <= limit + slack(&x) => break (value, x),
-            (value, x) => {
+            (value, Some(solved)) if value <= limit + slack(&solved.x) => break (value, solved),
+            (value, solved) => {
                 (low, low_value) = (high, value);
-                warm = x.unwrap_or(warm);
+                warm = solved.map_or(warm, |solved| solved.x);
             }
         }
         if high > f64::MAX / 2.0 {
@@ -114,8 +119,8 @@ pub(crate) fn search_multiplier(
     };
 
     for step in 0.. {
-        if high_value >= limit - slack(&best) {
-            return Ok(best);
+        if high_value >= limit - slack(&best.x) {
+            return Ok((best, high));
         }
         let secant = low + (low_value - limit) / (low_value - high_value) * (high - low);
         let middle = if step % 2 == 0 && secant > low && secant < high {
@@ -124,11 +129,11 @@ pub(crate) fn search_multiplier(
             low + (high - low) / 2.0
         };
         if middle <= low || middle >= high {
-            return Ok(best);
+            return Ok((best, high));
         }
-        match solve(middle, best.clone()).map_err(past_zero)? {
-            (value, Some(x)) if value <= limit + slack(&x) => {
-                (high, high_value, best) = (middle, value, x);
+        match solve(middle, best.x.clone()).map_err(past_zero)? {
+            (value, Some(solved)) if value <= limit + slack(&solved.x) => {
+                (high, high_value, best) = (middle, value, solved);
             }
             (value, _) => (low, low_value) = (middle, value),
         }

@@ -69,6 +69,41 @@ impl Bounds {
     }
 }
 
+/// What the active set ends with.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Solved {
+    /// The optimum.
+    pub(crate) x: DVector<f64>,
+    /// The multipliers it's optimal by.
+    pub(crate) multipliers: Multipliers,
+}
+
+/// The multipliers of a problem's constraints at its optimum `x`, in the signs of the
+/// optimality conditions: `g = Eλ + Aμ + ν`, where `g` is the slope at `x` of the objective and
+/// of `θ` times the turnover, and `ν` is what's left of it on a variable held at a bound. For
+/// the problem form's objective, `g` is `Qx + c` and, for each variable, `κᵢ + θ` times the
+/// slope of `|xᵢ − aᵢ|`, which at the kink itself is any from −1 to 1.
+///
+/// So the multiplier of a constraint that holds `x` up, at its lower limit, is never negative,
+/// and that of one that holds it down, at its upper limit, never positive, each to the
+/// solver's rounding.
+///
+/// They're the ones the solver ended with. Where more than one set fits, as at a vertex with
+/// more constraints holding than variables, another solver may end with another.
+#[derive(Debug, Clone, PartialEq)]
+// Nothing reads them until the methods' reports do, in 1.1.0.
+#[allow(dead_code)]
+pub(crate) struct Multipliers {
+    /// `λ`, one for each equality, of either sign.
+    pub(crate) equalities: DVector<f64>,
+    /// `μ`, one for each row: 0 for a row between its limits, and of either sign for one whose
+    /// limits are equal.
+    pub(crate) rows: DVector<f64>,
+    /// `θ`, for a problem with a turnover cap: 0 for a cap that doesn't bind, and never
+    /// negative.
+    pub(crate) turnover: Option<f64>,
+}
+
 /// Where a variable is: held at one of its segments' end points, or free inside a segment.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
@@ -99,7 +134,7 @@ pub(crate) fn solve(
     problem: &Problem,
     start: DVector<f64>,
     steps: &mut Steps,
-) -> Result<DVector<f64>, CutupError> {
+) -> Result<Solved, CutupError> {
     let Objective {
         quadratic,
         linear,
@@ -153,13 +188,14 @@ pub(crate) fn solve(
 }
 
 /// The minimum of `problem`'s quadratic and linear terms subject to its equalities alone, and
-/// the equalities' multipliers, by [`solve_kkt`]: its bounds, rows, kinks and cap are left out.
-/// For a problem with none of them, such as a long-short portfolio's, that's its optimum.
+/// the equalities' multipliers, by [`solve_kkt`]: its bounds, rows, kinks and cap are left out,
+/// so the rows' multipliers and the cap's are 0. For a problem with none of them, such as a
+/// long-short portfolio's, that's its optimum. It's solved for directly, in no steps.
 ///
 /// # Errors
 ///
 /// As for [`solve_kkt`], whose `Ok(None)` means the terms have no minimum on the equalities.
-pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, CutupError> {
+pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solved>, CutupError> {
     let n = problem.variables();
     let objective = &problem.objective;
     let zeros;
@@ -170,9 +206,19 @@ pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, Cu
             &zeros
         }
     };
-    let equalities = &problem.constraints.equalities;
-    // The solve minimizes `½xᵀQx − cᵀx`.
-    solve_kkt(q, &-&objective.linear, &equalities.e, &equalities.b)
+    let constraints = &problem.constraints;
+    let equalities = &constraints.equalities;
+    // The solve minimizes `½xᵀQx − cᵀx`, and its multipliers are those of `Qx − c + Eλ = 0`:
+    // the conditions' are their negatives.
+    let solution = solve_kkt(q, &-&objective.linear, &equalities.e, &equalities.b)?;
+    Ok(solution.map(|(x, lambda)| Solved {
+        x,
+        multipliers: Multipliers {
+            equalities: -lambda,
+            rows: DVector::zeros(constraints.rows.a.ncols()),
+            turnover: constraints.turnover.map(|_| 0.0),
+        },
+    }))
 }
 
 /// Solves `minimize ½ xᵀQx − cᵀx + Σᵢ κᵢ|xᵢ − aᵢ| subject to Eᵀx = b and l ≤ x ≤ u`, and the
@@ -208,7 +254,8 @@ pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, Cu
 /// slacks' zero curvature.
 ///
 /// The returned `x` is clamped to the bounds, so rounding never leaves an entry outside them,
-/// and a variable held at a bound or at its kink is exactly there.
+/// and a variable held at a bound or at its kink is exactly there. Its [`Multipliers`] are
+/// those of the last solve, by which no held variable is released.
 ///
 /// Each iteration counts in `steps`: a solve in the free variables with the step toward it, a
 /// move along a direction of zero curvature, or a pass at a vertex, where no variable is free
@@ -229,7 +276,7 @@ fn solve_piecewise(
     kinks: &Kinks,
     start: DVector<f64>,
     steps: &mut Steps,
-) -> Result<DVector<f64>, CutupError> {
+) -> Result<Solved, CutupError> {
     let n = q.nrows();
     let rows = &bounds.rows;
     let Slacked { q, c, e, b } = with_slacks((q, c, e, b), &rows.a);
@@ -259,7 +306,7 @@ fn solve_piecewise(
             .chain(rows.a.tr_mul(&start).iter().copied()),
     )
     .component_mul(&units.scales);
-    let u = solve_piecewise_in_units(
+    let (u, multipliers) = solve_piecewise_in_units(
         (&units.k, &units.c, &units.e, &units.b),
         &segments,
         start,
@@ -293,18 +340,31 @@ fn solve_piecewise(
         &b.rows(0, m).into_owned(),
         &units.column_scales[..m],
     )?;
-    meets_rows(x, rows, &units.scales)
+    let x = meets_rows(x, rows, &units.scales)?;
+    // The solves' multipliers are those of `Qx − c + Eλ = 0`, the equalities' and then each
+    // slack's row's: the conditions' are their negatives.
+    let multipliers = -units.original_multipliers(&multipliers);
+    Ok(Solved {
+        x,
+        multipliers: Multipliers {
+            equalities: multipliers.rows(0, m).into_owned(),
+            rows: multipliers.rows(m, rows.a.ncols()).into_owned(),
+            turnover: None,
+        },
+    })
 }
 
 /// [`solve_piecewise`] for a problem already in [`Units`], whose variables after the first
-/// `originals` are [`with_slacks`]' slacks, one for each of the last columns of `E`.
+/// `originals` are [`with_slacks`]' slacks, one for each of the last columns of `E`. The
+/// multipliers beside its optimum are its solves' own, those of `Qx − c + Eλ = 0` in these
+/// units, one for each column of `E`.
 fn solve_piecewise_in_units(
     (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
     segments: &[Segments],
     start: DVector<f64>,
     originals: usize,
     steps: &mut Steps,
-) -> Result<DVector<f64>, CutupError> {
+) -> Result<Solution, CutupError> {
     let n = q.nrows();
     let first_slack_column = e.ncols() - (n - originals);
     let fixed: Vec<bool> = segments
@@ -393,8 +453,10 @@ fn solve_piecewise_in_units(
         // optimal vertex they block back onto it without x moving. Free slacks alone don't
         // count: they only measure their rows.
         if solved.is_empty() {
+            // With every variable fixed, nothing holds x where it is but its bounds: there's
+            // nothing for a multiplier to do.
             if fixed[..originals].iter().all(|&f| f) {
-                return Ok(x);
+                return Ok((x, DVector::zeros(e.ncols())));
             }
             // Back at the same x, every variable blocked back at once. Steps never block the
             // last free variable in a constraint, which fixes it, so a variable in none
@@ -410,7 +472,7 @@ fn solve_piecewise_in_units(
                         state[i] = State::Free(segment);
                         released = Some(i);
                     }
-                    None => return Ok(x),
+                    None => return Ok((x, multipliers)),
                 }
                 continue;
             }
@@ -599,7 +661,7 @@ fn solve_piecewise_in_units(
                 state[i] = State::Free(segment);
                 released = Some(i);
             }
-            None => return Ok(x),
+            None => return Ok((x, multipliers)),
         }
     }
     Err(CutupError::NotConverged)
@@ -668,7 +730,26 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     /// [`solve`] on the problem form of `minimize ½xᵀQx − cᵀx subject to Eᵀx = b` and
-    /// `bounds`, its equalities labeled as the formulation's.
+    /// `bounds`, its equalities labeled as the formulation's: what it ends with, and the
+    /// iterations it took.
+    fn counted(
+        (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
+        bounds: &Bounds,
+        start: DVector<f64>,
+    ) -> Result<(Solved, Steps), CutupError> {
+        let mut constraints = crate::constraints::bounds::constraints(bounds);
+        constraints.equalities = Equalities {
+            e: e.clone(),
+            b: b.clone(),
+            origins: vec![Origin::Formulation; e.ncols()],
+        };
+        let problem = Problem::new(Objective::quadratic(q.clone(), -c), constraints);
+        let mut steps = Steps::default();
+        let solved = solve(&problem, start, &mut steps)?;
+        Ok((solved, steps))
+    }
+
+    /// The optimum [`counted`] ends with.
     fn solve_bounded(
         q: &DMatrix<f64>,
         c: &DVector<f64>,
@@ -677,17 +758,10 @@ mod tests {
         bounds: &Bounds,
         start: DVector<f64>,
     ) -> Result<DVector<f64>, CutupError> {
-        let mut constraints = crate::constraints::bounds::constraints(bounds);
-        constraints.equalities = Equalities {
-            e: e.clone(),
-            b: b.clone(),
-            origins: vec![Origin::Formulation; e.ncols()],
-        };
-        let problem = Problem::new(Objective::quadratic(q.clone(), -c), constraints);
-        solve(&problem, start, &mut Steps::default())
+        Ok(counted((q, c, e, b), bounds, start)?.0.x)
     }
 
-    /// [`solve_piecewise`], with a count of its own.
+    /// [`solve_piecewise`]'s optimum, with a count of its own.
     fn piecewise(
         q: &DMatrix<f64>,
         c: &DVector<f64>,
@@ -697,7 +771,19 @@ mod tests {
         kinks: &Kinks,
         start: DVector<f64>,
     ) -> Result<DVector<f64>, CutupError> {
-        solve_piecewise((q, c, e, b), bounds, kinks, start, &mut Steps::default())
+        Ok(solve_piecewise((q, c, e, b), bounds, kinks, start, &mut Steps::default())?.x)
+    }
+
+    /// A solution at `x` alone, with no constraints to have multipliers.
+    fn at(x: f64) -> Solved {
+        Solved {
+            x: dvector![x],
+            multipliers: Multipliers {
+                equalities: DVector::zeros(0),
+                rows: DVector::zeros(0),
+                turnover: None,
+            },
+        }
     }
 
     fn budget(n: usize) -> (DMatrix<f64>, DVector<f64>) {
@@ -747,9 +833,10 @@ mod tests {
     #[test]
     fn the_equalities_alone_minimize_the_problem_forms_objective() {
         // Minimize x₀² + ½x₁² + x₀ − x₁ subject to x₀ + x₁ = 1: stationarity gives
-        // 2x₀ + 1 = x₁ − 1, so x = (−1/3, 4/3) with the budget's multiplier −1/3. With the
-        // linear term's sign the other way the minimum would be (1, 0). The bounds, a kink and a
-        // cap, all of which x breaks, are left out.
+        // 2x₀ + 1 = x₁ − 1, so x = (−1/3, 4/3), where both slopes are 1/3, the budget's
+        // multiplier. With the linear term's sign the other way the minimum would be (1, 0).
+        // The bounds, a row, a kink and a cap, all of which x breaks, are left out, the row
+        // and the cap with multipliers of 0.
         let mut objective = Objective::quadratic(dmatrix![2.0, 0.0; 0.0, 1.0], dvector![1.0, -1.0]);
         objective.kinks = Some(Kinks {
             at: dvector![0.5, 0.5],
@@ -757,11 +844,30 @@ mod tests {
         });
         let mut constraints = Constraints::bounds(dvector![0.0, 0.0], dvector![1.0, 1.0]);
         constraints.equalities = crate::problem::Equalities::budget(2);
+        constraints.rows = crate::problem::Rows {
+            a: dmatrix![1.0; 2.0],
+            lower: dvector![f64::NEG_INFINITY],
+            upper: dvector![1.0],
+            origins: vec![Origin::Formulation],
+        };
         constraints.turnover = Some(0.1);
         let problem = Problem::new(objective, constraints);
-        let (x, lambda) = solve_equalities(&problem).unwrap().unwrap();
+        let Solved { x, multipliers } = solve_equalities(&problem).unwrap().unwrap();
         assert_close(&x, &dvector![-1.0 / 3.0, 4.0 / 3.0], 1e-15);
-        assert_close(&lambda, &dvector![-1.0 / 3.0], 1e-15);
+        assert_close(&multipliers.equalities, &dvector![1.0 / 3.0], 1e-15);
+        assert_eq!(multipliers.rows, dvector![0.0]);
+        assert_eq!(multipliers.turnover, Some(0.0));
+        // Without a cap there's no multiplier for one.
+        let mut constraints = Constraints::none(2);
+        constraints.equalities = crate::problem::Equalities::budget(2);
+        let objective = Objective::quadratic(dmatrix![2.0, 0.0; 0.0, 1.0], dvector![1.0, -1.0]);
+        let alone = solve_equalities(&Problem::new(objective, constraints))
+            .unwrap()
+            .unwrap();
+        assert_eq!(alone.x, x);
+        assert_eq!(alone.multipliers.equalities, multipliers.equalities);
+        assert_eq!(alone.multipliers.rows.len(), 0);
+        assert_eq!(alone.multipliers.turnover, None);
     }
 
     #[test]
@@ -1080,6 +1186,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(x, dvector![0.25, 0.75]);
+        // With both variables fixed there, nothing holds them but their bounds: the budget's
+        // multiplier is 0, found in the one iteration that finds nothing free to move.
+        let fixed = Bounds::new(dvector![0.25, 0.75], dvector![0.25, 0.75]);
+        let (solved, steps) = counted(
+            (&q, &DVector::zeros(2), &e, &b),
+            &fixed,
+            dvector![0.25, 0.75],
+        )
+        .unwrap();
+        assert_eq!(solved.x, dvector![0.25, 0.75]);
+        assert_eq!(solved.multipliers.equalities, dvector![0.0]);
+        assert_eq!(steps.active_set, 1);
+    }
+
+    #[test]
+    fn a_vertex_every_variable_blocks_back_onto_has_multipliers_of_zero() {
+        // ½‖x‖² + x₀ + x₁ over x ≥ 0 is least at the origin, where the solve starts with both
+        // variables and the row x₀ + x₁ ≥ 0 held. Freeing them all, each variable blocks back
+        // at once, and the fourth iteration finds nothing to release: the row's multiplier is
+        // 0, and each slope, 1, is its own floor's to hold.
+        let bounds = with_rows(
+            Bounds::nonnegative(2),
+            dmatrix![1.0; 1.0],
+            dvector![0.0],
+            dvector![f64::INFINITY],
+        );
+        let (q, c) = (DMatrix::identity(2, 2), dvector![-1.0, -1.0]);
+        let (e, b) = (DMatrix::zeros(2, 0), DVector::zeros(0));
+        let (solved, steps) = counted((&q, &c, &e, &b), &bounds, DVector::zeros(2)).unwrap();
+        assert_eq!(solved.x, dvector![0.0, 0.0]);
+        assert_eq!(solved.multipliers.rows, dvector![0.0]);
+        assert_eq!(solved.multipliers.equalities.len(), 0);
+        assert_eq!(steps.active_set, 4);
     }
 
     #[test]
@@ -1240,20 +1379,29 @@ mod tests {
         let terms = (&q, &c, &e, &b);
         let mut alone = Steps::default();
         let free = solve_piecewise(terms, &bounds, &kinks, start.clone(), &mut alone).unwrap();
-        let unconstrained = (&free - &at).abs().sum();
+        let unconstrained = (&free.x - &at).abs().sum();
         let cap = unconstrained / 2.0;
         let mut steps = Steps::default();
-        let x = solve_turnover_capped(terms, &bounds, (&kinks, cap), start.clone(), &mut steps)
-            .unwrap();
-        assert!(((&x - &at).abs().sum() - cap).abs() < 1e-14);
+        let capped =
+            solve_turnover_capped(terms, &bounds, (&kinks, cap), start.clone(), &mut steps)
+                .unwrap();
+        assert!(((&capped.x - &at).abs().sum() - cap).abs() < 1e-14);
+        // It binds, so its multiplier is above 0.
+        assert!(capped.multipliers.turnover.unwrap() > 0.0, "{capped:?}");
         // The search's first solve is the one without the cap, and each one after it counts
         // with it.
         assert!(steps.active_set > alone.active_set, "{steps:?}");
-        // A loose cap changes nothing, and takes that one solve.
+        // A loose cap changes nothing: it takes that one solve, and its multiplier is 0.
         let mut steps = Steps::default();
         let loose =
             solve_turnover_capped(terms, &bounds, (&kinks, 2.0), start, &mut steps).unwrap();
-        assert_eq!(loose, free);
+        assert_eq!(free.multipliers.turnover, None);
+        let multipliers = Multipliers {
+            turnover: Some(0.0),
+            ..free.multipliers
+        };
+        assert_eq!(loose.multipliers, multipliers);
+        assert_eq!(loose.x, free.x);
         assert_eq!(steps, alone);
     }
 
@@ -1268,7 +1416,7 @@ mod tests {
             at: dvector![0.3, 0.7],
             slopes: dvector![0.0, 0.0],
         };
-        let x = solve_turnover_capped(
+        let Solved { x, multipliers } = solve_turnover_capped(
             (&q, &c, &e, &b),
             &Bounds::nonnegative(2),
             (&kinks, 0.2),
@@ -1278,28 +1426,36 @@ mod tests {
         .unwrap();
         assert!(two_kinked([2.0, 1.0], [0.9, 0.1], 0.3, [0.0, 0.0]) > 0.4);
         assert_close(&x, &dvector![0.4, 0.6], 1e-14);
+        // There the slopes are 2x₀ − 0.9 = −0.1 and x₁ − 0.1 = 0.5. The cap's multiplier adds
+        // to the first, above its point, and takes from the second, below its own, and the
+        // two meet at the budget's: 0.3 for the cap and 0.2 for the budget.
+        let cap = multipliers.turnover.unwrap();
+        assert!((cap - 0.3).abs() < 1e-13, "{cap}");
+        assert_close(&multipliers.equalities, &dvector![0.2], 1e-13);
+        assert_eq!(multipliers.rows.len(), 0);
     }
 
     #[test]
     fn the_multiplier_search_lands_on_a_linear_limit() {
         // g(λ) = 10 − λ, limit 3: doubling from 1 brackets λ = 7 between 4 and 8, where g is
-        // 6 and 2, and the secant step lands on it.
+        // 6 and 2, and the secant step lands on it: the solution there, and the multiplier.
         let mut tried = Vec::new();
         let solve = |lambda: f64, _: DVector<f64>| {
             tried.push(lambda);
-            Ok((10.0 - lambda, Some(dvector![lambda])))
+            Ok((10.0 - lambda, Some(at(lambda))))
         };
-        let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-        assert_eq!(x, Ok(dvector![7.0]));
+        let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
+        assert_eq!(found, Ok((at(7.0), 7.0)));
         assert_eq!(tried, [0.0, 1.0, 2.0, 4.0, 8.0, 7.0]);
     }
 
     #[test]
     fn the_multiplier_search_accepts_zero_within_its_slack() {
-        // At λ = 0, g is past the limit only by less than the slack, so that's the answer.
-        let solve = |lambda: f64, _: DVector<f64>| Ok((3.0005 - lambda, Some(dvector![lambda])));
-        let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 1e-3), 1.0, dvector![0.0]);
-        assert_eq!(x, Ok(dvector![0.0]));
+        // At λ = 0, g is past the limit only by less than the slack, so that's the answer,
+        // with a multiplier of 0.
+        let solve = |lambda: f64, _: DVector<f64>| Ok((3.0005 - lambda, Some(at(lambda))));
+        let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 1e-3), 1.0, dvector![0.0]);
+        assert_eq!(found, Ok((at(0.0), 0.0)));
     }
 
     #[test]
@@ -1308,13 +1464,13 @@ mod tests {
         // no minimum is reported as such.
         let solve = |lambda: f64, _: DVector<f64>| {
             if lambda == 0.0 {
-                Ok((5.0, Some(dvector![0.0])))
+                Ok((5.0, Some(at(0.0))))
             } else {
                 Err(CutupError::Unbounded)
             }
         };
-        let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-        assert_eq!(x, Err(CutupError::Unbounded));
+        let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
+        assert_eq!(found, Err(CutupError::Unbounded));
     }
 
     #[test]
@@ -1325,11 +1481,11 @@ mod tests {
             if lambda > 4.0 && lambda < 8.0 {
                 Err(CutupError::SingularCovariance)
             } else {
-                Ok((10.0 - lambda, Some(dvector![lambda])))
+                Ok((10.0 - lambda, Some(at(lambda))))
             }
         };
-        let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-        assert_eq!(x, Err(CutupError::NotConverged));
+        let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
+        assert_eq!(found, Err(CutupError::NotConverged));
     }
 
     #[test]
@@ -1347,10 +1503,10 @@ mod tests {
                     l if l < 8.0 => 3.0,
                     _ => after,
                 };
-                Ok((g, Some(dvector![lambda])))
+                Ok((g, Some(at(lambda))))
             };
-            let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-            assert_eq!(x, Ok(dvector![6.0]), "{before:e}");
+            let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
+            assert_eq!(found, Ok((at(6.0), 6.0)), "{before:e}");
             assert_eq!(tried, [0.0, 1.0, 2.0, 4.0, 8.0, 6.0], "{before:e}");
         }
     }
@@ -1363,11 +1519,11 @@ mod tests {
         let solve = |lambda: f64, _: DVector<f64>| {
             assert!(lambda.is_finite());
             tried.push(lambda);
-            Ok((10.0, Some(dvector![lambda])))
+            Ok((10.0, Some(at(lambda))))
         };
         let first = f64::MAX / 4.0;
-        let x = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), first, dvector![0.0]);
-        assert_eq!(x, Err(CutupError::NotConverged));
+        let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), first, dvector![0.0]);
+        assert_eq!(found, Err(CutupError::NotConverged));
         assert_eq!(tried, [0.0, first, f64::MAX / 2.0, f64::MAX]);
     }
 
@@ -1541,7 +1697,8 @@ mod tests {
     #[test]
     fn a_row_caps_a_group_of_variables() {
         // Alone, ½‖x‖² − x₀ − x₁ with x ≥ 0 splits the budget between x₀ and x₁. Capping their
-        // sum at 0.5 leaves the rest to x₂: x = c − ν1 − μ(1, 1, 0) with ν = −0.5 and μ = 1.25.
+        // sum at 0.5 leaves the rest to x₂: the slope x − c is λ1 + μ(1, 1, 0), with the
+        // budget's λ = 0.5 and the row's μ = −1.25, negative for a row held at its cap.
         let q = DMatrix::identity(3, 3);
         let c = dvector![1.0, 1.0, 0.0];
         let (e, b) = budget(3);
@@ -1553,14 +1710,18 @@ mod tests {
             dvector![0.0],
             dvector![0.5],
         );
-        let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![0.2, 0.2, 0.6]).unwrap();
-        assert_close(&x, &dvector![0.25, 0.25, 0.5], 1e-15);
+        let (solved, _) = counted((&q, &c, &e, &b), &bounds, dvector![0.2, 0.2, 0.6]).unwrap();
+        assert_close(&solved.x, &dvector![0.25, 0.25, 0.5], 1e-15);
+        assert_close(&solved.multipliers.equalities, &dvector![0.5], 1e-15);
+        assert_close(&solved.multipliers.rows, &dvector![-1.25], 1e-15);
+        assert_eq!(solved.multipliers.turnover, None);
     }
 
     #[test]
     fn a_row_puts_a_floor_under_a_group_of_variables() {
         // Alone, ½‖x‖² − x₀ puts everything in x₀. A floor of 0.8 on x₁ + x₂ leaves it 0.2:
-        // x = c − ν1 + μ(0, 1, 1) with ν = 0.8 and μ = 1.2.
+        // the slope x − c is λ1 + μ(0, 1, 1), with the budget's λ = −0.8 and the row's μ = 1.2,
+        // positive for a row held at its floor.
         let q = DMatrix::identity(3, 3);
         let c = dvector![1.0, 0.0, 0.0];
         let (e, b) = budget(3);
@@ -1570,8 +1731,10 @@ mod tests {
             dvector![0.8],
             dvector![f64::INFINITY],
         );
-        let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![0.0, 0.5, 0.5]).unwrap();
-        assert_close(&x, &dvector![0.2, 0.4, 0.4], 1e-15);
+        let (solved, _) = counted((&q, &c, &e, &b), &bounds, dvector![0.0, 0.5, 0.5]).unwrap();
+        assert_close(&solved.x, &dvector![0.2, 0.4, 0.4], 1e-15);
+        assert_close(&solved.multipliers.equalities, &dvector![-0.8], 1e-15);
+        assert_close(&solved.multipliers.rows, &dvector![1.2], 1e-15);
     }
 
     #[test]
@@ -1587,13 +1750,15 @@ mod tests {
             dvector![0.0],
             dvector![1.0],
         );
-        let x = solve_bounded(&q, &c, &e, &b, &bounds, start).unwrap();
-        assert_close(&x, &alone, 1e-15);
+        let (solved, _) = counted((&q, &c, &e, &b), &bounds, start).unwrap();
+        assert_close(&solved.x, &alone, 1e-15);
+        assert_eq!(solved.multipliers.rows, dvector![0.0]);
     }
 
     #[test]
     fn a_row_with_equal_limits_holds_its_sum() {
-        // x₀ + x₁ = 0.7 exactly, as a second budget would.
+        // x₀ + x₁ = 0.7 exactly, as a second budget would: the slope x − c is λ1 + μ(1, 1, 0),
+        // with the budget's λ = −0.7 from x₂ and the row's μ = 1.05.
         let q = DMatrix::identity(3, 3);
         let c = dvector![0.0, 0.0, 1.0];
         let (e, b) = budget(3);
@@ -1603,14 +1768,16 @@ mod tests {
             dvector![0.7],
             dvector![0.7],
         );
-        let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![0.35, 0.35, 0.3]).unwrap();
-        assert_close(&x, &dvector![0.35, 0.35, 0.3], 1e-15);
+        let (solved, _) = counted((&q, &c, &e, &b), &bounds, dvector![0.35, 0.35, 0.3]).unwrap();
+        assert_close(&solved.x, &dvector![0.35, 0.35, 0.3], 1e-15);
+        assert_close(&solved.multipliers.equalities, &dvector![-0.7], 1e-15);
+        assert_close(&solved.multipliers.rows, &dvector![1.05], 1e-15);
     }
 
     #[test]
     fn a_held_row_on_held_variables_changes_nothing() {
         // x₂ and x₃ start at 0, holding their row at its floor too. Alone on x₀ and x₁,
-        // ½‖x‖² − x₀ − 0.5x₁ splits the budget as x = c − ν1 with ν = 0.25.
+        // ½‖x‖² − x₀ − 0.5x₁ splits the budget where the slope x − c is λ1, with λ = −0.25.
         let q = DMatrix::identity(4, 4);
         let c = dvector![1.0, 0.5, -1.0, -1.0];
         let (e, b) = budget(4);
@@ -1620,8 +1787,39 @@ mod tests {
             dvector![0.0],
             dvector![0.5],
         );
-        let x = solve_bounded(&q, &c, &e, &b, &bounds, dvector![0.5, 0.5, 0.0, 0.0]).unwrap();
-        assert_close(&x, &dvector![0.75, 0.25, 0.0, 0.0], 1e-15);
+        let (solved, _) = counted((&q, &c, &e, &b), &bounds, dvector![0.5, 0.5, 0.0, 0.0]).unwrap();
+        assert_close(&solved.x, &dvector![0.75, 0.25, 0.0, 0.0], 1e-15);
+        assert_close(&solved.multipliers.equalities, &dvector![-0.25], 1e-15);
+        // The row holds only variables that their own floors hold, each with the 1.25 that's
+        // left of its slope, so the row's multiplier is 0.
+        assert_eq!(solved.multipliers.rows, dvector![0.0]);
+    }
+
+    #[test]
+    fn the_multipliers_are_in_the_problems_units() {
+        // Variances of 4, 9 and 1, a budget written as 2x₀ + 2x₁ + 2x₂ = 2, and a floor of 2
+        // under 2x₀ + 4x₁, which holds. The solver's units scale each variable by its
+        // deviation and each constraint by its largest coefficient, and the multipliers come
+        // back in the problem's own. With no bounds every variable is free, so the slope Qx is
+        // Eλ + Aμ: 4x₀ = 2λ + 2μ, 9x₁ = 2λ + 4μ and x₂ = 2λ, which with the two constraints
+        // give x = (5, 4, 4) / 13, λ = 2/13 and μ = 8/13, positive for a row at its floor.
+        let q = DMatrix::from_diagonal(&dvector![4.0, 9.0, 1.0]);
+        let (e, b) = (dmatrix![2.0; 2.0; 2.0], dvector![2.0]);
+        let free = Bounds::new(
+            DVector::from_element(3, f64::NEG_INFINITY),
+            DVector::from_element(3, f64::INFINITY),
+        );
+        let bounds = with_rows(
+            free,
+            dmatrix![2.0; 4.0; 0.0],
+            dvector![2.0],
+            dvector![f64::INFINITY],
+        );
+        let terms = (&q, &DVector::zeros(3), &e, &b);
+        let (solved, _) = counted(terms, &bounds, dvector![0.5, 0.5, 0.0]).unwrap();
+        assert_close(&solved.x, &(dvector![5.0, 4.0, 4.0] / 13.0), 1e-15);
+        assert_close(&solved.multipliers.equalities, &dvector![2.0 / 13.0], 1e-15);
+        assert_close(&solved.multipliers.rows, &dvector![8.0 / 13.0], 1e-15);
     }
 
     /// The problem with each row's sum as a variable of its own, built here rather than by
@@ -2260,7 +2458,7 @@ mod tests {
         };
         let problem = Problem::new(Objective::linear(dvector![-1.0, -2.0]), constraints);
         let start = dvector![0.5, 0.5];
-        let x = solve(&problem, start.clone(), &mut Steps::default());
+        let x = solve(&problem, start.clone(), &mut Steps::default()).map(|solved| solved.x);
         assert_eq!(x, Ok(dvector![0.0, 1.0]));
         let bounds = Bounds::new(DVector::zeros(2), DVector::from_element(2, 1.0));
         let zeros = DMatrix::zeros(2, 2);
@@ -2288,7 +2486,7 @@ mod tests {
             slopes: but_first(0.0, 0.25),
         };
         let mut steps = Steps::default();
-        let x = solve_piecewise(
+        let solved = solve_piecewise(
             (&q, &but_first(0.0, 2.0), &e, &dvector![0.5]),
             &capped(DVector::from_element(n, 1.0)),
             &kinks,
@@ -2296,7 +2494,7 @@ mod tests {
             &mut steps,
         )
         .unwrap();
-        assert_close(&x, &but_first(0.5, 1.0), 1e-15);
+        assert_close(&solved.x, &but_first(0.5, 1.0), 1e-15);
         // Each of them counted, and nothing else did.
         assert_eq!(
             steps,
