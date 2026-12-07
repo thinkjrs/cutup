@@ -1,6 +1,6 @@
 # RFC 0001: Names for constraints
 
-Status: Draft · For: 1.1.0 · Needed by: [0002](0002-reports.md), and 1.2.0's explanations
+Status: Accepted · For: 1.1.0 · Needed by: [0002](0002-reports.md), and 1.2.0's explanations
 
 ## Summary
 
@@ -79,14 +79,15 @@ In JSON, a constraint is an object with a `kind`, `snake_case`, and its fields:
 
 ### Rules
 
-- **A given name is non-empty, and unique among a method's groups.** A repeated one is an
-  error when the bounds are resolved: a new variant, `CutupError::DuplicateConstraint
-  { name }`.
+- **A given name is non-empty, and unique among a method's groups.** Both are checked when
+  the bounds are resolved. A repeated one is a new variant, `CutupError::DuplicateConstraint
+  { name }`, and an empty one is `InvalidConfig { field: "group_name", .. }`.
 - **A derived name may repeat,** since two groups with the same members are allowed today, and
-  refusing them now would break code that runs. The second and later get ` (2)`, ` (3)`, in
-  the order they were added.
-- **`InfeasibleGroups { group }`** names a group by its name when it has one. Its message for
-  an unnamed group doesn't change.
+  refusing them now would break code that runs. One that's taken, by a given name or by an
+  earlier derived one, gets ` (2)`, ` (3)`, and so on: the first that's free, in the order
+  the groups were added. A given name is never changed.
+- **`InfeasibleGroups { group }`** names a group by its name when it has one. For an unnamed
+  group it doesn't change: its members joined with `" + "`, with no number.
 
 ## Alternatives
 
@@ -100,12 +101,14 @@ In JSON, a constraint is an object with a `kind`, `snake_case`, and its fields:
 
 ## Open questions
 
-- Is ` (2)` the right way to tell repeated derived names apart, or should those groups be
-  refused once a release says so ahead of time?
-- Should per-asset bounds take names too? This proposal says no: the asset's label is the
-  name.
+None left. Settled in review:
+
+- **Repeated derived names get ` (2)`, ` (3)`,** as proposed. Refusing those groups would turn
+  away bounds that resolve today, which a minor can't do.
+- **Per-asset bounds take no names.** The asset's label is the name.
 
 ## Plan
 
-1.1.0's "Names for constraints (S)" implements it, with serde, the TypeScript types and the
-JSON corpus. 0002 uses it for shadow prices, and 1.2.0 for its explanations.
+1.1.0's "Names for constraints (S)" implements it, with serde and the TypeScript types, in
+the JSON fuzz target, and with a test that a payload 1.0 writes reads and writes the same.
+0002 uses it for shadow prices, and 1.2.0 for its explanations.

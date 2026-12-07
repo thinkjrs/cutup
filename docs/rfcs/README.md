@@ -17,6 +17,6 @@ TypeScript, errors), Alternatives, Open questions, and Plan.
 
 | RFC | Title | Status | For |
 | --- | --- | --- | --- |
-| [0001](0001-constraint-names.md) | Names for constraints | Draft | 1.1.0 |
-| [0002](0002-reports.md) | Reports and shadow prices | Draft | 1.1.0 |
+| [0001](0001-constraint-names.md) | Names for constraints | Accepted | 1.1.0 |
+| [0002](0002-reports.md) | Reports and shadow prices | Accepted | 1.1.0 |
 | [0003](0003-limits.md) | Limits and cancellation | Draft | 1.3.0 |

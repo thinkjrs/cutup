@@ -1,13 +1,13 @@
 # RFC 0002: Reports and shadow prices
 
-Status: Draft · For: 1.1.0 · Builds on: [0001](0001-constraint-names.md)
+Status: Accepted · For: 1.1.0 · Builds on: [0001](0001-constraint-names.md)
 
 ## Summary
 
 A run can return a `Report` instead of bare weights: the weights with the solve's status, its
-objective, its iterations, its KKT residuals, the binding constraints with their shadow
-prices, and warnings. For the QP and LP methods, the report is a certificate that the weights
-are optimal.
+objective, its iterations by solver, its KKT residuals, the binding constraints with their
+shadow prices, and warnings. For the QP and LP methods, the report is a certificate that the
+weights are optimal.
 
 Runs start from a new builder, `Returns::run`, which [0003](0003-limits.md) extends with
 limits. `Returns::allocate` stays as it is.
@@ -45,7 +45,8 @@ let weights = report.weights();
 
 ### The run builder
 
-`Returns::run(&self, method: &impl Allocation) -> Run<'_>` starts a run, and ends with one of:
+`Returns::run(&self, method: &A) -> Run<'_, A>` starts a run of any `A: Allocation + ?Sized`,
+whatever `allocate` takes, and ends with one of:
 
 - `.weights() -> Result<Weights, CutupError>`, the same as `allocate`;
 - `.report() -> Result<Report, CutupError>`.
@@ -69,6 +70,9 @@ else beyond the weights. `Context` and `Solution` are opaque: the run's options 
 `Context`, and only the crate's solvers fill a `Solution`'s certificate. Opening either to
 other crates is for the extension points in 1.33.0.
 
+The implementations for `&A` and `Box<A>` pass `solve` through, so a built-in method behind a
+reference or in a box reports as itself.
+
 ## Reference
 
 ### `Report`
@@ -80,12 +84,13 @@ Opaque, with getters, and serde and ts-rs behind their features:
 | `weights()` | `&Weights` | The weights, as `allocate` returns them |
 | `status()` | `Status` | How the weights were found |
 | `objective()` | `Option<Objective>` | The objective's value at the weights, for the methods that optimize one |
-| `iterations()` | `Option<u64>` | The solver's steps: active-set steps, simplex pivots or Newton steps, summed over every program the method solved |
+| `iterations()` | `Option<Iterations>` | The solvers' steps, in all and by solver, summed over every program the method solved |
 | `kkt()` | `Option<Kkt>` | The optimality conditions' residuals |
 | `binding()` | `&[Binding]` | The binding constraints, each with its shadow price |
 | `shadow_price(&Constraint)` | `Option<f64>` | One constraint's, or `None` if it doesn't bind |
 | `warnings()` | `&[Warning]` | What the caller should know about the data or the solution |
-| `timings()` | `Option<Timings>` | The estimation's and the solve's time, only with 0003's clock |
+
+Timings aren't in 1.1.0: they need a clock, which 0003 brings, and `timings()` comes with it.
 
 ### `Status`
 
@@ -95,15 +100,26 @@ A `#[non_exhaustive]` enum:
 - `Converged`: an iterative method stopped at its tolerance: risk parity.
 - `Rule`: weights by a rule, with nothing to optimize: equal weight, inverse volatility and
   variance, HRP and HERC.
-- `Uncertified`: a method of your own.
+- `Uncertified`: no certificate. A method of your own, or a built-in solve whose residuals are
+  past the tolerance policy, where `kkt()` says by how much. Its weights are still the ones
+  `allocate` returns.
 
 `is_optimal()` is true for `Optimal`.
+
+### `Iterations`
+
+Where the work went, without a clock: `total()`, and by solver `active_set()` steps,
+`simplex()` pivots and `newton()` steps, each a `u64`. A program solved directly, such as a
+long-short portfolio's, takes none. The counts are the same for the same input on the same
+target, so a test can pin them.
 
 ### `Objective`
 
 A `#[non_exhaustive]` enum of what was optimized, each with its value: `Variance`,
-`Utility` (return less risk aversion times variance, less costs), `SharpeRatio`,
-`DiversificationRatio`, `Cvar`, `Mad`, `Cdar`. `value()` gives the number.
+`Utility` (return less risk aversion times variance, less costs), `ExpectedReturn` (at a
+target volatility), `SharpeRatio`, `DiversificationRatio`, `Cvar`, `Mad`, `Cdar`. `value()`
+gives the number. A turnover penalty counts in the objective it's set on, as the method
+optimizes it.
 
 ### `Kkt`
 
@@ -132,17 +148,20 @@ relative to its problem's scale under the tolerance policy:
 
 A `#[non_exhaustive]` enum, to start with:
 
-- `FewerPeriodsThanAssets { periods, assets }`: the sample covariance is singular, and the
-  methods that invert it lean on shrinkage or the solver's handling of a singular matrix.
-- `NotUnique`: other portfolios reach the same objective, such as an LP with a degenerate
-  optimum or a QP with a direction of zero curvature, so these weights are one of several.
+- `TooFewPeriods { periods, assets }`: no more periods than assets, so the sample covariance
+  is singular, and the methods that invert it lean on shrinkage or the solver's handling of a
+  singular matrix.
+- `NotUnique`: other portfolios reach the same objective, so these weights are one of several.
+  It's reported where the solver can tell. In 1.1.0 that's a QP with a direction of zero
+  curvature among the weights it leaves free. An LP's other optima wait for 1.1.2's work on
+  degenerate vertices.
 
 ### What each method reports
 
 | Method | Status | Objective | Certificate |
 | --- | --- | --- | --- |
-| `MinVariance`, `MeanVariance` (every objective, rebalancing included) | `Optimal` | `Variance` or `Utility` | KKT and shadow prices |
-| `MaxSharpe`, `MaxDiversification` | `Optimal` | the ratio | KKT of the transformed QP; shadow prices: see the open questions |
+| `MinVariance`, `MeanVariance` (every objective, rebalancing included) | `Optimal` | `Variance`, `Utility` or `ExpectedReturn` | KKT and shadow prices |
+| `MaxSharpe`, `MaxDiversification` | `Optimal` | the ratio | KKT of the transformed QP, and no shadow prices yet: `binding()` is empty |
 | `MinCvar`, `MinMad`, `MinCdar` | `Optimal` | `Cvar`, `Mad`, `Cdar` | The LP's duals, CDaR's from its last master program |
 | `RiskParity` | `Converged` | none | The Newton decrement, in `kkt` as `stationarity` |
 | `EqualWeight`, `InverseVolatility`, `InverseVariance`, `Hrp`, `Herc` | `Rule` | none | none |
@@ -166,15 +185,32 @@ methods.
 
 ## Open questions
 
-- **`MaxSharpe` and `MaxDiversification`** solve in transformed variables, `y = κw`. Their
-  multipliers price the transformed problem's constraints, and mapping them to the ratio's
-  sensitivity needs the scale `κ` at the optimum. Is that mapping worth shipping in 1.1.0, or
-  do they report KKT only at first?
-- **Degenerate vertices** have more than one valid set of shadow prices. 1.1.2 picks one by a
-  documented rule. Which rule: the multipliers the solver ends with, or the smallest?
-- **Frontiers and rolling windows:** a report per point and per window, as a later RFC.
-- **`Timings` without a clock:** none at all, as proposed, or the iteration counts per phase
-  instead?
+None left. Settled in review:
+
+- **`MaxSharpe` and `MaxDiversification` report KKT only in 1.1.0.** They solve in transformed
+  variables, `y = κw`, and their multipliers price the transformed problem's constraints.
+  Mapping those to the ratio's sensitivity needs the scale `κ` at the optimum, and its own
+  checks, so their shadow prices come later and `binding()` is empty until then.
+- **At a degenerate vertex, the shadow prices are the multipliers the solver ends with.** They
+  are one valid set of several, the same on every run, and cost nothing more to report. 1.1.2
+  documents the rule and tests it.
+- **Frontiers and rolling windows** get a report per point and per window in a later RFC.
+- **Without a clock, a report says where the work went by iterations:** `iterations()` gives
+  them in all and by solver, and `timings()` waits for 0003's clock.
+
+Settled with them, since the code can't leave them open:
+
+- **A solve whose residuals are past the tolerance policy** reports `Uncertified`, with its
+  residuals, and the same weights as `allocate`. A report never fails where `allocate`
+  succeeds.
+- **`Objective::ExpectedReturn`** is what a target volatility maximizes, which the draft's
+  list left out.
+- **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
+  as assets leave the sample covariance singular too.
+- **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's
+  direction of zero curvature.
+- **`run` takes whatever `allocate` takes,** an unsized method included, so `Run` carries the
+  method's type.
 
 ## Plan
 
