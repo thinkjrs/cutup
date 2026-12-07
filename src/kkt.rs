@@ -31,15 +31,38 @@ use nalgebra::{DMatrix, DVector};
 
 pub(crate) use crate::report::TOLERANCE;
 
+/// Where a problem's constraints stand at a point, by a solver's multipliers: the residuals of
+/// its optimality conditions, which of its constraints hold, and the multiplier that's left
+/// for each bound that does.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Standing {
+    /// The residuals.
+    pub(crate) kkt: Kkt,
+    /// For each variable held at a bound, which bound, and its multiplier `ν`: what the other
+    /// multipliers leave of the slope, and at a kink the value nearest 0 of what they can.
+    pub(crate) bounds: Vec<Option<(Held, f64)>>,
+    /// The limit each row holds at, if either. Only a row that holds has its multiplier.
+    pub(crate) rows: Vec<Option<Held>>,
+    /// Whether the turnover is at its cap, where alone the cap's multiplier counts.
+    pub(crate) capped: bool,
+}
+
 /// The residuals of `problem`'s optimality conditions at `x`, by the `multipliers` a solver
-/// ended with: one for each equality and each row, and the cap's where there's a cap. The
-/// problem has no barrier.
+/// ended with: [`standing`]'s.
+#[cfg(test)]
+pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Kkt {
+    standing(problem, x, multipliers).kkt
+}
+
+/// Where `problem`'s constraints stand at `x`, by the `multipliers` a solver ended with: one
+/// for each equality and each row, and the cap's where there's a cap. The problem has no
+/// barrier.
 ///
 /// A number that isn't one, in `x` or in a multiplier, leaves a residual that isn't finite,
 /// which is never within the tolerance.
-// Nothing outside the tests calls it until the methods' reports do, in 1.1.0.
+// Nothing outside the tests calls it until a report's certificate does.
 #[allow(dead_code)]
-pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Kkt {
+pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Standing {
     let Objective {
         quadratic,
         linear,
@@ -93,6 +116,7 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
     // measured from. Like a row's, the cap's multiplier counts only where the cap holds.
     let mut theta = 0.0;
     let mut cap_slack = 0.0;
+    let mut capped = false;
     if let (Some(cap), Some(kinks)) = (turnover, kinks) {
         let total = (x - &kinks.at).abs().sum();
         let size = x_abs.sum() + kinks.at.abs().sum() + cap.abs();
@@ -100,6 +124,7 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
         if held(total, (f64::NEG_INFINITY, *cap), size).is_some() {
             theta = multipliers.turnover.unwrap_or(0.0);
             cap_slack = relative(total - cap, size);
+            capped = true;
         }
     }
 
@@ -139,6 +164,7 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
     let mut stationarity = 0.0;
     let mut dual = 0.0;
     let mut complementarity = 0.0;
+    let mut bounds = Vec::with_capacity(n);
     for i in 0..n {
         // What's left of the slope for the bound's multiplier: one value away from a kink,
         // above it or below, and at it every value the kink's slope allows.
@@ -151,7 +177,8 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
             }
             None => (left, left),
         };
-        let nu = relative(nearest_zero(range), slope_size);
+        let multiplier = nearest_zero(range);
+        let nu = relative(multiplier, slope_size);
         match bound_side[i] {
             None => stationarity = worst(stationarity, nu),
             Some(side) => {
@@ -164,6 +191,7 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
                 complementarity = worst(complementarity, nu * slack);
             }
         }
+        bounds.push(bound_side[i].map(|side| (side, multiplier)));
     }
     // A row's multiplier reaches the slope through its coefficients.
     for r in 0..row_side.len() {
@@ -187,17 +215,23 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
     );
     complementarity = worst(complementarity, relative(theta, slope_size) * cap_slack);
 
-    Kkt {
-        primal,
-        stationarity,
-        dual,
-        complementarity,
+    Standing {
+        kkt: Kkt {
+            primal,
+            stationarity,
+            dual,
+            complementarity,
+        },
+        bounds,
+        rows: row_side,
+        capped,
     }
 }
 
-/// Which side of its limits a constraint holds at, if either.
+/// Which of its limits a constraint holds at: its lower one, its upper one, or both where
+/// they're equal.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Held {
+pub(crate) enum Held {
     Lower,
     Upper,
     Both,
@@ -448,6 +482,22 @@ mod tests {
     }
 
     #[test]
+    fn a_held_bound_has_the_multiplier_the_slope_leaves_it() {
+        // ½x² − 2x on [0, 1], alone: at the cap the slope, −1, is the cap's multiplier, and
+        // between the bounds none holds.
+        let objective = Objective::quadratic(dmatrix![1.0], dvector![-2.0]);
+        let constraints = Constraints::bounds(dvector![0.0], dvector![1.0]);
+        let problem = Problem::new(objective, constraints);
+        let at = |x: f64| standing(&problem, &dvector![x], &none());
+        assert_eq!(at(1.0).bounds, [Some((Held::Upper, -1.0))]);
+        assert_eq!(at(0.0).bounds, [Some((Held::Lower, -2.0))]);
+        assert_eq!(at(0.5).bounds, [None]);
+        assert!(at(1.0).rows.is_empty() && !at(1.0).capped);
+        // And it's what the residuals come from.
+        assert_eq!(at(1.0).kkt, residuals(&problem, &dvector![1.0], &none()));
+    }
+
+    #[test]
     fn a_variable_with_equal_bounds_takes_a_slope_of_either_sign() {
         for c in [-5.0, 5.0] {
             let fixed = alone(c, (1.0, 1.0), 1.0);
@@ -614,6 +664,20 @@ mod tests {
         // μ = −1 would account for if the row held.
         let slack = with(0.9, [0.7, 0.3], 2.4, -1.0);
         assert!(slack.stationarity() > 0.1, "{slack:?}");
+
+        // Which limit a row holds at, if either, comes with the residuals.
+        let rows = |row: (f64, f64), x: [f64; 2]| {
+            let multipliers = Multipliers {
+                equalities: dvector![0.0],
+                rows: dvector![0.0],
+                turnover: None,
+            };
+            standing(&two_assets(INF, row), &dvector![x[0], x[1]], &multipliers).rows
+        };
+        assert_eq!(rows((-INF, 0.6), [0.6, 0.4]), [Some(Held::Upper)]);
+        assert_eq!(rows((0.6, INF), [0.6, 0.4]), [Some(Held::Lower)]);
+        assert_eq!(rows((0.6, 0.6), [0.6, 0.4]), [Some(Held::Both)]);
+        assert_eq!(rows((0.0, 0.9), [0.6, 0.4]), [None]);
     }
 
     #[test]
@@ -763,6 +827,29 @@ mod tests {
         assert_eq!(pushed.dual(), 0.5 / 1.5, "{pushed:?}");
     }
 
+    #[test]
+    fn at_a_kink_a_bounds_multiplier_is_the_least_the_kink_leaves() {
+        // ½x² + cx at 0, its floor and its kink, which costs 0.5 to leave: what's left of the
+        // slope is c give or take that 0.5, and the floor's multiplier is the least of it.
+        let at_floor = |c: f64| {
+            let mut objective = Objective::quadratic(dmatrix![1.0], dvector![c]);
+            objective.kinks = Some(Kinks {
+                at: dvector![0.0],
+                slopes: dvector![0.5],
+            });
+            let constraints = Constraints::bounds(dvector![0.0], dvector![INF]);
+            standing(
+                &Problem::new(objective, constraints),
+                &dvector![0.0],
+                &none(),
+            )
+            .bounds
+        };
+        assert_eq!(at_floor(-0.25), [Some((Held::Lower, 0.0))]);
+        assert_eq!(at_floor(2.0), [Some((Held::Lower, 1.5))]);
+        assert_eq!(at_floor(-1.0), [Some((Held::Lower, -0.5))]);
+    }
+
     /// `cᵀx` on two free variables, with the turnover from `at` capped at `cap`.
     fn turned(c: [f64; 2], at: [f64; 2], cap: f64) -> Problem {
         let mut objective = Objective::linear(dvector![c[0], c[1]]);
@@ -810,6 +897,9 @@ mod tests {
         let kkt = residuals(&below, &x, &cost(0.75));
         assert_eq!(kkt.stationarity(), 1.0, "{kkt:?}");
         assert_eq!((kkt.dual(), kkt.complementarity()), (0.0, 0.0), "{kkt:?}");
+        // Whether the turnover is at its cap comes with the residuals.
+        assert!(standing(&at_cap, &x, &cost(0.75)).capped);
+        assert!(!standing(&below, &x, &cost(0.75)).capped);
     }
 
     #[test]
