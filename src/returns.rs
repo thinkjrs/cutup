@@ -505,7 +505,12 @@ impl Returns {
     /// # Ok::<(), cutup::CutupError>(())
     /// ```
     pub fn allocate<A: Allocation + ?Sized>(&self, method: &A) -> Result<Weights, CutupError> {
-        let weights = method.allocate(self)?;
+        self.checked(method.allocate(self)?)
+    }
+
+    /// A method's `weights`, checked and labeled as [`Returns::allocate`] returns them: one
+    /// per asset, each finite, with the data's labels.
+    pub(crate) fn checked(&self, weights: Weights) -> Result<Weights, CutupError> {
         let n = self.returns.ncols();
         if weights.len() != n {
             return Err(CutupError::DimensionMismatch {
