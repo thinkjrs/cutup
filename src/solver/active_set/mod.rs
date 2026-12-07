@@ -1919,11 +1919,11 @@ mod tests {
                 continue;
             };
             let problem = (&q, &c, &e, &b);
-            let x = solve_bounded(&q, &c, &e, &b, &bounds, start.clone());
+            let ended = counted(problem, &bounds, start.clone());
             let expected = solve_with_explicit_slacks(problem, &bounds, &start);
-            let (x, expected) = match (x, expected) {
-                (Ok(x), Ok(expected)) => (x, expected),
-                (x, expected) => panic!("case {case}: {x:?} vs {expected:?}"),
+            let (Solved { x, multipliers }, expected) = match (ended, expected) {
+                (Ok((ended, _)), Ok(expected)) => (ended, expected),
+                (ended, expected) => panic!("case {case}: {ended:?} vs {expected:?}"),
             };
             let objective = |x: &DVector<f64>| 0.5 * x.dot(&(&q * x)) - c.dot(x);
             // A singular Q can have many optima, so the objectives are compared.
@@ -1948,6 +1948,13 @@ mod tests {
             assert!((x.sum() - 1.0).abs() < 1e-12);
             let residuals = crate::kkt::quadratic(problem, &bounds, &x);
             assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
+            // And with the multipliers the solver ended with, in place of the best fit.
+            let given = (&multipliers.equalities, &multipliers.rows);
+            let residuals = crate::kkt::quadratic_with(problem, &bounds, &x, given);
+            assert!(
+                residuals.within_tolerance(),
+                "case {case}: {residuals:?} with {multipliers:?}"
+            );
             solved += 1;
         }
         assert!(solved > 100, "only {solved} feasible problems");
@@ -2015,12 +2022,20 @@ mod tests {
             let bounds = with_rows(Bounds::new(lower, upper), a, row_lower, row_upper);
             let start = feasible_point(&e, &b, &bounds)
                 .unwrap_or_else(|| panic!("case {case}: no feasible point"));
-            let x = solve_bounded(&q, &c, &e, &b, &bounds, start)
+            let problem = (&q, &c, &e, &b);
+            let (Solved { x, multipliers }, _) = counted(problem, &bounds, start)
                 .unwrap_or_else(|error| panic!("case {case}: {error:?}"));
-            let residuals = crate::kkt::quadratic((&q, &c, &e, &b), &bounds, &x);
+            let residuals = crate::kkt::quadratic(problem, &bounds, &x);
             assert!(
                 residuals.within_tolerance(),
                 "case {case}: {residuals:?} at {x:?}"
+            );
+            // And with the multipliers the solver ended with, in place of the best fit.
+            let given = (&multipliers.equalities, &multipliers.rows);
+            let residuals = crate::kkt::quadratic_with(problem, &bounds, &x, given);
+            assert!(
+                residuals.within_tolerance(),
+                "case {case}: {residuals:?} with {multipliers:?} at {x:?}"
             );
         }
     }
