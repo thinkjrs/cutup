@@ -581,6 +581,11 @@ impl Binding {
     ///   the target rises, with its sign. A target return at the highest or the lowest its
     ///   bounds allow can move one way only, and its price is the change per unit from inside
     ///   that range.
+    ///
+    /// Some optima have more than one set of prices: a vertex that more constraints hold than
+    /// it takes, or weights that costs hold where they are. A price is then one of those its
+    /// constraint can have, no less than what a unit of relaxing it gains and no more than
+    /// what a unit of tightening it loses.
     #[must_use]
     pub fn shadow_price(&self) -> f64 {
         self.shadow_price
