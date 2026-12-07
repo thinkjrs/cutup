@@ -255,10 +255,11 @@ mod export {
                 "AssetBounds.ts",
                 "export type AssetBounds = { asset: Asset, lower: number, upper: number | null, };",
             ),
+            // A group's name is left out unless it was given one.
             (
                 "GroupLimits.ts",
-                "export type GroupLimits = { members: Array<Asset>, lower: number, \
-                 upper: number | null, };",
+                "export type GroupLimits = { name?: string, members: Array<Asset>, \
+                 lower: number, upper: number | null, };",
             ),
         ] {
             let text = dir.read(file);

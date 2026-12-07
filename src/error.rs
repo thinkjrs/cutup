@@ -263,9 +263,16 @@ pub enum CutupError {
     /// No portfolio summing to 1 within the weight bounds satisfies the
     /// [groups](crate::WeightBounds::group).
     InfeasibleGroups {
-        /// The group that can't be met even on its own, by its members' labels joined with
-        /// `" + "`, or `None` if each can but not all at once.
+        /// The group that can't be met even on its own, by its
+        /// [name](crate::WeightBounds::named_group) or, without one, by its members' labels
+        /// joined with `" + "`, or `None` if each can but not all at once.
         group: Option<String>,
+    },
+    /// A name is given to more than one of a method's constraints: two
+    /// [named groups](crate::WeightBounds::named_group) with the same name.
+    DuplicateConstraint {
+        /// The name.
+        name: String,
     },
 }
 
@@ -427,6 +434,9 @@ impl fmt::Display for CutupError {
                 f,
                 "no portfolio summing to 1 within the weight bounds meets every group at once"
             ),
+            CutupError::DuplicateConstraint { name } => {
+                write!(f, "the name `{name}` is given to more than one constraint")
+            }
             CutupError::NonFiniteWeight { column, asset } => {
                 write!(
                     f,
@@ -521,6 +531,19 @@ mod tests {
                 CutupError::DegenerateViews,
                 "views repeat or contradict each other, or one with a default or confidence \
                  variance is on a portfolio with no variance; give it an explicit variance",
+            ),
+            (
+                CutupError::InfeasibleGroups {
+                    group: Some("paid".into()),
+                },
+                "group `paid` can't be met by any portfolio summing to 1 within the weight \
+                 bounds",
+            ),
+            (
+                CutupError::DuplicateConstraint {
+                    name: "paid".into(),
+                },
+                "the name `paid` is given to more than one constraint",
             ),
         ] {
             assert_eq!(error.to_string(), message);

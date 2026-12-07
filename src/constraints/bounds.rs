@@ -24,7 +24,8 @@ mod serde_impl;
 /// exactly, so they're rescaled to sum to 1, which moves each by at most `1e-12` of itself.
 ///
 /// [Groups](WeightBounds::group) limit the total weight of several assets at once, such as
-/// every ad channel on one platform, or every signal from one source.
+/// every ad channel on one platform, or every signal from one source. A
+/// [named group](WeightBounds::named_group) goes by its name in errors.
 ///
 /// ```
 /// use cutup::{MinVariance, Returns, WeightBounds};
@@ -64,7 +65,16 @@ pub struct WeightBounds {
     lower: Limit,
     upper: Limit,
     assets: Vec<(Asset, f64, f64)>,
-    groups: Vec<(Vec<Asset>, f64, f64)>,
+    groups: Vec<Group>,
+}
+
+/// A group's limits on its members' total weight, with the name it was given, if any.
+#[derive(Debug, Clone, PartialEq)]
+struct Group {
+    name: Option<String>,
+    members: Vec<Asset>,
+    lower: f64,
+    upper: f64,
 }
 
 /// One side of [`WeightBounds`].
@@ -214,8 +224,9 @@ impl WeightBounds {
     /// * [`CutupError::InvalidConfig`] if `members` is empty, `lower` isn't finite and
     ///   nonnegative, or `upper` is NaN or below `lower`.
     /// * [`CutupError::UnknownAsset`] if a member isn't one of the assets.
-    /// * [`CutupError::InfeasibleGroups`] naming the group if no portfolio summing to 1 within
-    ///   the bounds meets it, or with no name if each group can be met but not all at once.
+    /// * [`CutupError::InfeasibleGroups`] naming the group, by its members' labels joined with
+    ///   `" + "`, if no portfolio summing to 1 within the bounds meets it, or with no name if
+    ///   each group can be met but not all at once.
     ///
     /// # Example
     ///
@@ -250,8 +261,69 @@ impl WeightBounds {
         lower: f64,
         upper: f64,
     ) -> Self {
-        let members = members.into_iter().map(Into::into).collect();
-        self.groups.push((members, lower, upper));
+        self.groups.push(Group {
+            name: None,
+            members: members.into_iter().map(Into::into).collect(),
+            lower,
+            upper,
+        });
+        self
+    }
+
+    /// A [group](WeightBounds::group) with a name, which errors call it by in place of its
+    /// members' labels: a group of fifty assets reads as `paid`, and two groups of the same
+    /// members can be told apart.
+    ///
+    /// # Errors
+    ///
+    /// When the bounds are used, as for [`group`](WeightBounds::group), and:
+    ///
+    /// * [`CutupError::InvalidConfig`] if `name` is empty.
+    /// * [`CutupError::DuplicateConstraint`] if another group was given the same name.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+    ///
+    /// let data = Returns::new(&[
+    ///      [ 0.010, -0.020,  0.005],
+    ///      [-0.004,  0.015,  0.002],
+    ///      [ 0.007,  0.003, -0.006],
+    ///      [ 0.002, -0.001,  0.004],
+    ///      [-0.003,  0.006,  0.001],
+    /// ])?
+    /// .labeled(["search", "social", "email"])?;
+    /// let min_variance = |bounds| data.allocate(&MinVariance::default().bounds(bounds));
+    ///
+    /// // A name changes nothing about the limits.
+    /// let paid = ["search", "social"];
+    /// let named = WeightBounds::default().named_group("paid", paid, 0.0, 0.5);
+    /// let unnamed = WeightBounds::default().group(paid, 0.0, 0.5);
+    /// assert_eq!(min_variance(named)?, min_variance(unnamed)?);
+    ///
+    /// // With email at most 60%, the paid channels hold at least 40%, so they can't stay
+    /// // within 30%. The error calls the group by its name.
+    /// let infeasible = WeightBounds::uniform(0.0, 0.6).named_group("paid", paid, 0.0, 0.3);
+    /// assert_eq!(
+    ///     min_variance(infeasible),
+    ///     Err(CutupError::InfeasibleGroups { group: Some("paid".into()) }),
+    /// );
+    /// # Ok::<(), cutup::CutupError>(())
+    /// ```
+    pub fn named_group<A: Into<Asset>>(
+        mut self,
+        name: impl Into<String>,
+        members: impl IntoIterator<Item = A>,
+        lower: f64,
+        upper: f64,
+    ) -> Self {
+        self.groups.push(Group {
+            name: Some(name.into()),
+            members: members.into_iter().map(Into::into).collect(),
+            lower,
+            upper,
+        });
         self
     }
 
@@ -337,8 +409,14 @@ impl WeightBounds {
         let (mut row_lower, mut row_upper) = (DVector::zeros(r), DVector::zeros(r));
         // Every group is checked before any is found infeasible, so that a mistake in one
         // isn't hidden behind another that can't be met.
-        for (j, (members, l, u)) in self.groups.iter().enumerate() {
-            let (l, u) = (*l, *u);
+        for (j, group) in self.groups.iter().enumerate() {
+            let (members, l, u) = (&group.members, group.lower, group.upper);
+            if group.name.as_deref() == Some("") {
+                return Err(CutupError::InvalidConfig {
+                    field: "group_name",
+                    value: 0.0,
+                });
+            }
             if members.is_empty() {
                 return Err(CutupError::InvalidConfig {
                     field: "group",
@@ -361,17 +439,30 @@ impl WeightBounds {
                 a[(member.resolve(labels)?, j)] = 1.0;
             }
         }
-        for (j, &(_, l, u)) in self.groups.iter().enumerate() {
+        // A name is given to one group only: the first that's given again is the error.
+        let mut given: Vec<&str> = Vec::new();
+        for name in self.groups.iter().filter_map(|group| group.name.as_deref()) {
+            if given.contains(&name) {
+                return Err(CutupError::DuplicateConstraint {
+                    name: name.to_owned(),
+                });
+            }
+            given.push(name);
+        }
+        for (j, group) in self.groups.iter().enumerate() {
+            let (l, u) = (group.lower, group.upper);
             let (least, most) = group_range(a.column(j).as_slice(), lower, upper);
             // Within rounding of what the members can hold, as for the bounds' sums.
             if l > most + 1e-12 || u < least - 1e-12 {
-                let names: Vec<&str> = (0..n)
-                    .filter(|&i| a[(i, j)] != 0.0)
-                    .map(|i| labels[i].as_str())
-                    .collect();
-                return Err(CutupError::InfeasibleGroups {
-                    group: Some(names.join(" + ")),
+                // By its name, or without one by its members' labels, in column order.
+                let name = group.name.clone().unwrap_or_else(|| {
+                    let members: Vec<&str> = (0..n)
+                        .filter(|&i| a[(i, j)] != 0.0)
+                        .map(|i| labels[i].as_str())
+                        .collect();
+                    members.join(" + ")
                 });
+                return Err(CutupError::InfeasibleGroups { group: Some(name) });
             }
             row_lower[j] = if l <= least {
                 f64::NEG_INFINITY
@@ -1143,6 +1234,107 @@ mod tests {
         assert!(!meets([0.25, 0.25, 0.875]));
         assert!(meets([0.25, 0.25, 0.25]));
         assert!(!meets([0.25, 0.25, 0.125]));
+    }
+
+    #[test]
+    fn test_a_name_changes_only_what_a_group_is_called() {
+        let grouped = |name: Option<&str>| {
+            let bounds = WeightBounds::uniform(0.0, 0.6);
+            match name {
+                Some(name) => bounds.named_group(name, ["A", "B"], 0.1, 0.5),
+                None => bounds.group(["A", "B"], 0.1, 0.5),
+            }
+        };
+        // The same rows, whatever it's called, a name that reads like its members included.
+        let unnamed = grouped(None).resolve(&three()).unwrap();
+        assert_eq!(unnamed.rows.upper, dvector![0.5]);
+        for name in ["paid", "A + B", " "] {
+            assert_eq!(grouped(Some(name)).resolve(&three()).unwrap(), unnamed);
+        }
+        // Named or not, the bounds differ: a name is part of them.
+        assert_ne!(grouped(Some("paid")), grouped(None));
+        assert_ne!(grouped(Some("paid")), grouped(Some("free")));
+    }
+
+    #[test]
+    fn test_a_groups_name_is_given_once_and_isnt_empty() {
+        let duplicate = |name: &str| Err(CutupError::DuplicateConstraint { name: name.into() });
+        let bounds = WeightBounds::default;
+        assert_eq!(
+            bounds().named_group("", ["A"], 0.0, 1.0).resolve(&three()),
+            Err(CutupError::InvalidConfig {
+                field: "group_name",
+                value: 0.0
+            })
+        );
+        // The first name that's given again, in the order the groups were added.
+        let repeated = bounds()
+            .named_group("x", ["A"], 0.0, 1.0)
+            .named_group("y", ["B"], 0.0, 1.0)
+            .named_group("y", ["C"], 0.0, 1.0)
+            .named_group("x", ["B"], 0.0, 1.0);
+        assert_eq!(repeated.resolve(&three()), duplicate("y"));
+        // The same members under two names are two groups, as they are under none, and a name
+        // may match what an unnamed group's members read as: only given names are compared.
+        let overlapping = bounds()
+            .named_group("x", ["A", "B"], 0.0, 0.9)
+            .named_group("y", ["A", "B"], 0.1, 1.0)
+            .group(["A", "B"], 0.0, 0.8)
+            .group(["A", "B"], 0.2, 1.0)
+            .named_group("A + B", ["A", "B"], 0.0, 0.7);
+        let resolved = overlapping.resolve(&three()).unwrap();
+        assert_eq!(resolved.rows.a.ncols(), 5);
+        // A name that differs only in case, or by a space, is another name.
+        let near = bounds()
+            .named_group("paid", ["A"], 0.0, 1.0)
+            .named_group("Paid", ["B"], 0.0, 1.0)
+            .named_group("paid ", ["C"], 0.0, 1.0);
+        assert!(near.resolve(&three()).is_ok());
+    }
+
+    #[test]
+    fn test_a_named_group_its_members_cant_meet_goes_by_its_name() {
+        let infeasible = |group: &str| {
+            Err(CutupError::InfeasibleGroups {
+                group: Some(group.into()),
+            })
+        };
+        let capped = || WeightBounds::uniform(0.0, 0.4);
+        // A and B hold at most 0.8 under caps of 0.4.
+        assert_eq!(
+            capped()
+                .named_group("paid", ["B", "A"], 0.9, 1.0)
+                .resolve(&three()),
+            infeasible("paid")
+        );
+        // An unnamed group beside it still goes by its members, in column order, and a second
+        // with the same members reads the same, as before groups took names.
+        let unnamed = capped()
+            .named_group("paid", ["A", "B"], 0.0, 1.0)
+            .group(["A", "B"], 0.0, 1.0)
+            .group(["B", "A"], 0.9, 1.0);
+        assert_eq!(unnamed.resolve(&three()), infeasible("A + B"));
+    }
+
+    #[test]
+    fn test_a_mistake_in_a_groups_name_isnt_hidden_by_one_that_cant_be_met() {
+        let bounds = WeightBounds::uniform(0.0, 0.4)
+            .named_group("x", ["A", "B"], 0.9, 1.0)
+            .named_group("x", ["C"], 0.0, 1.0);
+        assert_eq!(
+            bounds.resolve(&three()),
+            Err(CutupError::DuplicateConstraint { name: "x".into() })
+        );
+        let bounds = WeightBounds::uniform(0.0, 0.4)
+            .group(["A", "B"], 0.9, 1.0)
+            .named_group("", ["C"], 0.0, 1.0);
+        assert!(matches!(
+            bounds.resolve(&three()),
+            Err(CutupError::InvalidConfig {
+                field: "group_name",
+                ..
+            })
+        ));
     }
 
     #[test]
