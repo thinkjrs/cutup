@@ -3,7 +3,9 @@
 //! method finds both from.
 
 use crate::CutupError;
-use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::certificate::Solve;
+use crate::kkt;
+use crate::problem::{Constraints, Equalities, Multipliers, Objective, Origin, Problem};
 use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
@@ -161,10 +163,17 @@ impl Program {
             })
             .min_by(|&i, &j| reduced[i].abs().total_cmp(&reduced[j].abs()))
             .map_or(0.0, |j| mu[j].abs());
+        let groups = solution.y.len() - 1;
         Ok(End {
             value: mu.dot(&weights),
             rounding: (mu.component_mul(&weights).abs() * 1e-12).sum() + next * 1e-12,
             face,
+            holds: Holds {
+                budget: solution.y[0],
+                groups: solution.y.rows(1, groups).into_owned(),
+                reduced: reduced.rows(0, n).into_owned(),
+                held,
+            },
         })
     }
 }
@@ -188,11 +197,108 @@ pub(super) fn reduced_costs(
 }
 
 /// An end of the range of expected returns within the bounds, from [`Program::end`]: its
-/// expected return, the rounding of that, and the bounds of every portfolio that reaches it.
+/// expected return, the rounding of that, the bounds of every portfolio that reaches it, and
+/// what holds them.
 struct End {
     value: f64,
     rounding: f64,
     face: active_set::Bounds,
+    holds: Holds,
+}
+
+/// What holds an end of the range's face: the multipliers of the linear program the end is
+/// the optimum of, within the bounds and the budget. It minimizes `sμᵀw`, `s` being 1 for the
+/// lowest end and −1 for the highest, so with `y` for the budget, `y_g` for the groups' rows
+/// `A` and the weights' reduced costs `d`, `sμ = y·1 + A·y_g + d`.
+///
+/// A weight whose reduced cost isn't 0 is held where the end has it, at a bound, and so is a
+/// group's total, whose reduced cost is its row's multiplier.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Holds {
+    /// The budget's multiplier, `y`.
+    pub(super) budget: f64,
+    /// Each group's row's, `y_g`.
+    pub(super) groups: DVector<f64>,
+    /// Each weight's reduced cost, `d`.
+    pub(super) reduced: DVector<f64>,
+    /// Which the face holds: each weight, then each group's total.
+    pub(super) held: Vec<bool>,
+}
+
+/// A target at an end of the range. [`ReturnRange::problem`] poses it on the end's face with
+/// only the budget, which the solvers resolve better than the target's own equality there.
+/// This is the target's own problem, for a report to certify the face's optimum by.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AtEnd {
+    /// The budget and the target.
+    pub(super) equalities: Equalities,
+    /// The bounds as resolved, before the face held any of them.
+    pub(super) bounds: active_set::Bounds,
+    /// Whether it's the highest end, or the lowest.
+    pub(super) highest: bool,
+    /// What holds the face.
+    pub(super) holds: Holds,
+}
+
+impl AtEnd {
+    /// The solve of the face's problem, restated as one of the target's own: the same
+    /// objective and weights within the bounds as resolved, with the target's equality, and
+    /// multipliers that meet its optimality conditions where the face's meet the face's.
+    ///
+    /// On the face, a held weight's multiplier `ν′` takes either sign, where its own bounds
+    /// give it one. The target's equality is what the face stands in for, and
+    /// [what holds the face](Holds) says what a multiplier on it does: `−sτ` on the target
+    /// adds `τy` to the budget's, `τy_g` to the groups' and `τd` to each weight's, which
+    /// pushes every held one toward the sign of the bound that holds it. So each `τ` from
+    /// some least one up meets the target's conditions, and that least one is taken: the
+    /// largest `−ν′/d` of a held weight or total with room between its own limits, or 0. It's
+    /// the variance a unit of the target is worth from inside the range, by the multipliers
+    /// the face's solver ended with.
+    // Nothing outside the tests calls it until mean-variance reports at a target.
+    #[allow(dead_code)]
+    pub(crate) fn restated(self, solved: Solve) -> Solve {
+        let AtEnd {
+            equalities,
+            bounds,
+            highest,
+            holds,
+        } = self;
+        let Holds {
+            budget,
+            groups,
+            reduced,
+            held,
+        } = holds;
+        let standing = kkt::standing(&solved.problem, &solved.weights, &solved.multipliers);
+        let face = solved.multipliers;
+        let n = reduced.len();
+        let weights = (0..n)
+            .filter(|&j| held[j] && bounds.lower[j] < bounds.upper[j])
+            .filter_map(|j| standing.bounds[j].map(|(_, multiplier)| -multiplier / reduced[j]));
+        let totals = (0..groups.len())
+            .filter(|&k| held[n + k] && bounds.rows.lower[k] < bounds.rows.upper[k])
+            .filter(|&k| standing.rows[k].is_some())
+            .map(|k| -face.rows[k] / groups[k]);
+        let tau = weights.chain(totals).fold(0.0, f64::max);
+        let target = if highest { tau } else { -tau };
+        let multipliers = Multipliers {
+            equalities: DVector::from_column_slice(&[face.equalities[0] + tau * budget, target]),
+            rows: &face.rows + groups * tau,
+            turnover: face.turnover,
+        };
+        let Problem {
+            objective,
+            constraints: posed,
+        } = solved.problem;
+        let mut constraints = super::bounds::constraints(&bounds);
+        constraints.equalities = equalities;
+        constraints.turnover = posed.turnover;
+        Solve {
+            problem: Problem::new(objective, constraints),
+            weights: solved.weights,
+            multipliers,
+        }
+    }
 }
 
 /// Whether `w` sums to 1 and meets resolved `bounds`, groups included, each to within
@@ -220,11 +326,15 @@ pub(crate) fn interior_start(bounds: &active_set::Bounds) -> DVector<f64> {
 }
 
 /// A target-return problem from [`ReturnRange::target_problem`]: its equalities and bounds,
-/// and a start that meets them.
+/// and a start that meets them. For a target at an end of the range, they're the end's face
+/// and the budget, and `end` has the target's own problem.
 pub(crate) struct TargetProblem {
     pub(crate) equalities: Equalities,
     pub(crate) bounds: active_set::Bounds,
     pub(crate) start: DVector<f64>,
+    // Nothing outside the tests reads it until mean-variance reports at a target.
+    #[allow(dead_code)]
+    pub(crate) end: Option<AtEnd>,
 }
 
 impl TargetProblem {
@@ -262,9 +372,13 @@ pub(super) enum Ends {
         /// The assets by expected return, highest first, ties in column order.
         descending: Vec<usize>,
     },
-    /// From the simplex method: the bounds of the portfolios at the lowest, and at the highest.
-    Faces(Box<(active_set::Bounds, active_set::Bounds)>),
+    /// From the simplex method: the bounds of the portfolios at the lowest, and at the highest,
+    /// each with what holds them.
+    Faces(Box<(Face, Face)>),
 }
+
+/// An end's face from the simplex method: its bounds, and what holds them.
+pub(super) type Face = (active_set::Bounds, Holds);
 
 impl ReturnRange {
     /// [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every group.
@@ -286,7 +400,7 @@ impl ReturnRange {
             lowest: low.value,
             highest: high.value,
             tolerances: (low.rounding, high.rounding),
-            ends: Ends::Faces(Box::new((low.face, high.face))),
+            ends: Ends::Faces(Box::new(((low.face, low.holds), (high.face, high.holds)))),
         })
     }
 
@@ -429,18 +543,67 @@ impl ReturnRange {
         let n = mu.len();
         let target = self.reachable(target)?;
         if target == self.lowest || target == self.highest {
-            let bounds = self.face(mu, &bounds, target == self.highest);
+            let highest = target == self.highest;
+            let face = self.face(mu, &bounds, highest);
+            let end = AtEnd {
+                equalities: Equalities::target_return(mu, target),
+                holds: self.holds(mu, highest),
+                highest,
+                bounds,
+            };
             return Ok(TargetProblem {
                 equalities: Equalities::budget(n),
-                start: feasible_start(&bounds, steps)?,
-                bounds,
+                start: feasible_start(&face, steps)?,
+                bounds: face,
+                end: Some(end),
             });
         }
         Ok(TargetProblem {
             equalities: Equalities::target_return(mu, target),
             start: self.start(mu, &bounds, target, steps)?,
             bounds,
+            end: None,
         })
+    }
+
+    /// What holds the face of the highest end, or the lowest. With groups, the simplex
+    /// method's multipliers. Without them, the ends fill the bounds in order of expected
+    /// return, so the budget's multiplier is the margin's own cost, `sμₘ`, and each weight's
+    /// reduced cost is what its cost differs from that by: 0 for an asset tied with the
+    /// margin, which the face leaves its bounds. Without a margin, the lower bounds sum to 1
+    /// and leave one portfolio, held by its own bounds and nothing of the program's.
+    fn holds(&self, mu: &DVector<f64>, highest: bool) -> Holds {
+        let margins = match &self.ends {
+            Ends::Filled { margins, .. } => margins,
+            Ends::Faces(faces) => {
+                return if highest {
+                    faces.1.1.clone()
+                } else {
+                    faces.0.1.clone()
+                };
+            }
+        };
+        let margin = if highest { margins.1 } else { margins.0 };
+        let n = mu.len();
+        let Some(margin) = margin else {
+            return Holds {
+                budget: 0.0,
+                groups: DVector::zeros(0),
+                reduced: DVector::zeros(n),
+                held: vec![false; n],
+            };
+        };
+        let (budget, reduced) = if highest {
+            (-margin, mu.map(|m| margin - m))
+        } else {
+            (margin, mu.map(|m| m - margin))
+        };
+        Holds {
+            budget,
+            groups: DVector::zeros(0),
+            reduced,
+            held: mu.iter().map(|&m| m != margin).collect(),
+        }
     }
 
     /// A portfolio within the bounds reaching `target`. With every asset at its lower bound,
@@ -538,9 +701,9 @@ impl ReturnRange {
             } => (weights, margins),
             Ends::Faces(faces) => {
                 return if highest {
-                    faces.1.clone()
+                    faces.1.0.clone()
                 } else {
-                    faces.0.clone()
+                    faces.0.0.clone()
                 };
             }
         };

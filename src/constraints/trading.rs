@@ -261,6 +261,8 @@ pub(crate) fn rebalance_to_target(
             equalities,
             bounds,
             start,
+            // Until rebalancing reports: the target's own problem at an end of the range.
+            end: _,
         },
     ) = match bounds {
         Some(bounds) => {
@@ -284,6 +286,7 @@ pub(crate) fn rebalance_to_target(
                     equalities,
                     bounds,
                     start,
+                    end: None,
                 },
             )
         }

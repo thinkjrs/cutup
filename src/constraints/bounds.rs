@@ -581,15 +581,19 @@ fn group_range(member: &[f64], lower: &DVector<f64>, upper: &DVector<f64>) -> (f
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::certificate::Solve;
     use crate::constraints::feasibility::{
         Ends, ReturnRange, feasible_start, interior_start, meets, reduced_costs,
     };
+    use crate::kkt;
+    use crate::measures::variance;
+    use crate::methods::long_only_weights;
     use crate::solver::Steps;
     use crate::test_support::{
         SplitMix64, assert_weights_close, full_rank_prices, uncorrelated_returns,
     };
     use crate::{CovarianceConfig, MeanVariance, MinVariance, Returns, WeightBounds, Weights};
-    use nalgebra::{DMatrix, dvector};
+    use nalgebra::{DMatrix, dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -1772,6 +1776,141 @@ mod tests {
         let top = ReturnRange::target_problem(&mu, plain, 2.6, &mut steps).unwrap();
         assert_eq!(top.equalities.e.ncols(), 1);
         assert_eq!(steps, Steps::default());
+    }
+
+    /// The least variance under `cov` at `target`, an end of the range of `mu` within
+    /// `bounds`: the face's solve, restated as the target's own, which is checked to meet its
+    /// own conditions within the bounds as they were resolved.
+    fn at_an_end(
+        cov: &DMatrix<f64>,
+        mu: &DVector<f64>,
+        bounds: &active_set::Bounds,
+        target: f64,
+    ) -> Solve {
+        let steps = &mut Steps::default();
+        let problem = ReturnRange::target_problem(mu, bounds.clone(), target, steps).unwrap();
+        let least = variance::least(cov, problem.constraints());
+        let (weights, multipliers) =
+            long_only_weights(&least, &problem.bounds, problem.start, steps).unwrap();
+        let face = Solve {
+            problem: least,
+            weights: DVector::from_vec(weights),
+            multipliers,
+        };
+        let own = problem.end.expect("an end of the range").restated(face);
+        let standing = kkt::standing(&own.problem, &own.weights, &own.multipliers);
+        assert!(standing.kkt.within_tolerance(), "{:?}", standing.kkt);
+        assert_eq!(own.problem.constraints.lower, bounds.lower);
+        assert_eq!(own.problem.constraints.upper, bounds.upper);
+        assert_eq!(own.problem.constraints.rows.lower, bounds.rows.lower);
+        assert_eq!(own.problem.constraints.rows.upper, bounds.rows.upper);
+        assert_eq!(own.problem.constraints.equalities.b[1], target);
+        own
+    }
+
+    /// Asserts each of `values` is within 1e-12 of `expected`.
+    fn assert_each_close(values: &DVector<f64>, expected: &[f64]) {
+        assert_eq!(values.len(), expected.len(), "{values:?}");
+        for (value, expected) in values.iter().zip(expected) {
+            assert!((value - expected).abs() < 1e-12, "{values:?}");
+        }
+    }
+
+    #[test]
+    fn test_a_target_at_an_end_has_the_least_multiplier_that_signs_what_the_face_held() {
+        // Uncorrelated unit variances, returns of 0, 2 and 4, and no asset above 0.6. The top
+        // is (0, 0.4, 0.6), where the slopes are the weights: B is free, so the face's budget
+        // has its 0.4, which leaves −0.4 on A's floor and 0.2 on C's cap, both the wrong sign.
+        // B is the margin, and A and C are 2 of return from it, so a multiplier of 0.2 on the
+        // target brings A's to 0, and 0.1 would do for C's. The budget's is 0.4 − 0.2 · 2.
+        let cov = DMatrix::identity(3, 3);
+        let mu = dvector![0.0, 2.0, 4.0];
+        let bounds = WeightBounds::uniform(0.0, 0.6).resolve(&three()).unwrap();
+        let top = at_an_end(&cov, &mu, &bounds, 3.2);
+        assert_each_close(&top.weights, &[0.0, 0.4, 0.6]);
+        assert_each_close(&top.multipliers.equalities, &[0.0, 0.2]);
+        // The bottom is (0.6, 0.4, 0), with 0.2 on A's cap and −0.4 on C's floor. There the
+        // target's multiplier is negative: a unit more of return takes variance off.
+        let bottom = at_an_end(&cov, &mu, &bounds, 0.8);
+        assert_each_close(&bottom.weights, &[0.6, 0.4, 0.0]);
+        assert_each_close(&bottom.multipliers.equalities, &[0.8, -0.2]);
+    }
+
+    #[test]
+    fn test_a_target_at_an_end_that_is_the_least_variance_costs_nothing() {
+        // The same top, under a covariance whose slopes there, (0.6, 0.4, 0.3), already push
+        // A onto its floor and C onto its cap: the least variance of all is at the top, the
+        // target takes nothing, and the face's multipliers are the target's own.
+        let cov = dmatrix![4.0, 1.5, 0.0; 1.5, 1.0, 0.0; 0.0, 0.0, 0.5];
+        let mu = dvector![0.0, 2.0, 4.0];
+        let bounds = WeightBounds::uniform(0.0, 0.6).resolve(&three()).unwrap();
+        let top = at_an_end(&cov, &mu, &bounds, 3.2);
+        assert_each_close(&top.weights, &[0.0, 0.4, 0.6]);
+        assert_each_close(&top.multipliers.equalities, &[0.4, 0.0]);
+    }
+
+    #[test]
+    fn test_a_weight_with_equal_bounds_of_its_own_takes_either_sign_at_an_end() {
+        // A is 0.1, by its own bounds, so the top is (0.1, 0.3, 0.6), where the slopes are
+        // (0.1, 0.3, 0.3). The face leaves −0.2 on A, which either of A's bounds takes, and
+        // nothing on C's cap: the target needs no multiplier.
+        let cov = DMatrix::from_diagonal(&dvector![1.0, 1.0, 0.5]);
+        let mu = dvector![1.0, 2.0, 3.0];
+        let bounds = WeightBounds::per_asset(vec![0.1, 0.0, 0.0], vec![0.1, 0.6, 0.6])
+            .resolve(&three())
+            .unwrap();
+        let top = at_an_end(&cov, &mu, &bounds, 2.5);
+        assert_each_close(&top.weights, &[0.1, 0.3, 0.6]);
+        assert_each_close(&top.multipliers.equalities, &[0.3, 0.0]);
+    }
+
+    #[test]
+    fn test_an_asset_tied_with_the_margin_keeps_its_multiplier_at_an_end() {
+        // B and C both return 2, the margin's, so the top's face leaves them their bounds:
+        // B at its cap of 0.3 and C with the rest, at a slope of 2.8, which is the face's
+        // budget's. That leaves −2.5 on B's cap, the right sign, which the target's
+        // multiplier doesn't reach, and −2.8 on A's floor, which it brings to 0.
+        let cov = DMatrix::from_diagonal(&dvector![1.0, 1.0, 4.0]);
+        let mu = dvector![1.0, 2.0, 2.0];
+        let bounds = WeightBounds::per_asset(vec![0.0; 3], vec![1.0, 0.3, 1.0])
+            .resolve(&three())
+            .unwrap();
+        let top = at_an_end(&cov, &mu, &bounds, 2.0);
+        assert_each_close(&top.weights, &[0.0, 0.3, 0.7]);
+        assert_each_close(&top.multipliers.equalities, &[-2.8, 2.8]);
+    }
+
+    #[test]
+    fn test_a_group_held_at_an_end_has_its_multiplier_signed_too() {
+        // A at least 0.1, and C at most a half, as the second of two groups: the top is
+        // (0.1, 0.4, 0.5), which the simplex method finds with −2 for the budget and −2 for
+        // C's group, whose total the face holds, as it holds A.
+        let mu = dvector![1.0, 2.0, 4.0];
+        let grouped = |limits: (f64, f64)| {
+            WeightBounds::per_asset(vec![0.1, 0.0, 0.0], vec![1.0; 3])
+                .group(["A", "B"], 0.0, 0.9)
+                .group(["C"], limits.0, limits.1)
+                .resolve(&three())
+                .unwrap()
+        };
+        let bounds = grouped((0.0, 0.5));
+        // Unit variances: B is free at a slope of 0.4, which leaves −0.3 on A's floor and
+        // 0.1 on the group's cap. A multiplier of 0.3 on the target signs A's, and the
+        // group's has 0.1 − 0.3 · 2.
+        let top = at_an_end(&DMatrix::identity(3, 3), &mu, &bounds, 2.9);
+        assert_each_close(&top.weights, &[0.1, 0.4, 0.5]);
+        assert_each_close(&top.multipliers.equalities, &[-0.2, 0.3]);
+        assert_each_close(&top.multipliers.rows, &[0.0, -0.5]);
+        // With four times the variance in C, the group's cap is left 1.6, which takes a
+        // multiplier of 0.8 on the target: more than A's 0.3.
+        let cov = DMatrix::from_diagonal(&dvector![1.0, 1.0, 4.0]);
+        let top = at_an_end(&cov, &mu, &bounds, 2.9);
+        assert_each_close(&top.multipliers.equalities, &[-1.2, 0.8]);
+        assert_each_close(&top.multipliers.rows, &[0.0, 0.0]);
+        // A group whose own limits are equal takes either sign, so A's 0.3 is all it needs.
+        let top = at_an_end(&cov, &mu, &grouped((0.5, 0.5)), 2.9);
+        assert_each_close(&top.multipliers.equalities, &[-0.2, 0.3]);
+        assert_each_close(&top.multipliers.rows, &[0.0, 1.0]);
     }
 
     #[test]
