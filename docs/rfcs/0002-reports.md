@@ -235,6 +235,10 @@ Settled with them, since the code can't leave them open:
   zero or less at the lowest. The solver works on the end's face, with only the budget, and
   the report restates what it ends with as multipliers of the target's own problem: the least
   on the target that gives each bound the face held the sign of its own limit.
+- **A turnover cap of 0 is certified without a solve.** It leaves the current weights, where
+  `allocate` solves nothing, so a report finds the multipliers itself: the budget's, and the
+  least on the cap that holds every weight where it is, with a bound taking what's past it on
+  its own side. That's what a first unit of turnover would gain.
 
 ## Plan
 
