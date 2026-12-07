@@ -19,7 +19,8 @@ import type { GroupLimits } from "./GroupLimits";
  * exactly, so they're rescaled to sum to 1, which moves each by at most `1e-12` of itself.
  *
  * [Groups](WeightBounds::group) limit the total weight of several assets at once, such as
- * every ad channel on one platform, or every signal from one source.
+ * every ad channel on one platform, or every signal from one source. A
+ * [named group](WeightBounds::named_group) goes by its name in errors.
  *
  * ```
  * use cutup::{MinVariance, Returns, WeightBounds};

@@ -312,7 +312,7 @@ fn main() -> Result<(), CutupError> {
 }
 ```
 
-A group holds to the rounding of its sum, as the weights sum to 1 to theirs, and limits within `1e-12` of what its members can hold together are taken as rounding. An empty group, a floor that isn't finite and nonnegative, or a cap that's NaN or below the floor returns `CutupError::InvalidConfig`, and a member that isn't one of the assets `CutupError::UnknownAsset`. A group no portfolio within the bounds can meet returns `CutupError::InfeasibleGroups`, naming it by its members' labels joined with `" + "`, and groups that can each be met but not all at once return it with no name. With groups, a target return must lie in the range of returns the bounds and groups allow together. For a longer example, with the plain answer, a target return and the error, run:
+A group holds to the rounding of its sum, as the weights sum to 1 to theirs, and limits within `1e-12` of what its members can hold together are taken as rounding. An empty group, a floor that isn't finite and nonnegative, or a cap that's NaN or below the floor returns `CutupError::InvalidConfig`, and a member that isn't one of the assets `CutupError::UnknownAsset`. A group no portfolio within the bounds can meet returns `CutupError::InfeasibleGroups`, naming it by its members' labels in column order, joined with `" + "`, and groups that can each be met but not all at once return it with no name. `WeightBounds::named_group(name, members, lower, upper)` gives a group a name, which the error calls it by instead: a group of fifty assets reads as `paid`. A name is given to one group only and isn't empty, or the bounds return `CutupError::DuplicateConstraint` or `CutupError::InvalidConfig`. With groups, a target return must lie in the range of returns the bounds and groups allow together. For a longer example, with the plain answer, a target return and the error, run:
 
 ```bash
 cargo run --example groups
@@ -825,6 +825,7 @@ fn main() -> Result<(), CutupError> {
 With the `serde` feature, these all serialize and deserialize:
 - `Weights`, `Asset` and `PerAsset`;
 - `WeightBounds` and `CovarianceConfig`;
+- `Constraint` and `Side`;
 - every method, plus `BlackLitterman` and `View`;
 - `FrontierPoint`.
 
@@ -856,7 +857,8 @@ The forms:
 | `Asset` | its column, `2`, or its label, `"A"` |
 | `PerAsset` | `[0.6, 0.4]` in column order, `{"A": 0.6, "B": 0.4}` by label, or `[[0, 0.6], ["B", 0.4]]` pairs |
 | `Weights` | `{"A": 0.6, "B": 0.4}`, in column order |
-| `WeightBounds` | `{"lower": 0.0, "upper": 0.3, "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}], "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.4}]}` |
+| `WeightBounds` | `{"lower": 0.0, "upper": 0.3, "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}], "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.4}]}`; a named group has its `"name"` too, `{"name": "paid", "members": …}` |
+| `Constraint` | `{"kind": "budget"}`, `{"kind": "bound", "asset": "A", "side": "upper"}` or `{"kind": "group", "name": "paid", "side": "lower"}`; the other kinds are `"target_return"`, `"target_volatility"` and `"turnover"` |
 | `CovarianceConfig` | `{"exponentially_weighted": 11.2, "shrinkage": 0.1}`, or `{"matrix": [[1e-4, 0.0], [0.0, 4e-4]]}`, `{"semicovariance": true}`, `{"ledoit_wolf": "constant_correlation"}` |
 | A method | `{"target_return": 0.001, "expected_returns": {"A": 0.0012, "B": 0.0004}, "allow_short": true}`; `{}` for `EqualWeight` or a method's defaults |
 | `View` | `{"absolute": "A", "q": 0.001}`, `{"relative": ["A", "B"], "q": 0.0005, "confidence": 0.5}` or `{"portfolio": [0.5, -0.5], "q": 0.0002, "variance": 1e-6}` |

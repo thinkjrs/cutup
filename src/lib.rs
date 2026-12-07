@@ -198,7 +198,7 @@ pub use asset::{Asset, PerAsset};
 pub use black_litterman::{BlackLitterman, View};
 pub use cdar::MinCdar;
 pub use cluster::Linkage;
-pub use constraints::WeightBounds;
+pub use constraints::{Constraint, Side, WeightBounds};
 pub use covariance::{CovarianceConfig, ShrinkageTarget};
 pub use cvar::MinCvar;
 pub use error::CutupError;

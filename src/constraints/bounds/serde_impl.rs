@@ -5,7 +5,10 @@
 //!   "lower": 0.0,
 //!   "upper": 0.3,
 //!   "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}],
-//!   "groups": [{"members": ["search", "shopping"], "lower": 0.0, "upper": 0.4}]
+//!   "groups": [
+//!     {"members": ["search", "shopping"], "lower": 0.0, "upper": 0.4},
+//!     {"name": "paid", "members": ["search", "social"], "lower": 0.2, "upper": null}
+//!   ]
 //! }
 //! ```
 //!
@@ -13,9 +16,11 @@
 //! An upper bound of `null`, or a missing `upper`, is no cap, `f64::INFINITY`, and a missing
 //! `lower` is 0, as for [`WeightBounds::default`]. `assets` and `groups` are left out when
 //! there are none. An asset's or a group's `upper` may be `null` too, but neither limit may be
-//! left out.
+//! left out. A group's `name` is written only for a
+//! [named group](WeightBounds::named_group), so bounds without one read and write as they did
+//! before groups took names.
 
-use super::{Limit, WeightBounds};
+use super::{Group, Limit, WeightBounds};
 use crate::asset::serde_impl::Limit as Value;
 use crate::serde_support::{finite, object};
 use crate::{Asset, PerAsset};
@@ -63,6 +68,9 @@ struct AssetBounds {
 #[derive(Serialize)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 struct GroupLimits {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
+    name: Option<String>,
     members: Vec<Asset>,
     lower: f64,
     #[cfg_attr(feature = "ts-rs", ts(inline))]
@@ -100,17 +108,21 @@ impl<'de> Deserialize<'de> for GroupLimits {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fields {
+            #[serde(default)]
+            name: Option<String>,
             members: Vec<Asset>,
             lower: f64,
             upper: Value,
         }
 
         let Fields {
+            name,
             members,
             lower,
             upper,
         } = object(deserializer)?;
         Ok(GroupLimits {
+            name,
             members,
             lower,
             upper,
@@ -165,7 +177,7 @@ impl Serialize for WeightBounds {
         // An asset's or a group's lower limit is always a number, so one that isn't finite
         // would be a `null` that doesn't read back.
         let assets = self.assets.iter().map(|(_, lower, _)| *lower);
-        for lower in assets.chain(self.groups.iter().map(|(_, lower, _)| *lower)) {
+        for lower in assets.chain(self.groups.iter().map(|group| group.lower)) {
             finite(&[("lower", Some(lower))])?;
         }
         Wire {
@@ -183,10 +195,11 @@ impl Serialize for WeightBounds {
             groups: self
                 .groups
                 .iter()
-                .map(|(members, lower, upper)| GroupLimits {
-                    members: members.clone(),
-                    lower: *lower,
-                    upper: Value(*upper),
+                .map(|group| GroupLimits {
+                    name: group.name.clone(),
+                    members: group.members.clone(),
+                    lower: group.lower,
+                    upper: Value(group.upper),
                 })
                 .collect(),
         }
@@ -208,7 +221,12 @@ impl<'de> Deserialize<'de> for WeightBounds {
             groups: wire
                 .groups
                 .into_iter()
-                .map(|g| (g.members, g.lower, g.upper.0))
+                .map(|g| Group {
+                    name: g.name,
+                    members: g.members,
+                    lower: g.lower,
+                    upper: g.upper.0,
+                })
                 .collect(),
         })
     }
@@ -271,6 +289,39 @@ mod tests {
         round_trip(
             &WeightBounds::per_asset([("SPY", 0.1)], [("SPY", 0.6)]),
             json!({"lower": {"SPY": 0.1}, "upper": {"SPY": 0.6}}),
+        );
+    }
+
+    #[test]
+    fn a_groups_name_is_written_only_when_it_was_given() {
+        round_trip(
+            &WeightBounds::default()
+                .named_group("paid", ["search", "social"], 0.2, f64::INFINITY)
+                .group(["email"], 0.0, 0.3),
+            json!({
+                "lower": 0.0,
+                "upper": null,
+                "groups": [
+                    {"name": "paid", "members": ["search", "social"], "lower": 0.2, "upper": null},
+                    {"members": ["email"], "lower": 0.0, "upper": 0.3}
+                ]
+            }),
+        );
+        // A name of null is no name, as a setting left out is.
+        let unnamed =
+            json!({"groups": [{"name": null, "members": ["A"], "lower": 0.0, "upper": 0.3}]});
+        assert_eq!(
+            serde_json::from_value::<WeightBounds>(unnamed).unwrap(),
+            WeightBounds::default().group(["A"], 0.0, 0.3)
+        );
+        // A name that isn't a string is an error, and an empty one reads, to be refused when
+        // the bounds are used, as from the builder.
+        let number = json!({"groups": [{"name": 3, "members": ["A"], "lower": 0.0, "upper": 0.3}]});
+        assert!(serde_json::from_value::<WeightBounds>(number).is_err());
+        let empty = json!({"groups": [{"name": "", "members": ["A"], "lower": 0.0, "upper": 0.3}]});
+        assert_eq!(
+            serde_json::from_value::<WeightBounds>(empty).unwrap(),
+            WeightBounds::default().named_group("", ["A"], 0.0, 0.3)
         );
     }
 
