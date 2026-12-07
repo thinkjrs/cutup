@@ -60,8 +60,6 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
 ///
 /// A number that isn't one, in `x` or in a multiplier, leaves a residual that isn't finite,
 /// which is never within the tolerance.
-// Nothing outside the tests calls it until a report's certificate does.
-#[allow(dead_code)]
 pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Standing {
     let Objective {
         quadratic,

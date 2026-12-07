@@ -350,8 +350,6 @@ impl WeightBounds {
     ///
     /// As for [`WeightBounds::resolve`], which finds them first wherever a method resolves its
     /// bounds before it reports.
-    // Nothing outside the tests calls it until a report's certificate does.
-    #[allow(dead_code)]
     pub(crate) fn names(&self, labels: &[String]) -> Result<Names, CutupError> {
         let mut caps = self.upper.resolve("upper_bound", labels)?;
         for (asset, _, upper) in &self.assets {

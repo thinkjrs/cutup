@@ -1,13 +1,18 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
 use super::long_only_weights;
+use crate::certificate::{self, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Problem};
+use crate::report::{Certificate, Objective};
 use crate::solver::{Steps, active_set};
-use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, WeightBounds,
+    Weights,
+};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -252,32 +257,58 @@ impl Allocation for MinVariance {
                 1.0,
             );
         }
-        self.trading.check(data.labels())?;
-        match &self.bounds {
-            Some(bounds) => data.bounded_min_variance(&self.covariance, bounds),
-            None => data.min_variance(&self.covariance),
+        let solve = self.solved(data, &mut Steps::default())?;
+        Ok(data.weights(solve.weights.iter().copied().collect()))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        // Rebalancing reports once the trading terms do: until then, its weights alone.
+        if self.trading.first_setting().is_some() {
+            return Ok(Solution::uncertified(self.allocate(data)?));
         }
+        let mut steps = Steps::default();
+        let solve = self.solved(data, &mut steps)?;
+        let labels = data.labels();
+        let names = match &self.bounds {
+            Some(bounds) => Some(bounds.names(labels)?),
+            None => None,
+        };
+        let named = Named {
+            labels,
+            bounds: names.as_ref(),
+        };
+        // The problem minimizes half the variance, so the variance is twice its objective,
+        // and each price twice its multiplier.
+        let (kkt, binding) = certify(&solve, named, 2.0);
+        let variance = 2.0 * solve.problem.objective.value(&solve.weights);
+        let certificate = Certificate {
+            objective: Objective::Variance(variance),
+            steps,
+            kkt,
+            binding,
+            warnings: certificate::warnings(data),
+        };
+        let weights = data.weights(solve.weights.iter().copied().collect());
+        Ok(Solution::certified(weights, certificate))
     }
 }
 
-impl Returns {
-    /// The minimum variance portfolio with short positions allowed, for [`MinVariance`].
-    fn min_variance(&self, covariance: &CovarianceConfig) -> Result<Weights, CutupError> {
-        let cov = self.adjusted_covariance(covariance)?;
-        let weights = min_variance(&cov)?;
-        Ok(self.weights(weights.iter().copied().collect()))
-    }
-
-    /// The minimum variance portfolio within `bounds`, for [`MinVariance`].
-    fn bounded_min_variance(
-        &self,
-        covariance: &CovarianceConfig,
-        bounds: &WeightBounds,
-    ) -> Result<Weights, CutupError> {
-        let bounds = bounds.resolve(&self.labels)?;
-        let cov = self.adjusted_covariance(covariance)?;
-        let weights = bounded_min_variance(&cov, &bounds)?;
-        Ok(self.weights(weights.iter().copied().collect()))
+impl MinVariance {
+    /// The problem these settings pose on `data` without trading terms, solved: its weights
+    /// are the ones [`allocate`](Allocation::allocate) returns, and the rest is what a report
+    /// certifies them by. The solvers' steps count in `steps`.
+    fn solved(&self, data: &Returns, steps: &mut Steps) -> Result<Solve, CutupError> {
+        self.trading.check(data.labels())?;
+        match &self.bounds {
+            Some(bounds) => {
+                let bounds = bounds.resolve(&data.labels)?;
+                let cov = data.adjusted_covariance(&self.covariance)?;
+                bounded(&cov, &bounds, steps)
+            }
+            None => long_short(&data.adjusted_covariance(&self.covariance)?),
+        }
     }
 }
 
@@ -292,10 +323,18 @@ fn problem(cov: &DMatrix<f64>, mut constraints: Constraints) -> Problem {
 /// budget's plane and full investment is always feasible, so failing to find one is
 /// numerical.
 pub(super) fn min_variance(cov: &DMatrix<f64>) -> Result<DVector<f64>, CutupError> {
+    Ok(long_short(cov)?.weights)
+}
+
+/// [`min_variance`]'s problem, solved: directly, in no steps.
+fn long_short(cov: &DMatrix<f64>) -> Result<Solve, CutupError> {
     let problem = problem(cov, Constraints::none(cov.ncols()));
-    Ok(active_set::solve_equalities(&problem)?
-        .ok_or(CutupError::SingularCovariance)?
-        .x)
+    let solved = active_set::solve_equalities(&problem)?.ok_or(CutupError::SingularCovariance)?;
+    Ok(Solve {
+        problem,
+        weights: solved.x,
+        multipliers: solved.multipliers,
+    })
 }
 
 /// The minimum variance portfolio within resolved `bounds`.
@@ -303,24 +342,37 @@ pub(super) fn bounded_min_variance(
     cov: &DMatrix<f64>,
     bounds: &active_set::Bounds,
 ) -> Result<DVector<f64>, CutupError> {
+    Ok(bounded(cov, bounds, &mut Steps::default())?.weights)
+}
+
+/// [`bounded_min_variance`]'s problem, solved, its steps counted in `steps`.
+fn bounded(
+    cov: &DMatrix<f64>,
+    bounds: &active_set::Bounds,
+    steps: &mut Steps,
+) -> Result<Solve, CutupError> {
     // Without groups, from a point strictly inside the bounds, the solver's first step is to
     // the unconstrained minimum variance portfolio; with the default bounds it's equal
     // weights. With groups, from a vertex that meets them.
-    let steps = &mut Steps::default();
     let start = feasible_start(bounds, steps)?;
     let problem = problem(cov, constraints::bounds::constraints(bounds));
-    let (weights, _) = long_only_weights(&problem, bounds, start, steps)?;
-    Ok(DVector::from_vec(weights))
+    let (weights, multipliers) = long_only_weights(&problem, bounds, start, steps)?;
+    Ok(Solve {
+        problem,
+        weights: DVector::from_vec(weights),
+        multipliers,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EqualWeight;
+    use crate::test_support::factor_returns;
     use crate::test_support::{
         assert_weights_close, collinear_returns, full_rank_prices, portfolio_variance,
         rank_one_returns,
     };
+    use crate::{Binding, Constraint, EqualWeight, Side, Status, Warning};
     use nalgebra::dmatrix;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -779,5 +831,225 @@ mod tests {
                 "{config:?}"
             );
         }
+    }
+
+    /// The variance of A below: `0.0004 / 3`.
+    const UNIT: f64 = 0.0004 / 3.0;
+
+    /// Uncorrelated assets: A and B with a variance of [`UNIT`] each, and C with four of it.
+    fn orthogonal() -> Returns {
+        Returns::new(&[
+            [0.01, 0.01, 0.02],
+            [-0.01, 0.01, -0.02],
+            [0.01, -0.01, -0.02],
+            [-0.01, -0.01, 0.02],
+        ])
+        .unwrap()
+        .labeled(["A", "B", "C"])
+        .unwrap()
+    }
+
+    /// The constraints a report says bind, with each price in units of [`UNIT`], to 1e-12.
+    fn prices(report: &crate::Report) -> Vec<(Constraint, f64)> {
+        report
+            .binding()
+            .iter()
+            .map(|binding: &Binding| {
+                let price = binding.shadow_price() / UNIT;
+                (binding.constraint().clone(), (price * 1e12).round() / 1e12)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_min_variance_reports_its_certificate() {
+        // With variances of 1, 1 and 4, the weights are 4/9, 4/9 and 1/9, and the variance is
+        // 4/9: the budget's multiplier, half of what a unit more of budget would add.
+        let data = orthogonal();
+        let method = MinVariance::default();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert_eq!(report.status(), Status::Optimal);
+        let Some(crate::Objective::Variance(variance)) = report.objective() else {
+            panic!("{:?}", report.objective());
+        };
+        assert!((variance / UNIT - 4.0 / 9.0).abs() < 1e-12, "{variance}");
+        assert!(report.kkt().unwrap().within_tolerance(), "{report:?}");
+        assert_eq!(prices(&report), [(Constraint::Budget, 0.888888888889)]);
+        assert!(report.warnings().is_empty());
+        // The active set took the steps there were, and no other solver any.
+        let iterations = report.iterations().unwrap();
+        assert!(iterations.active_set() > 0, "{iterations:?}");
+        assert_eq!(iterations.total(), iterations.active_set());
+
+        // Long-short it's the same portfolio, solved for directly: in no steps at all.
+        let report = data.run(&method.allow_short()).report().unwrap();
+        assert_eq!(report.status(), Status::Optimal);
+        assert_eq!(prices(&report), [(Constraint::Budget, 0.888888888889)]);
+        assert_eq!(report.iterations().unwrap().total(), 0);
+    }
+
+    #[test]
+    fn test_a_cap_and_a_group_are_priced_by_what_relaxing_them_saves() {
+        // No asset above 0.4: A and B are held there, and C has the 0.2 that's left. Its slope,
+        // 4 · 0.2, is the budget's multiplier, and each cap's is 0.4 less that: −0.4, so a
+        // unit more of either cap saves 0.8 of variance.
+        let data = orthogonal();
+        let capped = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.4));
+        let report = data.run(&capped).report().unwrap();
+        assert_eq!(report.status(), Status::Optimal);
+        assert_eq!(
+            prices(&report),
+            [
+                (Constraint::Budget, 1.6),
+                (Constraint::upper("A"), 0.8),
+                (Constraint::upper("B"), 0.8),
+            ]
+        );
+        assert_eq!(report.shadow_price(&Constraint::upper("C")), None);
+
+        // A and B at most a half together: a quarter each, and C the other half, whose slope
+        // of 2 is the budget's multiplier. The group's is 0.25 less that, so a unit more of it
+        // saves 3.5: the variance, g²/2 + 4(1 − g)² at a total of g, falls by g − 8(1 − g).
+        let grouped = |bounds: WeightBounds| {
+            let report = data.run(&MinVariance::default().bounds(bounds)).report();
+            prices(&report.unwrap())
+        };
+        let named = WeightBounds::default().named_group("paid", ["A", "B"], 0.0, 0.5);
+        let paid = Constraint::group_upper("paid");
+        assert_eq!(grouped(named), [(Constraint::Budget, 4.0), (paid, 3.5)]);
+        // Without a name it goes by its members, in column order.
+        let unnamed = WeightBounds::default().group(["B", "A"], 0.0, 0.5);
+        let members = Constraint::group_upper("A + B");
+        assert_eq!(
+            grouped(unnamed),
+            [(Constraint::Budget, 4.0), (members, 3.5)]
+        );
+        // And of two with the same members, the second by its number: the first, at 0.9,
+        // doesn't bind.
+        let twice = WeightBounds::default()
+            .group(["A", "B"], 0.0, 0.9)
+            .group(["A", "B"], 0.0, 0.5);
+        let second = Constraint::group_upper("A + B (2)");
+        assert_eq!(grouped(twice), [(Constraint::Budget, 4.0), (second, 3.5)]);
+    }
+
+    #[test]
+    fn test_a_floor_is_priced_and_a_cap_nobody_set_isnt() {
+        // B moves three times as far as A, with it: all of the weight goes to A, at the 1 that
+        // B's floor leaves it. The slopes there are the variance v and 3v, so the budget's
+        // multiplier is v, and B's floor holds the 2v that's left: 4v of variance for each
+        // unit that floor is lowered. A has no cap to relax.
+        let data = Returns::new(&[[0.01, 0.03], [-0.01, -0.03], [0.02, 0.06], [-0.02, -0.06]])
+            .unwrap()
+            .labeled(["A", "B"])
+            .unwrap();
+        let v = 0.001 / 3.0;
+        let in_v = |report: &crate::Report| -> Vec<(Constraint, f64)> {
+            let scaled = |binding: &Binding| ((binding.shadow_price() / v) * 1e9).round() / 1e9;
+            let named = |binding: &Binding| (binding.constraint().clone(), scaled(binding));
+            report.binding().iter().map(named).collect()
+        };
+        let report = data.run(&MinVariance::default()).report().unwrap();
+        assert_eq!(report.weights().as_slice(), [1.0, 0.0]);
+        assert_eq!(report.status(), Status::Optimal);
+        assert_eq!(
+            in_v(&report),
+            [(Constraint::Budget, 2.0), (Constraint::lower("B"), 4.0)]
+        );
+
+        // With a cap of 1 that the bounds do give, A's cap binds too. However the solver
+        // splits it, the cap and the floor hold that 4v between them, and the budget has what
+        // the cap does on top of its 2v.
+        let given = MinVariance::default().bounds(WeightBounds::uniform(0.0, 1.0));
+        let report = data.run(&given).report().unwrap();
+        let price = |constraint: Constraint| report.shadow_price(&constraint).unwrap() / v;
+        let (cap, floor) = (price(Constraint::upper("A")), price(Constraint::lower("B")));
+        assert!(cap >= 0.0 && floor >= 0.0, "{report:?}");
+        assert!((cap + floor - 4.0).abs() < 1e-9, "{report:?}");
+        assert!(
+            (price(Constraint::Budget) - 2.0 - cap).abs() < 1e-9,
+            "{report:?}"
+        );
+    }
+
+    #[test]
+    fn test_no_more_periods_than_assets_is_a_warning() {
+        let rows = [
+            [0.010, -0.020, 0.005],
+            [-0.004, 0.015, 0.002],
+            [0.007, 0.003, -0.006],
+            [0.002, -0.001, 0.004],
+        ];
+        let report = |periods: usize| {
+            let data = Returns::new(&rows[..periods]).unwrap();
+            data.run(&MinVariance::default()).report().unwrap()
+        };
+        // As many periods as assets leave the sample covariance singular, which the solver
+        // handles: the weights are still an optimum, and the report says what they lean on.
+        let singular = report(3);
+        assert_eq!(singular.status(), Status::Optimal);
+        assert_eq!(
+            singular.warnings(),
+            [Warning::TooFewPeriods {
+                periods: 3,
+                assets: 3
+            }]
+        );
+        // One more is enough.
+        assert!(report(4).warnings().is_empty());
+    }
+
+    #[test]
+    fn test_each_price_is_what_relaxing_its_limit_saves() {
+        // Five assets with floors and caps and a group over three of them, on a few draws of
+        // returns: each limit that binds is relaxed by a little, and the variance falls by the
+        // price times that little.
+        let step = 1e-7;
+        let mut checked = 0;
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(5, 60, seed)).unwrap();
+            let method =
+                |floors: [f64; 5], caps: [f64; 5], group: (f64, f64)| {
+                    let bounds = WeightBounds::per_asset(floors.to_vec(), caps.to_vec())
+                        .named_group("first", [0, 1, 2], group.0, group.1);
+                    MinVariance::default().bounds(bounds)
+                };
+            let variance = |method: &MinVariance| {
+                let report = data.run(method).report().unwrap();
+                assert_eq!(report.status(), Status::Optimal, "{seed}");
+                (report.objective().unwrap().value(), report)
+            };
+            let (floors, caps, group) = ([0.05; 5], [0.3; 5], (0.45, 0.55));
+            let (at, report) = variance(&method(floors, caps, group));
+            for binding in report.binding() {
+                let (mut floors, mut caps, mut group) = (floors, caps, group);
+                let column = |asset: &String| asset.parse::<usize>().unwrap();
+                match binding.constraint() {
+                    // The budget isn't a setting to relax.
+                    Constraint::Budget => continue,
+                    Constraint::Bound { asset, side } => match side {
+                        Side::Lower => floors[column(asset)] -= step,
+                        Side::Upper => caps[column(asset)] += step,
+                    },
+                    Constraint::Group { side, .. } => match side {
+                        Side::Lower => group.0 -= step,
+                        Side::Upper => group.1 += step,
+                    },
+                    other => panic!("{other}"),
+                }
+                let (relaxed, _) = variance(&method(floors, caps, group));
+                let saved = (at - relaxed) / step;
+                let price = binding.shadow_price();
+                assert!(price >= 0.0, "{seed}: {binding:?}");
+                assert!(
+                    (saved - price).abs() <= 1e-4 * price + 1e-10,
+                    "{seed}: {binding:?} saves {saved}"
+                );
+                checked += 1;
+            }
+        }
+        // Several limits bind on each draw.
+        assert!(checked >= 12, "{checked}");
     }
 }

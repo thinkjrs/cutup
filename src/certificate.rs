@@ -32,8 +32,8 @@
 use crate::constraints::bounds::Names;
 use crate::kkt::{self, Held};
 use crate::problem::{Multipliers, Origin, Problem};
-use crate::report::{Binding, Kkt};
-use crate::{Constraint, Side};
+use crate::report::{Binding, Kkt, Warning};
+use crate::{Constraint, Returns, Side};
 use nalgebra::DVector;
 
 /// A problem a method solved for its weights, with what the solver ended with.
@@ -64,8 +64,6 @@ pub(crate) struct Named<'a> {
 /// The binding constraints come in the order of the problem's parts: its equalities, the
 /// budget and then a target, the turnover cap, the groups in the order they were added, and
 /// the assets' bounds in column order. A constraint whose two limits are equal binds at both.
-// Nothing outside the tests calls it until a method reports.
-#[allow(dead_code)]
 pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> (Kkt, Vec<Binding>) {
     let Solve {
         problem,
@@ -152,6 +150,17 @@ pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> (Kkt, Vec<
         );
     }
     (standing.kkt, binding)
+}
+
+/// What a report warns of in `data` for a method that leans on its covariance: no more
+/// periods than assets, which leave the sample covariance singular.
+pub(crate) fn warnings(data: &Returns) -> Vec<Warning> {
+    let (periods, assets) = (data.period_count(), data.labels().len());
+    if periods <= assets {
+        vec![Warning::TooFewPeriods { periods, assets }]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Adds the limits a constraint is `held` at to `binding`, each with its price, given its

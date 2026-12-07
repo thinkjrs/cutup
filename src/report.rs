@@ -203,8 +203,6 @@ impl Solution {
 
     /// `weights` with the `certificate` of the program they solve: optimal where its residuals
     /// are within the tolerance policy, and inexact where they aren't.
-    // Nothing outside the tests calls it until a method reports.
-    #[allow(dead_code)]
     pub(crate) fn certified(weights: Weights, certificate: Certificate) -> Self {
         let status = if certificate.kkt.within_tolerance() {
             Status::Optimal
