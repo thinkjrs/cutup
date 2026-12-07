@@ -69,6 +69,13 @@ from the same clock.
 `Limits` borrows the flag and the clock, so it holds no allocation and needs no `Send` or
 `'static`.
 
+### Timings
+
+[0002](0002-reports.md) left a report's timings to this RFC, since they need its clock.
+`Report::timings() -> Option<Timings>` is `None` for a run without a clock. `Timings` has
+`estimation()` and `solve()`, each a `Duration`: the time spent estimating the method's
+inputs, and the time in its solvers. JSON writes each as seconds.
+
 ### Errors
 
 Three new `CutupError` variants, which `#[non_exhaustive]` allows in a minor:
