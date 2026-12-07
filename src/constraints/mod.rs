@@ -4,6 +4,8 @@
 
 pub(crate) mod bounds;
 pub(crate) mod feasibility;
+mod names;
 pub(crate) mod trading;
 
 pub use bounds::WeightBounds;
+pub use names::{Constraint, Side};

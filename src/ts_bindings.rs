@@ -3,10 +3,10 @@
 //! an infinite value, and each method is an object of its builders.
 
 use crate::{
-    Asset, BlackLitterman, CovarianceConfig, CutupError, EqualWeight, FrontierPoint, Herc, Hrp,
-    InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe, MeanVariance,
-    MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget, View,
-    WeightBounds, Weights, Window,
+    Asset, BlackLitterman, Constraint, CovarianceConfig, CutupError, EqualWeight, FrontierPoint,
+    Herc, Hrp, InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe,
+    MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget,
+    Side, View, WeightBounds, Weights, Window,
 };
 use ts_rs::{Config, TS};
 #[cfg(target_arch = "wasm32")]
@@ -14,6 +14,16 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 
 fn decl<T: TS + ?Sized>() -> String {
     T::decl(&Config::new())
+}
+
+/// [`decl`] without the doc comments ts-rs carries over from a type's fields.
+fn undocumented<T: TS + ?Sized>() -> String {
+    let mut decl = decl::<T>();
+    while let Some(start) = decl.find("\n/**") {
+        let end = start + decl[start..].find("*/\n").expect("a doc comment ends") + 3;
+        decl.replace_range(start..end, "");
+    }
+    decl
 }
 
 #[test]
@@ -45,6 +55,19 @@ fn values_and_bounds_are_their_json() {
     assert_eq!(
         decl::<Linkage>(),
         "type Linkage = \"single\" | \"complete\" | \"average\" | \"ward\";"
+    );
+}
+
+#[test]
+fn a_constraint_is_its_kind_and_its_fields() {
+    assert_eq!(decl::<Side>(), "type Side = \"lower\" | \"upper\";");
+    assert_eq!(
+        undocumented::<Constraint>(),
+        "type Constraint = { \"kind\": \"budget\" } \
+         | { \"kind\": \"bound\", asset: string, side: Side, } \
+         | { \"kind\": \"group\", name: string, side: Side, } \
+         | { \"kind\": \"target_return\" } | { \"kind\": \"target_volatility\" } \
+         | { \"kind\": \"turnover\" };"
     );
 }
 
