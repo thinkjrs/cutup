@@ -110,7 +110,7 @@ impl<'de> Deserialize<'de> for Constraint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde::ser::{self, Impossible, SerializeStruct};
+    use crate::serde_support::spelled::Spelled;
     use serde_json::json;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -149,118 +149,6 @@ mod tests {
             serde_json::from_value::<Side>(json!("upper")).unwrap(),
             Side::Upper
         );
-    }
-
-    /// A format that tells a variant from a string, and `Some` from what it holds, as RON does:
-    /// it writes each as text that says which it was handed.
-    struct Spelled;
-
-    /// What [`Spelled`] has no use for, which is everything a constraint isn't written as.
-    type Refused = Impossible<String, serde::de::value::Error>;
-
-    macro_rules! refused {
-        ($($method:ident($($argument:ty),*) -> $ok:ty,)*) => {$(
-            fn $method(self, $(_: $argument),*) -> Result<$ok, Self::Error> {
-                Err(ser::Error::custom(stringify!($method)))
-            }
-        )*};
-    }
-
-    impl Serializer for Spelled {
-        type Ok = String;
-        type Error = serde::de::value::Error;
-        type SerializeSeq = Refused;
-        type SerializeTuple = Refused;
-        type SerializeTupleStruct = Refused;
-        type SerializeTupleVariant = Refused;
-        type SerializeMap = Refused;
-        type SerializeStruct = Record;
-        type SerializeStructVariant = Refused;
-
-        fn serialize_str(self, text: &str) -> Result<String, Self::Error> {
-            Ok(format!("{text:?}"))
-        }
-
-        fn serialize_some<T: ?Sized + Serialize>(self, held: &T) -> Result<String, Self::Error> {
-            Ok(format!("Some({})", held.serialize(Spelled)?))
-        }
-
-        fn serialize_unit_variant(
-            self,
-            _: &'static str,
-            _: u32,
-            variant: &'static str,
-        ) -> Result<String, Self::Error> {
-            Ok(variant.to_owned())
-        }
-
-        fn serialize_struct(self, _: &'static str, _: usize) -> Result<Record, Self::Error> {
-            Ok(Record(Vec::new()))
-        }
-
-        fn serialize_newtype_struct<T: ?Sized + Serialize>(
-            self,
-            name: &'static str,
-            _: &T,
-        ) -> Result<String, Self::Error> {
-            Err(ser::Error::custom(name))
-        }
-
-        fn serialize_newtype_variant<T: ?Sized + Serialize>(
-            self,
-            name: &'static str,
-            _: u32,
-            _: &'static str,
-            _: &T,
-        ) -> Result<String, Self::Error> {
-            Err(ser::Error::custom(name))
-        }
-
-        refused! {
-            serialize_bool(bool) -> String,
-            serialize_i8(i8) -> String,
-            serialize_i16(i16) -> String,
-            serialize_i32(i32) -> String,
-            serialize_i64(i64) -> String,
-            serialize_u8(u8) -> String,
-            serialize_u16(u16) -> String,
-            serialize_u32(u32) -> String,
-            serialize_u64(u64) -> String,
-            serialize_f32(f32) -> String,
-            serialize_f64(f64) -> String,
-            serialize_char(char) -> String,
-            serialize_bytes(&[u8]) -> String,
-            serialize_none() -> String,
-            serialize_unit() -> String,
-            serialize_unit_struct(&'static str) -> String,
-            serialize_seq(Option<usize>) -> Refused,
-            serialize_tuple(usize) -> Refused,
-            serialize_tuple_struct(&'static str, usize) -> Refused,
-            serialize_tuple_variant(&'static str, u32, &'static str, usize) -> Refused,
-            serialize_map(Option<usize>) -> Refused,
-            serialize_struct_variant(&'static str, u32, &'static str, usize) -> Refused,
-        }
-    }
-
-    /// A struct's fields as [`Spelled`] writes them, in the order they're handed over.
-    struct Record(Vec<String>);
-
-    impl SerializeStruct for Record {
-        type Ok = String;
-        type Error = serde::de::value::Error;
-
-        fn serialize_field<T: ?Sized + Serialize>(
-            &mut self,
-            key: &'static str,
-            value: &T,
-        ) -> Result<(), Self::Error> {
-            self.0.push(format!("{key}: {}", value.serialize(Spelled)?));
-            Ok(())
-        }
-
-        fn end(self) -> Result<String, Self::Error> {
-            Ok(format!("({})", self.0.join(", ")))
-        }
     }
 
     #[test]
