@@ -229,6 +229,12 @@ Settled with them, since the code can't leave them open:
   what the other assets' floors leave of the budget, which is no limit of its own to relax.
   What the solver left on such a cap goes to the budget and, through it, the other floors:
   the same optimum, by multipliers of constraints the caller did set.
+- **A target return at an end of its range is priced from inside the range.** Past the end
+  there's no portfolio, so the least variance has a slope against the target on one side
+  only, and that slope is the target's shadow price: zero or more at the highest return, and
+  zero or less at the lowest. The solver works on the end's face, with only the budget, and
+  the report restates what it ends with as multipliers of the target's own problem: the least
+  on the target that gives each bound the face held the sign of its own limit.
 
 ## Plan
 
