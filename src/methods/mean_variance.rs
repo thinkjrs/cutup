@@ -7,7 +7,7 @@ use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
-use crate::solver::active_set;
+use crate::solver::{Steps, active_set};
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
@@ -609,9 +609,11 @@ impl Returns {
         let target = match objective {
             Objective::RiskAversion(gamma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                let start = feasible_start(&bounds)?;
+                let steps = &mut Steps::default();
+                let start = feasible_start(&bounds, steps)?;
                 let problem = utility(cov * gamma, &mu, constraints::bounds::constraints(&bounds));
-                return long_only_weights(&problem, &bounds, start).map(|w| self.weights(w));
+                let (weights, _) = long_only_weights(&problem, &bounds, start, steps)?;
+                return Ok(self.weights(weights));
             }
             Objective::TargetReturn(target) => target,
             Objective::TargetVolatility(sigma) => {
@@ -624,7 +626,9 @@ impl Returns {
         let problem = ReturnRange::target_problem(&mu, bounds, target)?;
         let cov = self.adjusted_covariance(covariance)?;
         let least = variance::least(&cov, problem.constraints());
-        long_only_weights(&least, &problem.bounds, problem.start).map(|w| self.weights(w))
+        let steps = &mut Steps::default();
+        let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
+        Ok(self.weights(weights))
     }
 }
 
@@ -1055,11 +1059,9 @@ fn bounded_target_return(
 ) -> Result<DVector<f64>, CutupError> {
     let problem = range.problem(mu, bounds.clone(), target)?;
     let least = variance::least(cov, problem.constraints());
-    Ok(DVector::from_vec(long_only_weights(
-        &least,
-        &problem.bounds,
-        problem.start,
-    )?))
+    let steps = &mut Steps::default();
+    let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
+    Ok(DVector::from_vec(weights))
 }
 
 /// The long-short portfolio with the highest expected return at a volatility of at most

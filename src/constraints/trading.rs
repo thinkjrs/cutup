@@ -135,7 +135,7 @@ pub(crate) fn rebalance(
     let bounds = resolve_bounds(bounds, labels)?;
     // First, so that groups that can't all be met say so before the cap is checked.
     let inside = if bounds.lower.iter().all(|l| l.is_finite()) {
-        Some(feasible_start(&bounds)?)
+        Some(feasible_start(&bounds, &mut Steps::default())?)
     } else {
         None
     };
@@ -363,7 +363,7 @@ pub(crate) fn rebalance_to_net_target(
     let bounds = resolve_bounds(bounds, labels)?;
     // First, so that groups that can't all be met say so before the linear programs below.
     let start = if bounds.lower.iter().all(|l| l.is_finite()) {
-        feasible_start(&bounds)?
+        feasible_start(&bounds, &mut Steps::default())?
     } else {
         current.clone()
     };

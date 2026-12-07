@@ -6,7 +6,7 @@ use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Problem};
-use crate::solver::active_set;
+use crate::solver::{Steps, active_set};
 use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
 use nalgebra::{DMatrix, DVector};
 
@@ -306,11 +306,11 @@ pub(super) fn bounded_min_variance(
     // Without groups, from a point strictly inside the bounds, the solver's first step is to
     // the unconstrained minimum variance portfolio; with the default bounds it's equal
     // weights. With groups, from a vertex that meets them.
-    let start = feasible_start(bounds)?;
+    let steps = &mut Steps::default();
+    let start = feasible_start(bounds, steps)?;
     let problem = problem(cov, constraints::bounds::constraints(bounds));
-    Ok(DVector::from_vec(long_only_weights(
-        &problem, bounds, start,
-    )?))
+    let (weights, _) = long_only_weights(&problem, bounds, start, steps)?;
+    Ok(DVector::from_vec(weights))
 }
 
 #[cfg(test)]

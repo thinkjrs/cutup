@@ -65,7 +65,7 @@ impl Portfolios {
                 Some((ReturnRange::new(&mu, &bounds)?.reachable(target)?, mu))
             }
             None => {
-                feasible_start(&bounds)?;
+                feasible_start(&bounds, &mut Steps::default())?;
                 None
             }
         };

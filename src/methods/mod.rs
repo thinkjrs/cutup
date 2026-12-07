@@ -23,7 +23,7 @@ pub use risk_parity::RiskParity;
 
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
-use crate::problem::{Constraints, Equalities, Origin, Problem};
+use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
 use crate::solver::{Steps, active_set};
 use crate::{CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
@@ -51,14 +51,19 @@ pub(crate) fn correlation(cov: &DMatrix<f64>) -> Result<(DMatrix<f64>, DVector<f
 
 /// Solves `problem`, a portfolio's within resolved `bounds`, its own, on the active set from
 /// the feasible `start`, and meets the budget [within the bounds](within_bounds), which only
-/// moves the rounding the solver leaves.
+/// moves the rounding the solver leaves. The weights come with the multipliers the solver
+/// ended with, and its iterations count in `steps`.
 pub(crate) fn long_only_weights(
     problem: &Problem,
     bounds: &active_set::Bounds,
     start: DVector<f64>,
-) -> Result<Vec<f64>, CutupError> {
-    let x = active_set::solve(problem, start, &mut Steps::default())?.x;
-    Ok(within_bounds(x.as_slice(), bounds))
+    steps: &mut Steps,
+) -> Result<(Vec<f64>, Multipliers), CutupError> {
+    let solved = active_set::solve(problem, start, steps)?;
+    Ok((
+        within_bounds(solved.x.as_slice(), bounds),
+        solved.multipliers,
+    ))
 }
 
 /// `x` rescaled to sum to 1. For max Sharpe it maps `y` back to `w`; for long-short weights

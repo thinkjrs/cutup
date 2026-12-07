@@ -13,17 +13,22 @@ use nalgebra::{DMatrix, DVector};
 /// [`interior_start`] without groups. With them, a vertex from the simplex method's first
 /// phase, which also finds whether the groups can all be met at once.
 ///
+/// The simplex method's pivots count in `steps`.
+///
 /// # Errors
 ///
 /// [`CutupError::InfeasibleGroups`] with no name if they can't.
-pub(crate) fn feasible_start(bounds: &active_set::Bounds) -> Result<DVector<f64>, CutupError> {
+pub(crate) fn feasible_start(
+    bounds: &active_set::Bounds,
+    steps: &mut Steps,
+) -> Result<DVector<f64>, CutupError> {
     let rows = &bounds.rows;
     let (n, r) = rows.a.shape();
     if r == 0 {
         return Ok(interior_start(bounds));
     }
     let infeasible = CutupError::InfeasibleGroups { group: None };
-    let Some(w) = Program::new(bounds, None).vertex(n)? else {
+    let Some(w) = Program::new(bounds, None).vertex(n, steps)? else {
         return Err(infeasible);
     };
     // The simplex method accepts rows missed by up to 1e-9 of their terms, far more than the
@@ -79,8 +84,8 @@ impl Program {
         }
     }
 
-    /// The program at `cost`, from scratch.
-    fn solve(&self, cost: &DVector<f64>) -> Result<Outcome, CutupError> {
+    /// The program at `cost`, from scratch, its pivots counted in `steps`.
+    fn solve(&self, cost: &DVector<f64>, steps: &mut Steps) -> Result<Outcome, CutupError> {
         let constraints = Constraints {
             equalities: Equalities {
                 e: self.a.transpose(),
@@ -90,13 +95,13 @@ impl Program {
             ..Constraints::bounds(self.lower.clone(), self.upper.clone())
         };
         let problem = Problem::new(Objective::linear(cost.clone()), constraints);
-        Ok(simplex::solve(&problem, Start::Cold(&[]), &mut Steps::default())?.0)
+        Ok(simplex::solve(&problem, Start::Cold(&[]), steps)?.0)
     }
 
     /// The `n` weights of a vertex of this program, from the simplex method with no objective,
     /// or `None` if it has none. With no objective, nothing is unbounded.
-    fn vertex(&self, n: usize) -> Result<Option<DVector<f64>>, CutupError> {
-        Ok(match self.solve(&DVector::zeros(self.a.ncols()))? {
+    fn vertex(&self, n: usize, steps: &mut Steps) -> Result<Option<DVector<f64>>, CutupError> {
+        Ok(match self.solve(&DVector::zeros(self.a.ncols()), steps)? {
             Outcome::Optimal(solution) => Some(solution.x.rows(0, n).into_owned()),
             _ => None,
         })
@@ -124,7 +129,7 @@ impl Program {
         let (n, columns) = (mu.len(), self.a.ncols());
         let sign = if highest { -1.0 } else { 1.0 };
         let cost = DVector::from_fn(columns, |j, _| if j < n { sign * mu[j] } else { 0.0 });
-        let Outcome::Optimal(solution) = self.solve(&cost)? else {
+        let Outcome::Optimal(solution) = self.solve(&cost, &mut Steps::default())? else {
             return Err(CutupError::InfeasibleGroups { group: None });
         };
         let x = &solution.x;
@@ -419,7 +424,7 @@ impl ReturnRange {
             let bounds = self.face(mu, &bounds, target == self.highest);
             return Ok(TargetProblem {
                 equalities: Equalities::budget(n),
-                start: feasible_start(&bounds)?,
+                start: feasible_start(&bounds, &mut Steps::default())?,
                 bounds,
             });
         }
@@ -455,7 +460,7 @@ impl ReturnRange {
         else {
             // The target is inside the range, so some portfolio reaches it.
             return Program::new(bounds, Some((mu, target)))
-                .vertex(mu.len())?
+                .vertex(mu.len(), &mut Steps::default())?
                 .ok_or(CutupError::NotConverged);
         };
         // Divided by the largest in magnitude, so that no sum below can overflow. The target

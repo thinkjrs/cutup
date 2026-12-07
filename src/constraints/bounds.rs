@@ -522,6 +522,7 @@ mod tests {
     use crate::constraints::feasibility::{
         Ends, ReturnRange, feasible_start, interior_start, meets, reduced_costs,
     };
+    use crate::solver::Steps;
     use crate::test_support::{
         SplitMix64, assert_weights_close, full_rank_prices, uncorrelated_returns,
     };
@@ -1177,10 +1178,23 @@ mod tests {
             .group(["B", "C"], 0.0, 0.5)
             .resolve(&three())
             .unwrap();
-        assert_feasible(&feasible_start(&bounds).unwrap(), &bounds, 1e-15);
-        // Without groups, the start strictly inside the bounds.
+        let mut steps = Steps::default();
+        assert_feasible(
+            &feasible_start(&bounds, &mut steps).unwrap(),
+            &bounds,
+            1e-15,
+        );
+        // It's a vertex the simplex method pivots to, and those pivots count.
+        assert!(steps.simplex > 0, "{steps:?}");
+        assert_eq!((steps.active_set, steps.newton), (0, 0));
+        // Without groups, the start strictly inside the bounds, found with no pivots at all.
         let plain = WeightBounds::uniform(0.0, 0.6).resolve(&three()).unwrap();
-        assert_eq!(feasible_start(&plain).unwrap(), interior_start(&plain));
+        let mut steps = Steps::default();
+        assert_eq!(
+            feasible_start(&plain, &mut steps).unwrap(),
+            interior_start(&plain)
+        );
+        assert_eq!(steps, Steps::default());
         // Each pair at least 0.7 needs 1.05 in all.
         let pairs = WeightBounds::default()
             .group(["A", "B"], 0.7, 1.0)
@@ -1189,7 +1203,7 @@ mod tests {
             .resolve(&three())
             .unwrap();
         assert_eq!(
-            feasible_start(&pairs),
+            feasible_start(&pairs, &mut Steps::default()),
             Err(CutupError::InfeasibleGroups { group: None })
         );
         // Caps that leave the budget 1e-10 short, which the simplex method's tolerance takes
@@ -1201,7 +1215,7 @@ mod tests {
             .resolve(&three())
             .unwrap();
         assert_eq!(
-            feasible_start(&short),
+            feasible_start(&short, &mut Steps::default()),
             Err(CutupError::InfeasibleGroups { group: None })
         );
     }
@@ -1484,7 +1498,10 @@ mod tests {
         // The bottom is all of A, whichever multipliers the end has. C is held, so the group's
         // total isn't, and the group keeps its limits.
         let bottom = range.face(&mu, &bounds, false);
-        assert_eq!(feasible_start(&bottom).unwrap(), dvector![1.0, 0.0, 0.0]);
+        assert_eq!(
+            feasible_start(&bottom, &mut Steps::default()).unwrap(),
+            dvector![1.0, 0.0, 0.0]
+        );
         assert_eq!((bottom.lower[2], bottom.upper[2]), (0.0, 0.0));
         assert_eq!(bottom.rows.upper, dvector![0.5]);
         assert_eq!(bottom.rows.lower[0], f64::NEG_INFINITY);
@@ -1579,7 +1596,10 @@ mod tests {
             .resolve(&four)
             .unwrap();
         let infeasible = CutupError::InfeasibleGroups { group: None };
-        assert_eq!(feasible_start(&bounds).unwrap_err(), infeasible);
+        assert_eq!(
+            feasible_start(&bounds, &mut Steps::default()).unwrap_err(),
+            infeasible
+        );
         let mu = dvector![1.0, 2.0, 3.0, 4.0];
         assert_eq!(
             ReturnRange::target_problem(&mu, bounds, 2.5).err(),
