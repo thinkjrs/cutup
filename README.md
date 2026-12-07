@@ -826,6 +826,7 @@ With the `serde` feature, these all serialize and deserialize:
 - `Weights`, `Asset` and `PerAsset`;
 - `WeightBounds` and `CovarianceConfig`;
 - `Constraint` and `Side`;
+- a `Report` and its parts;
 - every method, plus `BlackLitterman` and `View`;
 - `FrontierPoint`.
 
@@ -863,6 +864,7 @@ The forms:
 | A method | `{"target_return": 0.001, "expected_returns": {"A": 0.0012, "B": 0.0004}, "allow_short": true}`; `{}` for `EqualWeight` or a method's defaults |
 | `View` | `{"absolute": "A", "q": 0.001}`, `{"relative": ["A", "B"], "q": 0.0005, "confidence": 0.5}` or `{"portfolio": [0.5, -0.5], "q": 0.0002, "variance": 1e-6}` |
 | A rolling window | `{"start": 0, "end": 60, "weights": {…}}`, or `"error"` in place of `"weights"` |
+| `Report` | `{"weights": {…}, "status": "rule", "binding": [], "warnings": []}`, with `"objective"`, `"iterations"` and `"kkt"` where it has them |
 | `CutupError` | `"no_assets"`, or `{"invalid_config": {"field": "risk_aversion", "value": -1.0}}` |
 
 **Rules:**
