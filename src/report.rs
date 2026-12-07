@@ -578,7 +578,9 @@ impl Binding {
     /// - **For an inequality,** the improvement in the objective per unit the limit is
     ///   relaxed, which is never negative.
     /// - **For an equality,** the budget or a target, the change in the objective per unit
-    ///   the target rises, with its sign.
+    ///   the target rises, with its sign. A target return at the highest or the lowest its
+    ///   bounds allow can move one way only, and its price is the change per unit from inside
+    ///   that range.
     #[must_use]
     pub fn shadow_price(&self) -> f64 {
         self.shadow_price
