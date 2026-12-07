@@ -7,7 +7,7 @@ Status: Accepted · For: 1.1.0 · Builds on: [0001](0001-constraint-names.md)
 A run can return a `Report` instead of bare weights: the weights with the solve's status, its
 objective, its iterations by solver, its KKT residuals, the binding constraints with their
 shadow prices, and warnings. For the QP and LP methods, the report is a certificate that the
-weights are optimal.
+weights are optimal, or says by how much they miss one.
 
 Runs start from a new builder, `Returns::run`, which [0003](0003-limits.md) extends with
 limits. `Returns::allocate` stays as it is.
@@ -45,8 +45,8 @@ let weights = report.weights();
 
 ### The run builder
 
-`Returns::run(&self, method: &A) -> Run<'_, A>` starts a run of any `A: Allocation + ?Sized`,
-whatever `allocate` takes, and ends with one of:
+`Returns::run<'a, A: Allocation + ?Sized>(&'a self, method: &'a A) -> Run<'a, A>` starts a
+run of whatever `allocate` takes, and ends with one of:
 
 - `.weights() -> Result<Weights, CutupError>`, the same as `allocate`;
 - `.report() -> Result<Report, CutupError>`.
@@ -86,8 +86,8 @@ Opaque, with getters, and serde and ts-rs behind their features:
 | `objective()` | `Option<Objective>` | The objective's value at the weights, for the methods that optimize one |
 | `iterations()` | `Option<Iterations>` | The solvers' steps, in all and by solver, summed over every program the method solved |
 | `kkt()` | `Option<Kkt>` | The optimality conditions' residuals |
-| `binding()` | `&[Binding]` | The binding constraints, each with its shadow price |
-| `shadow_price(&Constraint)` | `Option<f64>` | One constraint's, or `None` if it doesn't bind |
+| `binding()` | `&[Binding]` | The binding constraints, each with its shadow price. Empty for `MaxSharpe` and `MaxDiversification` until 1.1.1, whatever binds |
+| `shadow_price(&Constraint)` | `Option<f64>` | One constraint's, or `None` if it doesn't bind, and always `None` for those two methods until 1.1.1 |
 | `warnings()` | `&[Warning]` | What the caller should know about the data or the solution |
 
 Timings aren't in 1.1.0: they need a clock, which 0003 brings, and `timings()` comes with it.
@@ -97,21 +97,25 @@ Timings aren't in 1.1.0: they need a clock, which 0003 brings, and `timings()` c
 A `#[non_exhaustive]` enum:
 
 - `Optimal`: a QP or LP solved exactly, with its KKT residuals within the tolerance policy.
+- `Inexact`: a QP or LP whose solver finished with residuals past the tolerance policy, as an
+  ill-conditioned covariance can leave them. Its weights are still the ones `allocate`
+  returns. The rest is reported as found, and is good only to the residuals `kkt()` shows:
+  the objective, the iterations, and the binding constraints with the multipliers the solve
+  ended with.
 - `Converged`: an iterative method stopped at its tolerance: risk parity.
 - `Rule`: weights by a rule, with nothing to optimize: equal weight, inverse volatility and
   variance, HRP and HERC.
-- `Uncertified`: no certificate. A method of your own, or a built-in solve whose residuals are
-  past the tolerance policy, where `kkt()` says by how much. Its weights are still the ones
-  `allocate` returns.
+- `Uncertified`: a method of your own, which the crate can't check.
 
-`is_optimal()` is true for `Optimal`.
+`is_optimal()` is true for `Optimal` alone.
 
 ### `Iterations`
 
 Where the work went, without a clock: `total()`, and by solver `active_set()` steps,
-`simplex()` pivots and `newton()` steps, each a `u64`. A program solved directly, such as a
-long-short portfolio's, takes none. The counts are the same for the same input on the same
-target, so a test can pin them.
+`simplex()` pivots and `newton()` steps, each a `u64`. `iterations()` is `Some` for every
+method that solves a program, with every count 0 where it's solved directly, as a long-short
+portfolio's is, and `None` for a rule and for a method of your own. The counts are the same
+for the same input on the same target, so a test can pin them.
 
 ### `Objective`
 
@@ -153,19 +157,22 @@ A `#[non_exhaustive]` enum, to start with:
   singular matrix.
 - `NotUnique`: other portfolios reach the same objective, so these weights are one of several.
   It's reported where the solver can tell. In 1.1.0 that's a QP with a direction of zero
-  curvature among the weights it leaves free. An LP's other optima wait for 1.1.2's work on
-  degenerate vertices.
+  curvature among the weights it leaves free. An LP's other optima are another condition
+  than a vertex with several sets of shadow prices, and 1.1.2 has a task of their own.
 
 ### What each method reports
 
 | Method | Status | Objective | Certificate |
 | --- | --- | --- | --- |
 | `MinVariance`, `MeanVariance` (every objective, rebalancing included) | `Optimal` | `Variance`, `Utility` or `ExpectedReturn` | KKT and shadow prices |
-| `MaxSharpe`, `MaxDiversification` | `Optimal` | the ratio | KKT of the transformed QP, and no shadow prices yet: `binding()` is empty |
+| `MaxSharpe`, `MaxDiversification` | `Optimal` | the ratio | KKT of the transformed QP, and from 1.1.1 the shadow prices: until then `binding()` is empty |
 | `MinCvar`, `MinMad`, `MinCdar` | `Optimal` | `Cvar`, `Mad`, `Cdar` | The LP's duals, CDaR's from its last master program |
 | `RiskParity` | `Converged` | none | The Newton decrement, in `kkt` as `stationarity` |
 | `EqualWeight`, `InverseVolatility`, `InverseVariance`, `Hrp`, `Herc` | `Rule` | none | none |
 | Your own | `Uncertified` | none | none |
+
+A QP or LP method whose residuals are past the tolerance policy reports `Inexact` where the
+table says `Optimal`.
 
 ### JSON and TypeScript
 
@@ -190,7 +197,8 @@ None left. Settled in review:
 - **`MaxSharpe` and `MaxDiversification` report KKT only in 1.1.0.** They solve in transformed
   variables, `y = κw`, and their multipliers price the transformed problem's constraints.
   Mapping those to the ratio's sensitivity needs the scale `κ` at the optimum, and its own
-  checks, so their shadow prices come later and `binding()` is empty until then.
+  checks, so their shadow prices come in 1.1.1, as a task of its own, and `binding()` is
+  empty until then.
 - **At a degenerate vertex, the shadow prices are the multipliers the solver ends with.** They
   are one valid set of several, the same on every run, and cost nothing more to report. 1.1.2
   documents the rule and tests it.
@@ -200,15 +208,15 @@ None left. Settled in review:
 
 Settled with them, since the code can't leave them open:
 
-- **A solve whose residuals are past the tolerance policy** reports `Uncertified`, with its
-  residuals, and the same weights as `allocate`. A report never fails where `allocate`
-  succeeds.
+- **A solve whose residuals are past the tolerance policy** has a status of its own,
+  `Inexact`, with its residuals and the same weights as `allocate`. A report never fails
+  where `allocate` succeeds, and `Uncertified` stays a method of your own.
 - **`Objective::ExpectedReturn`** is what a target volatility maximizes, which the draft's
   list left out.
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's
-  direction of zero curvature.
+  direction of zero curvature. An LP's other optima are 1.1.2's.
 - **`run` takes whatever `allocate` takes,** an unsized method included, so `Run` carries the
   method's type.
 
@@ -217,5 +225,7 @@ Settled with them, since the code can't leave them open:
 - **1.0.3:** the KKT checker and tolerance policy, which the residuals come from.
 - **1.1.0:** "Reports (M)", "Names for constraints (S)" from 0001, and "Shadow prices
   verified (S)", against HiGHS's duals for LPs and finite differences for QPs.
-- **1.1.1 and 1.1.2:** reports in the fuzz targets, a report's cost timed, one report builder,
-  and the rule for degenerate vertices.
+- **1.1.1:** reports in the fuzz targets, a report's cost timed, and the ratio methods'
+  shadow prices.
+- **1.1.2:** one report builder, the rule for degenerate vertices, and an LP's other optima.
+- **1.3.0:** timings, with [0003](0003-limits.md)'s clock.

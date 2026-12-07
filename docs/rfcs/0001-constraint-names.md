@@ -72,8 +72,10 @@ In JSON, a constraint is an object with a `kind`, `snake_case`, and its fields:
 ### Group names
 
 - **`WeightBounds::named_group(name, members, lower, upper)`** adds a group with a name.
-- **`group(members, lower, upper)`** names it by its members joined with `" + "`, as
-  `InfeasibleGroups` does today.
+- **`group(members, lower, upper)`** names it by its members' labels joined with `" + "`, as
+  `InfeasibleGroups` does today: in the data's column order, whatever order they were given
+  in, and each once. On data whose columns are `affiliate`, then `email`,
+  `.group(["email", "affiliate"], ..)` is `affiliate + email`.
 - **In JSON,** a group takes an optional `"name"`, written only when it was given, so every
   payload 1.0 writes reads and writes the same. In TypeScript, `name?: string`.
 
@@ -87,7 +89,11 @@ In JSON, a constraint is an object with a `kind`, `snake_case`, and its fields:
   earlier derived one, gets ` (2)`, ` (3)`, and so on: the first that's free, in the order
   the groups were added. A given name is never changed.
 - **`InfeasibleGroups { group }`** names a group by its name when it has one. For an unnamed
-  group it doesn't change: its members joined with `" + "`, with no number.
+  group it doesn't change: its members' labels in column order, joined with `" + "`, with no
+  number. So two unnamed groups of the same members read the same in that error, as they do
+  in 1.0, though a report tells them apart. That's kept on purpose, so that the error's text
+  for an unnamed group is what 1.0 wrote. 1.2.0's explanations name a group by its
+  `Constraint`, number included.
 
 ## Alternatives
 
