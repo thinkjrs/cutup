@@ -1,15 +1,15 @@
 //! Arbitrary text read as JSON for every type that deserializes: weights, assets, values per
-//! asset, bounds, covariance configs, every method, Black-Litterman models and their views,
-//! and frontier points. Reading may return an error, but mustn't panic, whatever the text.
-//! What's read must serialize, since JSON carries no number that isn't finite, and must read
-//! back from that JSON equal to itself.
+//! asset, bounds, constraints, covariance configs, every method, Black-Litterman models and
+//! their views, and frontier points. Reading may return an error, but mustn't panic, whatever
+//! the text. What's read must serialize, since JSON carries no number that isn't finite, and
+//! must read back from that JSON equal to itself.
 
 #![no_main]
 
 use cutup::{
-    Asset, BlackLitterman, CovarianceConfig, EqualWeight, FrontierPoint, Herc, Hrp,
+    Asset, BlackLitterman, Constraint, CovarianceConfig, EqualWeight, FrontierPoint, Herc, Hrp,
     InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe, MeanVariance,
-    MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget, View,
+    MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget, Side, View,
     WeightBounds, Weights,
 };
 use libfuzzer_sys::fuzz_target;
@@ -35,6 +35,8 @@ fuzz_target!(|data: &[u8]| {
     read::<Asset>(text);
     read::<PerAsset>(text);
     read::<WeightBounds>(text);
+    read::<Constraint>(text);
+    read::<Side>(text);
     read::<CovarianceConfig>(text);
     read::<ShrinkageTarget>(text);
     read::<Linkage>(text);
