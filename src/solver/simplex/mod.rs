@@ -15,6 +15,7 @@ mod warm;
 
 use crate::CutupError;
 use crate::problem::{Constraints, Objective, Problem};
+use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
 use perturbation::PERTURBATION;
 use phases::solve_perturbing;
@@ -114,6 +115,10 @@ pub(crate) enum Start<'a> {
 /// restored, the lowest-indexed improving variable enters instead, with ties in the ratio test
 /// going to the lowest index: Bland's rule, which can't cycle. It holds until `x` moves again.
 ///
+/// Each pivot counts in `steps`, primal or dual, whether it exchanges a basic variable or
+/// moves a nonbasic one to its other bound: those of a warm start that gives up with those of
+/// the solve from scratch after it, and those of a solve that ends in an error.
+///
 /// # Errors
 ///
 /// [`CutupError::NotConverged`] if a basis can't be factored or the iteration cap is reached,
@@ -122,6 +127,7 @@ pub(crate) enum Start<'a> {
 pub(crate) fn solve(
     problem: &Problem,
     start: Start,
+    steps: &mut Steps,
 ) -> Result<(Outcome, Option<Basis>), CutupError> {
     let Objective {
         quadratic,
@@ -148,17 +154,19 @@ pub(crate) fn solve(
     let a = equalities.e.transpose();
     let b = &equalities.b;
     match start {
-        Start::Cold(at_upper) => solve_perturbing(c, &a, b, lower, upper, at_upper, PERTURBATION),
+        Start::Cold(at_upper) => {
+            solve_perturbing(c, &a, b, (lower, upper), at_upper, PERTURBATION, steps)
+        }
         Start::Warm(warm) => {
             // Nested rather than a let chain, which takes Rust 1.88.
             if let Some(warm) = warm {
                 if let Some(solved) =
-                    from_basis(c, &a, b, lower, upper, warm, repair_cap(a.nrows()))
+                    from_basis(c, &a, b, (lower, upper), warm, repair_cap(a.nrows()), steps)
                 {
                     return Ok(solved);
                 }
             }
-            solve_perturbing(c, &a, b, lower, upper, &[], PERTURBATION)
+            solve_perturbing(c, &a, b, (lower, upper), &[], PERTURBATION, steps)
         }
     }
 }
@@ -578,9 +586,17 @@ mod tests {
         assert!((solution.objective + 0.05).abs() < 1e-14);
         // So does Bland's rule, which takes over when widening the bounds by nothing doesn't.
         let solution = optimal(
-            solve_perturbing(&c, &a, &b, &lower, &upper, &[], 0.0)
-                .unwrap()
-                .0,
+            solve_perturbing(
+                &c,
+                &a,
+                &b,
+                (&lower, &upper),
+                &[],
+                0.0,
+                &mut Steps::default(),
+            )
+            .unwrap()
+            .0,
         );
         assert!((solution.objective + 0.05).abs() < 1e-14);
     }
@@ -606,6 +622,7 @@ mod tests {
             status,
             perturbation,
             repairs: usize::MAX,
+            pivots: 0,
         }
     }
 
@@ -751,6 +768,7 @@ mod tests {
         assert_eq!((problem.status[0], problem.x[0]), (Status::Lower, 0.0));
         assert_eq!(problem.status[2], Status::Basic);
         assert_eq!(factors.etas.len(), 1);
+        assert_eq!(problem.pivots, 1);
 
         // x₀ = 2 must fall: now x₃ from its floor and x₆ from its cap can lower it, at 0.1 and
         // 0.05, and x₆ enters.
@@ -811,16 +829,32 @@ mod tests {
         ];
         let upper = dvector![2.0, INF, 0.0, INF, 2.75, INF, INF, -0.5, INF, INF, 0.5];
         let plain = optimal(
-            solve_perturbing(&c, &a, &b, &lower, &upper, &[], 0.0)
-                .unwrap()
-                .0,
+            solve_perturbing(
+                &c,
+                &a,
+                &b,
+                (&lower, &upper),
+                &[],
+                0.0,
+                &mut Steps::default(),
+            )
+            .unwrap()
+            .0,
         );
         assert_optimal(&plain, (&c, &a, &b), (&lower, &upper));
         for perturbation in [PERTURBATION, 1e-2] {
             let solution = optimal(
-                solve_perturbing(&c, &a, &b, &lower, &upper, &[], perturbation)
-                    .unwrap()
-                    .0,
+                solve_perturbing(
+                    &c,
+                    &a,
+                    &b,
+                    (&lower, &upper),
+                    &[],
+                    perturbation,
+                    &mut Steps::default(),
+                )
+                .unwrap()
+                .0,
             );
             assert_optimal(&solution, (&c, &a, &b), (&lower, &upper));
             assert!((solution.objective - plain.objective).abs() < 1e-12);
@@ -1078,6 +1112,7 @@ mod tests {
             status: vec![Status::Lower, Status::Lower, Status::Basic],
             perturbation: PERTURBATION,
             repairs: usize::MAX,
+            pivots: 0,
         };
         let basis_after = |a: f64, c: [f64; 2], floor: f64| {
             let mut problem = problem(a, c, floor);
@@ -1128,6 +1163,7 @@ mod tests {
             status: vec![Status::Basic, Status::Lower, Status::Basic, Status::Lower],
             perturbation: PERTURBATION,
             repairs: usize::MAX,
+            pivots: 0,
         };
         problem.drive_out_artificials(2).unwrap();
         assert_eq!(problem.basis, [2, 0]);
@@ -1195,7 +1231,16 @@ mod tests {
         basis.add_row();
         // The earlier optimum violates the new row, y = 1 > 0.5, so its slack starts at −0.5,
         // and the warm start itself, not the fallback, repairs it.
-        let (warm, next) = from_basis(&c2, &a2, &b2, &lower2, &upper2, &basis, usize::MAX).unwrap();
+        let (warm, next) = from_basis(
+            &c2,
+            &a2,
+            &b2,
+            (&lower2, &upper2),
+            &basis,
+            usize::MAX,
+            &mut Steps::default(),
+        )
+        .unwrap();
         let warm = optimal(warm);
         assert!((warm.x[0] - 3.0).abs() < 1e-14 && (warm.x[1] - 0.5).abs() < 1e-14);
         assert!((warm.objective + 10.0).abs() < 1e-14);
@@ -1206,6 +1251,51 @@ mod tests {
     }
 
     #[test]
+    fn each_pivot_counts_from_either_start() {
+        // maximize x subject to x + s = 4, 1 ≤ x ≤ 3, from scratch: x moves from its floor to
+        // its cap, and s takes the artificial variable's place. Two pivots, added to the count
+        // there was.
+        let counted = |simplex: u64| Steps {
+            simplex,
+            ..Steps::default()
+        };
+        let (c, a, b) = (dvector![-1.0, 0.0], dmatrix![1.0, 1.0], dvector![4.0]);
+        let (lower, upper) = (dvector![1.0, 0.0], dvector![3.0, INF]);
+        let mut steps = counted(5);
+        let (outcome, _) =
+            solve_perturbing(&c, &a, &b, (&lower, &upper), &[], PERTURBATION, &mut steps).unwrap();
+        assert_eq!(optimal(outcome).x.as_slice(), &[3.0, 1.0]);
+        assert_eq!(steps, counted(7));
+
+        // With s capped at 0.5 no point is feasible, which takes moving each to its cap to
+        // find: the pivots of a solve that finds no optimum count too.
+        let mut steps = counted(5);
+        let capped = dvector![3.0, 0.5];
+        let (outcome, _) =
+            solve_perturbing(&c, &a, &b, (&lower, &capped), &[], PERTURBATION, &mut steps).unwrap();
+        assert_eq!(outcome, Outcome::Infeasible);
+        assert_eq!(steps, counted(7));
+
+        // From the optimum before a row was added: the one dual pivot that brings the row in.
+        let [(c, a, b, lower, upper), (c2, a2, b2, lower2, upper2)] = grown();
+        let (_, basis) = solve_warm(&c, &a, &b, &lower, &upper, None).unwrap();
+        let mut basis = basis.unwrap();
+        basis.add_row();
+        let mut steps = counted(5);
+        let warm = from_basis(
+            &c2,
+            &a2,
+            &b2,
+            (&lower2, &upper2),
+            &basis,
+            usize::MAX,
+            &mut steps,
+        );
+        assert!(warm.is_some());
+        assert_eq!(steps, counted(6));
+    }
+
+    #[test]
     fn a_warm_start_gives_up_past_its_repair_cap() {
         let [(c, a, b, lower, upper), (c2, a2, b2, lower2, upper2)] = grown();
         let (_, basis) = solve_warm(&c, &a, &b, &lower, &upper, None).unwrap();
@@ -1213,7 +1303,17 @@ mod tests {
         basis.add_row();
         // Bringing the new row in takes one dual pivot. Allowed none, the warm start gives up,
         // for `solve_warm` to solve from scratch; allowed one, it finishes.
-        let warm = |repairs: usize| from_basis(&c2, &a2, &b2, &lower2, &upper2, &basis, repairs);
+        let warm = |repairs: usize| {
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &basis,
+                repairs,
+                &mut Steps::default(),
+            )
+        };
         assert!(warm(0).is_none());
         assert!(warm(1).is_some());
         // And a solve from scratch that repairs its restored bounds has no cap: see
@@ -1227,7 +1327,18 @@ mod tests {
         let basis = basis.unwrap();
         let cold = optimal(solve(&c2, &a2, &b2, &lower2, &upper2).unwrap());
         // Without the new row's slack, the basis has a row too few for the grown program.
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &basis, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &basis,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         let (outcome, _) = solve_warm(&c2, &a2, &b2, &lower2, &upper2, Some(&basis)).unwrap();
         assert_eq!(optimal(outcome).objective, cold.objective);
         // A variable at a bound it doesn't have: y, s₀ and s₁ have no upper bound, and at the
@@ -1238,7 +1349,18 @@ mod tests {
             .find(|&j| unbounded.status[j] != Status::Basic)
             .expect("a nonbasic variable with no upper bound");
         unbounded.status[j] = Status::Upper;
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &unbounded, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &unbounded,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         // A basic variable marked at a bound, with a nonbasic one marked basic in its place: the
         // basis itself is fine and the count of basic variables right, but the two disagree.
         let mut mislabeled = basis.clone();
@@ -1248,17 +1370,50 @@ mod tests {
             .expect("a nonbasic variable");
         mislabeled.status[k] = Status::Basic;
         mislabeled.status[mislabeled.basis[0]] = Status::Lower;
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &mislabeled, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &mislabeled,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         // A basis naming a column the program doesn't have.
         let mut beyond = basis.clone();
         beyond.add_row();
         beyond.basis[0] = 5;
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &beyond, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &beyond,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         // A basis with one column twice, and so a variable marked basic outside it.
         let mut repeated = basis;
         repeated.add_row();
         repeated.basis[1] = repeated.basis[0];
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &repeated, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &repeated,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         let (outcome, _) = solve_warm(&c2, &a2, &b2, &lower2, &upper2, Some(&repeated)).unwrap();
         assert_eq!(optimal(outcome).objective, cold.objective);
         // A basis that's consistent but singular: x's column is s₀'s plus s₁'s, so the
@@ -1273,7 +1428,18 @@ mod tests {
                 Status::Lower,
             ],
         };
-        assert!(from_basis(&c2, &a2, &b2, &lower2, &upper2, &singular, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c2,
+                &a2,
+                &b2,
+                (&lower2, &upper2),
+                &singular,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         let (outcome, _) = solve_warm(&c2, &a2, &b2, &lower2, &upper2, Some(&singular)).unwrap();
         assert_eq!(optimal(outcome).objective, cold.objective);
     }
@@ -1295,7 +1461,16 @@ mod tests {
         let cold = optimal(solve(&c, &a, &b, &lower, &upper).unwrap());
         // Each at a bound it has, and y free: the warm start itself solves it.
         let valid = start([Lower, Free, Basic, Lower, Upper]);
-        let (warm, _) = from_basis(&c, &a, &b, &lower, &upper, &valid, usize::MAX).unwrap();
+        let (warm, _) = from_basis(
+            &c,
+            &a,
+            &b,
+            (&lower, &upper),
+            &valid,
+            usize::MAX,
+            &mut Steps::default(),
+        )
+        .unwrap();
         assert_eq!(optimal(warm).objective, cold.objective);
         // Free, though it has a bound: x has both, w one. At a lower bound v doesn't have.
         for status in [
@@ -1305,7 +1480,16 @@ mod tests {
         ] {
             let bad = start(status);
             assert!(
-                from_basis(&c, &a, &b, &lower, &upper, &bad, usize::MAX).is_none(),
+                from_basis(
+                    &c,
+                    &a,
+                    &b,
+                    (&lower, &upper),
+                    &bad,
+                    usize::MAX,
+                    &mut Steps::default()
+                )
+                .is_none(),
                 "{status:?}"
             );
             let (outcome, _) = solve_warm(&c, &a, &b, &lower, &upper, Some(&bad)).unwrap();
@@ -1316,14 +1500,36 @@ mod tests {
             basis: vec![2],
             status: vec![Lower, Free, Basic],
         };
-        assert!(from_basis(&c, &a, &b, &lower, &upper, &short, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c,
+                &a,
+                &b,
+                (&lower, &upper),
+                &short,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
         // No rows at all.
         let none = Basis {
             basis: vec![],
             status: vec![Lower, Free, Lower, Lower, Upper],
         };
         let rowless = DMatrix::zeros(0, 5);
-        assert!(from_basis(&c, &rowless, &dvector![], &lower, &upper, &none, usize::MAX).is_none());
+        assert!(
+            from_basis(
+                &c,
+                &rowless,
+                &dvector![],
+                (&lower, &upper),
+                &none,
+                usize::MAX,
+                &mut Steps::default()
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -1340,6 +1546,7 @@ mod tests {
             status: vec![Status::Basic, Status::Basic, Status::Basic],
             perturbation: PERTURBATION,
             repairs: usize::MAX,
+            pivots: 0,
         };
         assert!(problem(vec![2]).basis_of(2).is_none());
         let own = problem(vec![1]).basis_of(2).unwrap();
@@ -1470,6 +1677,7 @@ mod tests {
                 .collect(),
             perturbation: PERTURBATION,
             repairs: usize::MAX,
+            pivots: 0,
         };
         let cost = with_slacks(-1.0, [0.0; M]);
         let bounded = problem.minimize(&cost, Perturbation::Off).unwrap();
@@ -1601,6 +1809,7 @@ mod tests {
                 .collect(),
             perturbation: PERTURBATION,
             repairs: usize::MAX,
+            pivots: 0,
         };
         let cost = per_kind(-3.0, 0.0, -1.0, -2.0);
         assert_eq!(problem.minimize(&cost, Perturbation::Off), Ok(None));

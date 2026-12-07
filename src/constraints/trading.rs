@@ -5,6 +5,7 @@ use crate::asset::check_values;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
 use crate::methods::{normalized, target_return, within_bounds};
 use crate::problem::{Constraints, Equalities, Kinks, Objective, Origin, Problem};
+use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
 use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights};
@@ -590,7 +591,7 @@ impl Trades {
             ..Constraints::bounds(self.lower.clone(), self.upper.clone())
         };
         let problem = Problem::new(Objective::linear(cost.clone()), constraints);
-        Ok(simplex::solve(&problem, Start::Cold(&[]))?.0)
+        Ok(simplex::solve(&problem, Start::Cold(&[]), &mut Steps::default())?.0)
     }
 }
 

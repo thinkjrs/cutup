@@ -4,6 +4,7 @@ use super::Status;
 use super::perturbation::PERTURBATION;
 use super::pivots::{Perturbation, State};
 use super::{Outcome, crossed, scaled};
+use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
 
 /// Where a solve ended: each row's basic variable and every variable's status, to start a later
@@ -39,10 +40,10 @@ pub(super) fn from_basis(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
     b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
+    (lower, upper): (&DVector<f64>, &DVector<f64>),
     warm: &Basis,
     repairs: usize,
+    steps: &mut Steps,
 ) -> Option<(Outcome, Option<Basis>)> {
     let (m, n) = a.shape();
     if m == 0 || warm.basis.len() != m || warm.status.len() != n || crossed(lower, upper) {
@@ -83,8 +84,12 @@ pub(super) fn from_basis(
         status: warm.status.clone(),
         perturbation: PERTURBATION,
         repairs,
+        pivots: 0,
     };
-    problem.finish(c, c, Perturbation::Repairing, &scales).ok()
+    // The pivots it took are the caller's whether it finished here or not.
+    let outcome = problem.finish(c, c, Perturbation::Repairing, &scales).ok();
+    steps.simplex += problem.pivots;
+    outcome
 }
 
 impl State {

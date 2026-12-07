@@ -54,6 +54,9 @@ pub(super) struct State {
     /// with [`CutupError::NotConverged`]: [`repair_cap`](super::warm::repair_cap) for a warm
     /// start, which then falls back to a solve from scratch, and no limit for that solve.
     pub(super) repairs: usize,
+    /// The pivots taken so far, primal and dual: each exchange of a basic variable, and each
+    /// move of a nonbasic one to its other bound.
+    pub(super) pivots: u64,
 }
 
 impl State {
@@ -124,6 +127,7 @@ impl State {
         self.status[entering] = Status::Basic;
         self.basis[row] = entering;
         factors.update(&self.a, &self.basis, row, d);
+        self.pivots += 1;
     }
 
     /// Minimizes `costᵀx` from the current basis, returning the multipliers `y` at the
@@ -346,6 +350,7 @@ impl State {
                 step * change[row].abs() <= 1e-12 * self.x[k].abs().max(1.0)
             });
             stalled = if stalls { stalled + 1 } else { 0 };
+            self.pivots += 1;
             // The entering variable is set here only if it reaches its other bound: if it
             // enters the basis, the next pivot solves for it with the other basic variables.
             match leaving {

@@ -4,6 +4,7 @@
 
 use crate::CutupError;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::Steps;
 use crate::solver::simplex::{self, Start};
 use nalgebra::{DMatrix, DVector};
 
@@ -58,7 +59,7 @@ pub(crate) fn solve_from(
     at_upper: &[usize],
 ) -> Result<Outcome, CutupError> {
     let problem = program(c, a, b, lower, upper);
-    Ok(simplex::solve(&problem, Start::Cold(at_upper))?.0)
+    Ok(simplex::solve(&problem, Start::Cold(at_upper), &mut Steps::default())?.0)
 }
 
 /// [`solve`], from `warm`, an earlier optimum's [`Basis`](simplex::Basis) for this problem, if
@@ -76,5 +77,9 @@ pub(crate) fn solve_warm(
     upper: &DVector<f64>,
     warm: Option<&simplex::Basis>,
 ) -> Result<(Outcome, Option<simplex::Basis>), CutupError> {
-    simplex::solve(&program(c, a, b, lower, upper), Start::Warm(warm))
+    simplex::solve(
+        &program(c, a, b, lower, upper),
+        Start::Warm(warm),
+        &mut Steps::default(),
+    )
 }

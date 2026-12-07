@@ -18,6 +18,7 @@ use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::measures::Scenarios;
 use crate::methods::within_bounds;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::Steps;
 use crate::solver::active_set;
 #[cfg(test)]
 use crate::solver::cuts::Master;
@@ -146,7 +147,8 @@ impl Portfolios {
 
         // The portfolio is feasible and the worst case is bounded below on it, so the dual has
         // an optimum.
-        let (Outcome::Optimal(solution), _) = simplex::solve(&problem, Start::Cold(start))? else {
+        let solved = simplex::solve(&problem, Start::Cold(start), &mut Steps::default())?;
+        let (Outcome::Optimal(solution), _) = solved else {
             return Err(CutupError::NotConverged);
         };
         let weights = within_bounds(&solution.y.as_slice()[..n], bounds);
@@ -171,7 +173,7 @@ impl Portfolios {
         for cut in cuts {
             master.add(cut.clone());
         }
-        master.solve()
+        master.solve(&mut Steps::default())
     }
 
     /// The portfolios as a problem for [cutting planes](crate::solver::cuts), whose objective the
@@ -359,7 +361,7 @@ mod tests {
             master.add(cut.clone());
             assert!(master.contains(&cut));
             cuts.push(cut);
-            let (weights, worst) = master.solve().unwrap();
+            let (weights, worst) = master.solve(&mut Steps::default()).unwrap();
             // Each solve leaves a basis for the next to start from, so the rounds after the
             // first are warm starts.
             assert!(master.is_warm(), "{k}");

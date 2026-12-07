@@ -3,7 +3,7 @@
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::drawdowns::Drawdowns;
 use crate::measures::tail::tail_weight;
-use crate::solver::cuts;
+use crate::solver::{Steps, cuts};
 use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
 
 #[cfg(feature = "serde")]
@@ -224,6 +224,7 @@ impl MinCdar {
             &settle,
             &drawdowns,
             (&start, t as f64 * f64::EPSILON),
+            &mut Steps::default(),
         )
     }
 }

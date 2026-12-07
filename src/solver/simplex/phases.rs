@@ -6,20 +6,21 @@ use super::pivots::{Perturbation, State};
 use super::warm::Basis;
 use super::{Outcome, Solution, Status, crossed, scaled};
 use crate::CutupError;
+use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
 
 /// A solve from scratch, as [`Start::Cold`](super::Start::Cold) asks, widening bounds on a
 /// degenerate vertex by `perturbation` rather than
 /// [`PERTURBATION`](super::perturbation::PERTURBATION), so that a test can widen them enough
-/// that restoring them breaks some.
+/// that restoring them breaks some. Its pivots count in `steps` however it ends.
 pub(super) fn solve_perturbing(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
     b: &DVector<f64>,
-    lower: &DVector<f64>,
-    upper: &DVector<f64>,
+    (lower, upper): (&DVector<f64>, &DVector<f64>),
     at_upper: &[usize],
     perturbation: f64,
+    steps: &mut Steps,
 ) -> Result<(Outcome, Option<Basis>), CutupError> {
     let (m, n) = a.shape();
     if crossed(lower, upper) {
@@ -65,10 +66,25 @@ pub(super) fn solve_perturbing(
             .collect(),
         perturbation,
         repairs: usize::MAX,
+        pivots: 0,
     };
     for i in 0..m {
         problem.x[n + i] = residual[i].abs();
     }
+    let outcome = phases(&mut problem, c, (a, b), &scales);
+    steps.simplex += problem.pivots;
+    outcome
+}
+
+/// Phase 1 and then phase 2 from `problem`, at its first basis of artificial variables, for
+/// the costs `c` on the rows `a` and `b`, which `scales` scaled.
+fn phases(
+    problem: &mut State,
+    c: &DVector<f64>,
+    (a, b): (&DMatrix<f64>, &DVector<f64>),
+    scales: &DVector<f64>,
+) -> Result<(Outcome, Option<Basis>), CutupError> {
+    let (m, n) = a.shape();
 
     let phase_one = DVector::from_fn(n + m, |j, _| if j >= n { 1.0 } else { 0.0 });
     // Phase 1 is bounded below by zero, and the ratio test never lets a variable past a
@@ -91,7 +107,7 @@ pub(super) fn solve_perturbing(
     }
 
     let cost = c.clone().resize_vertically(n + m, 0.0);
-    problem.finish(c, &cost, Perturbation::Off, &scales)
+    problem.finish(c, &cost, Perturbation::Off, scales)
 }
 
 /// The optimum with no constraints but the bounds: each variable at the bound its cost

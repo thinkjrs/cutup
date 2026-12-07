@@ -4,6 +4,7 @@
 
 use crate::CutupError;
 use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
 use nalgebra::{DMatrix, DVector};
@@ -89,7 +90,7 @@ impl Program {
             ..Constraints::bounds(self.lower.clone(), self.upper.clone())
         };
         let problem = Problem::new(Objective::linear(cost.clone()), constraints);
-        Ok(simplex::solve(&problem, Start::Cold(&[]))?.0)
+        Ok(simplex::solve(&problem, Start::Cold(&[]), &mut Steps::default())?.0)
     }
 
     /// The `n` weights of a vertex of this program, from the simplex method with no objective,

@@ -3,6 +3,7 @@
 
 use crate::CutupError;
 use crate::problem::{Constraints, Cuts, Equalities, Objective, Origin, Problem};
+use crate::solver::Steps;
 use crate::solver::simplex::{self, Basis, Outcome, Start};
 use nalgebra::{DMatrix, DVector};
 
@@ -35,12 +36,13 @@ pub(crate) fn solve(
     settle: &dyn Fn(&[f64]) -> Vec<f64>,
     cuts: &impl Cuts,
     (start, rounding): (&[f64], f64),
+    steps: &mut Steps,
 ) -> Result<(Vec<f64>, usize), CutupError> {
     let mut program = Master::new(problem, settle);
     program.add(cuts.cut(start).gradient);
     let mut best: Option<(Vec<f64>, f64)> = None;
     for round in 1..=MAX_ROUNDS {
-        let (master, bound) = program.solve()?;
+        let (master, bound) = program.solve(steps)?;
         let master_cut = cuts.cut(&master);
         let (best_point, best_value) = match best.take() {
             Some((point, value)) if value <= master_cut.value => (point, value),
@@ -158,7 +160,7 @@ impl<'a> Master<'a> {
     /// # Errors
     ///
     /// [`CutupError::NotConverged`] if the linear program stops early.
-    pub(crate) fn solve(&mut self) -> Result<(Vec<f64>, f64), CutupError> {
+    pub(crate) fn solve(&mut self, steps: &mut Steps) -> Result<(Vec<f64>, f64), CutupError> {
         let Constraints {
             lower: bound_lower,
             upper: bound_upper,
@@ -222,7 +224,7 @@ impl<'a> Master<'a> {
             origins,
         };
         let program = Problem::new(Objective::linear(c), constraints);
-        let (outcome, basis) = simplex::solve(&program, Start::Warm(self.basis.as_ref()))?;
+        let (outcome, basis) = simplex::solve(&program, Start::Warm(self.basis.as_ref()), steps)?;
         self.basis = basis;
         let Outcome::Optimal(solution) = outcome else {
             return Err(CutupError::NotConverged);
