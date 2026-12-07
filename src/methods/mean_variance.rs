@@ -528,7 +528,9 @@ impl Allocation for MeanVariance {
                     let mu = data.expected_returns(expected_returns.as_ref())?;
                     let q = || Ok(covariance()? * gamma);
                     let (bounds, steps) = (self.bounds.as_ref(), &mut Steps::default());
-                    trading::rebalance(data, q, mu, bounds, &self.trading, 2.0, steps)
+                    let rebalanced =
+                        trading::rebalance(data, q, mu, bounds, &self.trading, 2.0, steps)?;
+                    Ok(data.weights(rebalanced.weights))
                 }
                 Objective::TargetVolatility(_) => {
                     unreachable!("a target volatility with trading settings is rejected above")

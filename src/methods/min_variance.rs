@@ -248,7 +248,7 @@ impl MinVariance {
 impl Allocation for MinVariance {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         if self.trading.first_setting().is_some() {
-            return trading::rebalance(
+            let rebalanced = trading::rebalance(
                 data,
                 || data.adjusted_covariance(&self.covariance),
                 DVector::zeros(data.labels().len()),
@@ -256,7 +256,8 @@ impl Allocation for MinVariance {
                 &self.trading,
                 1.0,
                 &mut Steps::default(),
-            );
+            )?;
+            return Ok(data.weights(rebalanced.weights));
         }
         let solve = self.solved(data, &mut Steps::default())?;
         Ok(data.weights(solve.weights.iter().copied().collect()))

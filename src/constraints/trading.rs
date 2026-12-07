@@ -2,9 +2,10 @@
 //! mean-variance.
 
 use crate::asset::check_values;
+use crate::certificate::Solve;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
 use crate::methods::{normalized, target_return, within_bounds};
-use crate::problem::{Constraints, Equalities, Kinks, Objective, Origin, Problem};
+use crate::problem::{Constraints, Equalities, Kinks, Multipliers, Objective, Origin, Problem};
 use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
@@ -120,7 +121,7 @@ pub(crate) struct Checked {
 ///
 /// `q` builds `Q` once the settings, the bounds and the cap have been checked, so that what's
 /// wrong with them is reported before what's wrong with the data, as without trading settings
-/// and as [`rebalance_to_net_target`] does.
+/// and as [`rebalance_to_net_target`] does. Every solve's steps count in `steps`.
 pub(crate) fn rebalance(
     data: &Returns,
     q: impl FnOnce() -> Result<DMatrix<f64>, CutupError>,
@@ -129,7 +130,7 @@ pub(crate) fn rebalance(
     trading: &Trading,
     curvature: f64,
     steps: &mut Steps,
-) -> Result<Weights, CutupError> {
+) -> Result<Rebalanced, CutupError> {
     let (n, labels) = (c.len(), data.labels());
     let checked = trading.check(labels)?;
     let current = checked.current.ok_or(CutupError::MissingCurrentWeights)?;
@@ -150,9 +151,9 @@ pub(crate) fn rebalance(
     // A cap of 0 leaves no portfolio but the current weights, if they're within the bounds.
     // After `q` is built, so that what building it finds wrong with the data, such as an asset
     // that never moves, is reported whatever the cap.
-    if trading.max_turnover == Some(0.0) && within(&current, &bounds) {
-        return Ok(data.weights(kept(&current)));
-    }
+    let stay = trading.max_turnover == Some(0.0) && within(&current, &bounds);
+    // The penalty `(h/2)κ‖w − w₀‖²` is in the problem's terms but for its constant.
+    let constant = 0.5 * penalty * current.norm_squared();
     let c = c + &current * penalty;
     let kinks = Kinks {
         at: current.clone(),
@@ -162,6 +163,14 @@ pub(crate) fn rebalance(
     let objective = Objective::quadratic(q, -c);
     let budget = (&bounds, Equalities::budget(n));
     let problem = problem(objective, budget, kinks, trading.max_turnover);
+    if stay {
+        return Ok(Rebalanced {
+            weights: kept(&current),
+            problem,
+            multipliers: None,
+            constant,
+        });
+    }
     // Long-short, the optimum without the kinks is a feasible start that, unlike the current
     // weights, isn't at every kink at once. Where there's none, as when a singular covariance
     // lets expected return grow without limit, the costs or the cap may still bound the
@@ -175,8 +184,105 @@ pub(crate) fn rebalance(
             Err(error) => return Err(error),
         },
     };
-    let weights = active_set::solve(&problem, start, steps)?.x;
-    Ok(data.weights(fully_invested(weights, &bounds, &current)))
+    let solved = active_set::solve(&problem, start, steps)?;
+    Ok(Rebalanced {
+        weights: fully_invested(solved.x, &bounds, &current),
+        problem,
+        multipliers: Some(solved.multipliers),
+        constant,
+    })
+}
+
+/// What a rebalance ends in: the weights to hold, and the problem they're the optimum of, for
+/// a report to certify them by.
+#[derive(Debug)]
+pub(crate) struct Rebalanced {
+    /// The weights, as `allocate` returns them: the solver's, fully invested, or the current
+    /// ones as they are where nothing is traded.
+    pub(crate) weights: Vec<f64>,
+    /// The problem, with its trading terms.
+    problem: Problem,
+    /// What the solver ended with, or `None` where a cap of 0 left the current weights, and
+    /// nothing to solve.
+    multipliers: Option<Multipliers>,
+    /// What the caller's objective has that the problem's leaves out: the penalty's constant,
+    /// `(h/2)κ‖w₀‖²`.
+    constant: f64,
+}
+
+impl Rebalanced {
+    /// The problem with the weights and the multipliers that certify them, and the constant
+    /// its objective leaves out of the caller's. The multipliers are the solver's, or under a
+    /// cap of 0 the ones [`staying`] finds.
+    // Nothing outside the tests calls it until a method reports its rebalancing.
+    #[allow(dead_code)]
+    pub(crate) fn solve(self) -> (Solve, f64) {
+        let weights = DVector::from_vec(self.weights);
+        let multipliers = match self.multipliers {
+            Some(multipliers) => multipliers,
+            None => staying(&self.problem, &weights),
+        };
+        let solve = Solve {
+            problem: self.problem,
+            weights,
+            multipliers,
+        };
+        (solve, self.constant)
+    }
+}
+
+/// The multipliers that certify `x`, every kink's own point, as `problem`'s optimum under a
+/// turnover cap of 0, which leaves no other point: `λ` for the budget, `θ` for the cap, and 0
+/// for the rest.
+///
+/// With each weight at its kink, a slope `gᵢ − λ` within `κᵢ + θ` of 0 is stationary, and a
+/// bound that holds a weight takes whatever is past that on its own side. So `λ` is at least
+/// `gᵢ − κᵢ − θ` for each weight above its floor, and at most `gᵢ + κᵢ + θ` for each below its
+/// cap. The least `θ` that leaves room between the two is half of what the largest of the
+/// first is above the smallest of the second by, or 0, and `λ` is halfway between them.
+/// That `θ` is what a unit of turnover is worth with nothing else in its way: a group's row
+/// or a second equality could take some of it, and gets none.
+// Nothing outside the tests calls it until a method reports its rebalancing.
+#[allow(dead_code)]
+fn staying(problem: &Problem, x: &DVector<f64>) -> Multipliers {
+    let (objective, constraints) = (&problem.objective, &problem.constraints);
+    let slope = match &objective.quadratic {
+        Some(q) => q * x + &objective.linear,
+        None => objective.linear.clone(),
+    };
+    let cost = |i: usize| {
+        objective
+            .kinks
+            .as_ref()
+            .map_or(0.0, |kinks| kinks.slopes[i])
+    };
+    let (mut least, mut most) = (f64::NEG_INFINITY, f64::INFINITY);
+    for i in 0..x.len() {
+        if x[i] > constraints.lower[i] {
+            least = least.max(slope[i] - cost(i));
+        }
+        if x[i] < constraints.upper[i] {
+            most = most.min(slope[i] + cost(i));
+        }
+    }
+    let (lambda, theta) = match (least.is_finite(), most.is_finite()) {
+        (true, true) => (0.5 * (least + most), (0.5 * (least - most)).max(0.0)),
+        (true, false) => (least, 0.0),
+        (false, true) => (most, 0.0),
+        (false, false) => (0.0, 0.0),
+    };
+    let equalities = &constraints.equalities;
+    let budget = |j: usize| equalities.origins[j] == Origin::Budget;
+    Multipliers {
+        equalities: DVector::from_fn(
+            equalities.b.len(),
+            |j, _| {
+                if budget(j) { lambda } else { 0.0 }
+            },
+        ),
+        rows: DVector::zeros(constraints.rows.a.ncols()),
+        turnover: Some(theta),
+    }
 }
 
 /// The problem of minimizing `objective` subject to `equalities` within `bounds`, with the
@@ -663,6 +769,7 @@ fn minimum_turnover(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kkt;
     use crate::{Allocation, MeanVariance, MinVariance, Returns, WeightBounds};
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
@@ -1672,5 +1779,97 @@ mod tests {
         let signed = dvector![-0.0, 0.5, 0.5];
         let weights = fully_invested(signed.clone(), &capped, &signed);
         assert!(weights.iter().all(|w| w.is_sign_positive()), "{weights:?}");
+    }
+
+    /// `½(q₀a² + q₁b²) + cᵀx` with costs at `x` itself, over portfolios summing to 1 within
+    /// `bounds`, under a turnover cap of 0.
+    fn held(
+        (q, c): ([f64; 2], [f64; 2]),
+        costs: [f64; 2],
+        (lower, upper): ([f64; 2], [f64; 2]),
+        x: [f64; 2],
+    ) -> (Problem, DVector<f64>) {
+        let x = DVector::from_column_slice(&x);
+        let q = DMatrix::from_diagonal(&DVector::from_column_slice(&q));
+        let mut objective = Objective::quadratic(q, DVector::from_column_slice(&c));
+        objective.kinks = Some(Kinks {
+            at: x.clone(),
+            slopes: DVector::from_column_slice(&costs),
+        });
+        let mut constraints = Constraints::bounds(
+            DVector::from_column_slice(&lower),
+            DVector::from_column_slice(&upper),
+        );
+        constraints.equalities = Equalities::budget(2);
+        constraints.turnover = Some(0.0);
+        (Problem::new(objective, constraints), x)
+    }
+
+    /// The multipliers [`staying`] gives the budget and the cap at `x`, once they're checked
+    /// to meet the problem's conditions there.
+    fn stays((problem, x): &(Problem, DVector<f64>)) -> (f64, f64) {
+        let multipliers = staying(problem, x);
+        let kkt = kkt::standing(problem, x, &multipliers).kkt;
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert_eq!(multipliers.rows.len(), 0);
+        (multipliers.equalities[0], multipliers.turnover.unwrap())
+    }
+
+    #[test]
+    fn a_cap_of_zero_has_the_least_multiplier_that_holds_every_weight() {
+        // Slopes of 0.5 and 1.5 at a half each, inside the bounds: the budget's multiplier is
+        // halfway, and the cap's is the 0.5 that either slope is from it.
+        let (plain, unit) = (([1.0, 3.0], [0.0; 2]), ([0.0; 2], [1.0; 2]));
+        let x = [0.5, 0.5];
+        assert_eq!(stays(&held(plain, [0.0; 2], unit, x)), (1.0, 0.5));
+        // Costs hold a weight too: with 0.2 and 0.4, the budget's is between 1.5 − 0.4 and
+        // 0.5 + 0.2, and the cap needs only the 0.2 either is from that.
+        let (budget, cap) = stays(&held(plain, [0.2, 0.4], unit, x));
+        assert!((budget - 0.9).abs() < 1e-15 && (cap - 0.2).abs() < 1e-15);
+        // And costs of 0.6 each hold both alone: the cap's multiplier is 0.
+        assert_eq!(stays(&held(plain, [0.6; 2], unit, x)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_cap_of_zero_leaves_a_bound_what_is_past_it() {
+        // All in A, at its cap, where the slopes are 1 and 0: weight would move to B, which
+        // only the cap stops, at half of that 1.
+        let (plain, unit) = (([1.0, 3.0], [0.0; 2]), ([0.0; 2], [1.0; 2]));
+        assert_eq!(stays(&held(plain, [0.0; 2], unit, [1.0, 0.0])), (0.5, 0.5));
+        // With slopes of −1 and 0 it would move to A, which A's cap and B's floor stop: the
+        // turnover's cap has nothing to hold, and the budget's is halfway between them.
+        let pulled = ([1.0, 3.0], [-2.0, 0.0]);
+        assert_eq!(
+            stays(&held(pulled, [0.0; 2], unit, [1.0, 0.0])),
+            (-0.5, 0.0)
+        );
+        // With every weight at its cap, the budget's multiplier is the largest slope, which
+        // leaves each cap what it's below that by, and at its floor the smallest. With equal
+        // bounds, which take either sign, it's 0.
+        let x = [0.5, 0.5];
+        let capped = held(plain, [0.0; 2], ([0.0; 2], x), x);
+        assert_eq!(stays(&capped), (1.5, 0.0));
+        let floored = held(plain, [0.0; 2], (x, [1.0; 2]), x);
+        assert_eq!(stays(&floored), (0.5, 0.0));
+        let fixed = held(plain, [0.0; 2], (x, x), x);
+        assert_eq!(stays(&fixed), (0.0, 0.0));
+    }
+
+    #[test]
+    fn a_cap_of_zero_gives_an_equality_that_isnt_the_budget_nothing() {
+        // The same half each, at a target return they meet: the budget has what it had, and
+        // the target none of it.
+        let (mut problem, x) = held(
+            ([1.0, 3.0], [0.0; 2]),
+            [0.0; 2],
+            ([0.0; 2], [1.0; 2]),
+            [0.5, 0.5],
+        );
+        problem.constraints.equalities = Equalities::target_return(&dvector![1.0, 2.0], 1.5);
+        let multipliers = staying(&problem, &x);
+        assert_eq!(multipliers.equalities, dvector![1.0, 0.0]);
+        assert_eq!(multipliers.turnover, Some(0.5));
+        let kkt = kkt::standing(&problem, &x, &multipliers).kkt;
+        assert!(kkt.within_tolerance(), "{kkt:?}");
     }
 }
