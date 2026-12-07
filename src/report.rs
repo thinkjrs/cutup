@@ -580,7 +580,8 @@ impl Binding {
     /// - **For an equality,** the budget or a target, the change in the objective per unit
     ///   the target rises, with its sign. A target return at the highest or the lowest its
     ///   bounds allow can move one way only, and its price is the change per unit from inside
-    ///   that range.
+    ///   that range. With transaction costs a target return is a floor on the return net of
+    ///   them, and binds only where the net return is at it.
     ///
     /// Some optima have more than one set of prices: a vertex that more constraints hold than
     /// it takes, or weights that costs hold where they are. A price is then one of those its
