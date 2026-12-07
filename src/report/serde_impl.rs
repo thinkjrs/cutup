@@ -6,8 +6,8 @@
 //!   "weights": {"A": 0.5, "B": 0.3, "C": 0.2},
 //!   "status": "optimal",
 //!   "objective": {"kind": "variance", "value": 0.000125},
-//!   "iterations": {"total": 8, "active_set": 5, "simplex": 2, "newton": 1},
-//!   "kkt": {"primal": 1e-17, "stationarity": 2e-16, "dual": 0.0, "complementarity": 3e-18},
+//!   "iterations": {"total": 10, "active_set": 5, "simplex": 2, "newton": 3},
+//!   "kkt": {"primal": 1e-17, "stationarity": 2e-16, "dual": 4e-17, "complementarity": 3e-18},
 //!   "binding": [
 //!     {"constraint": {"kind": "group", "name": "paid", "side": "upper"}, "shadow_price": 2.1e-5}
 //!   ],
@@ -331,11 +331,11 @@ mod tests {
                 "weights": {"A": 0.5, "B": 0.3, "C": 0.2},
                 "status": "optimal",
                 "objective": {"kind": "variance", "value": 1.25e-4},
-                "iterations": {"total": 8, "active_set": 5, "simplex": 2, "newton": 1},
+                "iterations": {"total": 10, "active_set": 5, "simplex": 2, "newton": 3},
                 "kkt": {
                     "primal": 1e-17,
                     "stationarity": 2e-16,
-                    "dual": 0.0,
+                    "dual": 4e-17,
                     "complementarity": 3e-18
                 },
                 "binding": [
@@ -425,15 +425,15 @@ mod tests {
         let steps = Iterations {
             active_set: 5,
             simplex: 2,
-            newton: 1,
+            newton: 3,
         };
         assert_eq!(
             steps.serialize(Spelled).unwrap(),
-            "(total: 8, active_set: 5, simplex: 2, newton: 1)"
+            "(total: 10, active_set: 5, simplex: 2, newton: 3)"
         );
         assert_eq!(
             full().kkt.unwrap().serialize(Spelled).unwrap(),
-            "(primal: 1e-17, stationarity: 2e-16, dual: 0.0, complementarity: 3e-18)"
+            "(primal: 1e-17, stationarity: 2e-16, dual: 4e-17, complementarity: 3e-18)"
         );
         assert_eq!(
             full().binding[1].serialize(Spelled).unwrap(),
@@ -553,12 +553,12 @@ mod tests {
         assert!(serde_json::from_value::<Objective>(json!({"kind": "variance"})).is_err());
         assert!(serde_json::from_value::<Status>(json!("stalled")).is_err());
         // A total that isn't the solvers' steps together.
-        let steps = json!({"total": 9, "active_set": 5, "simplex": 2, "newton": 1});
+        let steps = json!({"total": 9, "active_set": 5, "simplex": 2, "newton": 3});
         assert_eq!(
             serde_json::from_value::<Iterations>(steps)
                 .unwrap_err()
                 .to_string(),
-            "`total` is 9, where the solvers' steps sum to 8"
+            "`total` is 9, where the solvers' steps sum to 10"
         );
         // And counts so large that their sum would overflow read back, with the total they
         // were written with.

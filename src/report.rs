@@ -526,12 +526,12 @@ mod tests {
             iterations: Some(Iterations {
                 active_set: 5,
                 simplex: 2,
-                newton: 1,
+                newton: 3,
             }),
             kkt: Some(Kkt {
                 primal: 1e-17,
                 stationarity: 2e-16,
-                dual: 0.0,
+                dual: 4e-17,
                 complementarity: 3e-18,
             }),
             binding: vec![
@@ -693,9 +693,9 @@ mod tests {
                 iterations.simplex(),
                 iterations.newton()
             ),
-            (5, 2, 1)
+            (5, 2, 3)
         );
-        assert_eq!(iterations.total(), 8);
+        assert_eq!(iterations.total(), 10);
         let kkt = report.kkt().unwrap();
         assert_eq!(
             (
@@ -704,7 +704,7 @@ mod tests {
                 kkt.dual(),
                 kkt.complementarity()
             ),
-            (1e-17, 2e-16, 0.0, 3e-18)
+            (1e-17, 2e-16, 4e-17, 3e-18)
         );
         assert_eq!(report.binding().len(), 2);
         assert_eq!(
