@@ -1177,7 +1177,13 @@ mod tests {
         (lower, upper): (&DVector<f64>, &DVector<f64>),
     ) {
         let x = &solution.x;
-        let residuals = crate::kkt::linear((c, a, b), (lower, upper), x, &solution.y);
+        let program = crate::lp::program(c, a, b, lower, upper);
+        let duals = crate::problem::Multipliers {
+            equalities: solution.y.clone(),
+            rows: DVector::zeros(0),
+            turnover: None,
+        };
+        let residuals = crate::kkt::residuals(&program, x, &duals);
         assert!(residuals.within_tolerance(), "{residuals:?} at {x:?}");
         // The objective it reports is the dual's, bᵀy plus each reduced cost at its variable,
         // to the policy's tolerance of their terms: with a large y, far larger than it.

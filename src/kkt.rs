@@ -1,110 +1,198 @@
-//! The optimality conditions of a program's solution, and the tolerance they're held to: one
-//! check for both solvers' results, in place of a check of each solver's own in its tests.
+//! The optimality conditions of a problem's solution, and the tolerance they're held to: one
+//! check for every solver's results, which a report's residuals come from.
 //!
-//! The program is `minimize f(x) subject to Eᵀx = b, lᵣ ≤ Aᵀx ≤ uᵣ and l ≤ x ≤ u`, with `f`
-//! quadratic, `½xᵀQx − cᵀx`, for the active-set solver, or linear, `cᵀx`, for the simplex
-//! method. `x` is optimal when it's feasible and multipliers `λ` for the equalities, `μ` for
-//! the rows and `ν` for the bounds satisfy
+//! The problem is the [problem form](crate::problem)'s without a barrier, `minimize
+//! ½xᵀQx + cᵀx + Σᵢ κᵢ|xᵢ − aᵢ|` subject to `Eᵀx = b`, `lᵣ ≤ Aᵀx ≤ uᵣ`, `l ≤ x ≤ u` and
+//! `Σᵢ |xᵢ − aᵢ| ≤ τ`. `x` is optimal when it's feasible and multipliers `λ` for the
+//! equalities, `μ` for the rows, `ν` for the bounds and `θ` for the turnover cap satisfy
 //!
-//! - **stationarity:** `∇f(x) = Eλ + Aμ + ν`;
+//! - **stationarity:** `Qx + c + (κ + θ)s = Eλ + Aμ + ν`, where `sᵢ` is the slope of
+//!   `|xᵢ − aᵢ|`: −1 below `aᵢ`, 1 above it, and any value between them at it;
 //! - **dual feasibility:** `μᵣ ≥ 0` for a row at its lower limit and `≤ 0` at its upper, and
-//!   the same for `νᵢ` and the bounds, with either sign where both limits are equal;
-//! - **complementary slackness:** `μᵣ = 0` for a row between its limits, and `νᵢ = 0` for a
-//!   variable between its bounds.
+//!   the same for `νᵢ` and the bounds, with either sign where both limits are equal, and
+//!   `θ ≥ 0`;
+//! - **complementary slackness:** `μᵣ = 0` for a row between its limits, `νᵢ = 0` for a
+//!   variable between its bounds, and `θ = 0` for a turnover below its cap.
 //!
 //! Each condition's residual is measured against the size of the terms it's a difference of,
-//! so that the same tolerance, [`TOLERANCE`], holds for programs of any scale.
+//! so that the same tolerance, [`TOLERANCE`], holds for problems of any scale.
 //!
 //! A constraint counts as holding within that tolerance, and only one that holds gets a
 //! multiplier. So a multiplier where a constraint doesn't hold shows as a residual of
 //! stationarity, and complementary slackness measures only what's left: a multiplier times
 //! the slack its constraint holds within.
+//!
+//! The bounds' multipliers aren't given: `νᵢ` is what the others leave of the slope. At a
+//! kink that's a range of values, as `sᵢ` is, and `νᵢ` is the one nearest 0.
 
-use crate::solver::active_set::Bounds;
+use crate::problem::{Constraints, Multipliers, Objective, Problem};
+use crate::report::Kkt;
 use nalgebra::{DMatrix, DVector};
 
 pub(crate) use crate::report::TOLERANCE;
 
-/// The four residuals of a point, each relative to the size of its terms.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Residuals {
-    /// The largest violation of an equality, a row or a bound.
-    pub(crate) primal: f64,
-    /// The largest component of `∇f(x) − Eλ − Aμ` on a variable between its bounds.
-    pub(crate) stationarity: f64,
-    /// The largest multiplier with the wrong sign.
-    pub(crate) dual: f64,
-    /// The largest product of a multiplier and the slack of its constraint.
-    pub(crate) complementarity: f64,
-}
+/// The residuals of `problem`'s optimality conditions at `x`, by the `multipliers` a solver
+/// ended with: one for each equality and each row, and the cap's where there's a cap. The
+/// problem has no barrier.
+///
+/// A number that isn't one, in `x` or in a multiplier, leaves a residual that isn't finite,
+/// which is never within the tolerance.
+// Nothing outside the tests calls it until the methods' reports do, in 1.1.0.
+#[allow(dead_code)]
+pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Kkt {
+    let Objective {
+        quadratic,
+        linear,
+        kinks,
+        barrier,
+    } = &problem.objective;
+    debug_assert!(
+        barrier.is_none(),
+        "the conditions are those of a problem without a barrier"
+    );
+    let Constraints {
+        lower,
+        upper,
+        equalities,
+        rows,
+        turnover,
+    } = &problem.constraints;
+    debug_assert_eq!(
+        (multipliers.equalities.len(), multipliers.rows.len()),
+        (equalities.e.ncols(), rows.a.ncols()),
+        "a multiplier for each equality and each row"
+    );
+    let n = x.len();
+    let x_abs = x.abs();
+    let x_size = x.amax().max(f64::MIN_POSITIVE);
 
-impl Residuals {
-    /// Whether every residual is within [`TOLERANCE`].
-    pub(crate) fn within_tolerance(&self) -> bool {
-        self.largest() <= TOLERANCE
+    // Primal feasibility: each equality and row against the terms it sums and its
+    // coefficients times the largest variable, since every variable carries rounding of that
+    // size, and each bound against the larger of it and the largest variable.
+    let (e, b) = (&equalities.e, &equalities.b);
+    let equality_values = e.tr_mul(x);
+    let equality_sizes = sizes(e, &x_abs, x_size) + b.abs();
+    let mut primal = 0.0;
+    for j in 0..b.len() {
+        let miss = relative(equality_values[j] - b[j], equality_sizes[j]);
+        primal = worst(primal, miss);
+    }
+    let row_values = rows.a.tr_mul(x);
+    let row_sizes = sizes(&rows.a, &x_abs, x_size);
+    for r in 0..row_values.len() {
+        let below = above(rows.lower[r] - row_values[r]);
+        let over = above(row_values[r] - rows.upper[r]);
+        primal = worst(primal, relative(worst(below, over), row_sizes[r]));
+    }
+    for i in 0..n {
+        let below = relative(above(lower[i] - x[i]), lower[i].abs().max(x_size));
+        let over = relative(above(x[i] - upper[i]), upper[i].abs().max(x_size));
+        primal = worst(primal, worst(below, over));
+    }
+    // The turnover against its cap, whose terms are every variable and every point it's
+    // measured from. Like a row's, the cap's multiplier counts only where the cap holds.
+    let mut theta = 0.0;
+    let mut cap_slack = 0.0;
+    if let (Some(cap), Some(kinks)) = (turnover, kinks) {
+        let total = (x - &kinks.at).abs().sum();
+        let size = x_abs.sum() + kinks.at.abs().sum() + cap.abs();
+        primal = worst(primal, relative(above(total - cap), size));
+        if held(total, (f64::NEG_INFINITY, *cap), size).is_some() {
+            theta = multipliers.turnover.unwrap_or(0.0);
+            cap_slack = relative(total - cap, size);
+        }
     }
 
-    /// The largest residual, or infinity if any is NaN.
-    pub(crate) fn largest(&self) -> f64 {
-        [
-            self.primal,
-            self.stationarity,
-            self.dual,
-            self.complementarity,
-        ]
-        .into_iter()
-        .fold(
-            0.0,
-            |m, r| if r.is_nan() { f64::INFINITY } else { m.max(r) },
-        )
+    // Which bounds and rows hold. Only those have a multiplier: one given for a row that
+    // doesn't hold is left out, and shows as a residual of stationarity.
+    let bound_side = bound_sides((lower, upper), x, x_size);
+    let row_side: Vec<Option<Held>> = (0..row_values.len())
+        .map(|r| held(row_values[r], (rows.lower[r], rows.upper[r]), row_sizes[r]))
+        .collect();
+    let lambda = &multipliers.equalities;
+    let mu = DVector::from_fn(row_side.len(), |r, _| match row_side[r] {
+        Some(_) => multipliers.rows[r],
+        None => 0.0,
+    });
+
+    // The slope of the smooth terms, and what the multipliers push against it. Rounding in
+    // the multipliers reaches every component, so each is measured against the slope's
+    // largest terms, not its own.
+    let (smooth, smooth_terms) = match quadratic {
+        Some(q) => (q * x + linear, q.abs() * &x_abs + linear.abs()),
+        None => (linear.clone(), linear.abs()),
+    };
+    let pushed = e * lambda + &rows.a * &mu;
+    let pushed_terms = e.abs() * lambda.abs() + rows.a.abs() * mu.abs();
+    // Each variable's kink: its point, and its slope with the cap's multiplier on it. Never
+    // a negative slope: a multiplier of the wrong sign that would make one counts as no cost
+    // here, and shows as a residual of dual feasibility below.
+    let kink = |i: usize| {
+        kinks
+            .as_ref()
+            .map(|kinks| (kinks.at[i], (kinks.slopes[i] + theta).max(0.0)))
+    };
+    let slope_size = (0..n)
+        .map(|i| smooth_terms[i] + pushed_terms[i] + kink(i).map_or(0.0, |(_, slope)| slope))
+        .fold(0.0, f64::max);
+
+    let mut stationarity = 0.0;
+    let mut dual = 0.0;
+    let mut complementarity = 0.0;
+    for i in 0..n {
+        // What's left of the slope for the bound's multiplier: one value away from a kink,
+        // above it or below, and at it every value the kink's slope allows.
+        let left = smooth[i] - pushed[i];
+        let range = match kink(i) {
+            Some((at, slope)) if is_at(x[i], at, x_size) => (left - slope, left + slope),
+            Some((at, slope)) => {
+                let one = left + slope.copysign(x[i] - at);
+                (one, one)
+            }
+            None => (left, left),
+        };
+        let nu = relative(nearest_zero(range), slope_size);
+        match bound_side[i] {
+            None => stationarity = worst(stationarity, nu),
+            Some(side) => {
+                dual = worst(dual, relative(wrong_sign(side, range), slope_size));
+                let limit = match side {
+                    Held::Upper => upper[i],
+                    Held::Lower | Held::Both => lower[i],
+                };
+                let slack = relative(x[i] - limit, limit.abs().max(x_size));
+                complementarity = worst(complementarity, nu * slack);
+            }
+        }
     }
-}
+    // A row's multiplier reaches the slope through its coefficients.
+    for r in 0..row_side.len() {
+        let Some(side) = row_side[r] else {
+            continue;
+        };
+        let pull = mu[r] * rows.a.column(r).amax();
+        dual = worst(dual, relative(wrong_sign(side, (pull, pull)), slope_size));
+        let limit = match side {
+            Held::Upper => rows.upper[r],
+            Held::Lower | Held::Both => rows.lower[r],
+        };
+        let slack = relative(row_values[r] - limit, row_sizes[r]);
+        complementarity = worst(complementarity, relative(pull, slope_size) * slack);
+    }
+    // The cap's multiplier is a cost on the turnover, so it's never negative, as a
+    // multiplier at a lower limit never is.
+    dual = worst(
+        dual,
+        relative(wrong_sign(Held::Lower, (theta, theta)), slope_size),
+    );
+    complementarity = worst(complementarity, relative(theta, slope_size) * cap_slack);
 
-/// The residuals of `x` for `minimize ½xᵀQx − cᵀx subject to Eᵀx = b` and `bounds`, as the
-/// active-set solver takes them, with the multipliers that fit the conditions best: by least
-/// squares on the variables between their bounds, which determine them when they're free
-/// enough to.
-pub(crate) fn quadratic(
-    (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
-    bounds: &Bounds,
-    x: &DVector<f64>,
-) -> Residuals {
-    let gradient = q * x - c;
-    let terms = q.abs() * x.abs() + c.abs();
-    check(&gradient, &terms, (e, b), bounds, x, None)
-}
-
-/// [`quadratic`] with the multipliers given, as the active-set solver returns them: `lambda`
-/// for the equalities and `mu` for the rows, in place of the ones that fit best.
-pub(crate) fn quadratic_with(
-    (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
-    bounds: &Bounds,
-    x: &DVector<f64>,
-    multipliers: (&DVector<f64>, &DVector<f64>),
-) -> Residuals {
-    let gradient = q * x - c;
-    let terms = q.abs() * x.abs() + c.abs();
-    check(&gradient, &terms, (e, b), bounds, x, Some(multipliers))
-}
-
-/// The residuals of `x` and the multipliers `y` for `minimize cᵀx subject to Ax = b and
-/// l ≤ x ≤ u`, as the simplex method takes and returns them.
-pub(crate) fn linear(
-    (c, a, b): (&DVector<f64>, &DMatrix<f64>, &DVector<f64>),
-    (lower, upper): (&DVector<f64>, &DVector<f64>),
-    x: &DVector<f64>,
-    y: &DVector<f64>,
-) -> Residuals {
-    let e = a.transpose();
-    let bounds = Bounds::new(lower.clone(), upper.clone());
-    check(
-        c,
-        &c.abs(),
-        (&e, b),
-        &bounds,
-        x,
-        Some((y, &DVector::zeros(0))),
-    )
+    Kkt {
+        primal,
+        stationarity,
+        dual,
+        complementarity,
+    }
 }
 
 /// Which side of its limits a constraint holds at, if either.
@@ -113,17 +201,6 @@ enum Held {
     Lower,
     Upper,
     Both,
-}
-
-/// `|value|` relative to `size`: `0` when the value is, and infinity when only the size is.
-fn relative(value: f64, size: f64) -> f64 {
-    if value == 0.0 {
-        0.0
-    } else if size == 0.0 {
-        f64::INFINITY
-    } else {
-        value.abs() / size
-    }
 }
 
 /// Where `value` is against `lower` and `upper`, within [`TOLERANCE`] of `size`.
@@ -137,143 +214,116 @@ fn held(value: f64, (lower, upper): (f64, f64), size: f64) -> Option<Held> {
     }
 }
 
-/// The wrong-signed part of a multiplier for the side its constraint holds at.
-fn wrong_sign(multiplier: f64, side: Option<Held>) -> f64 {
-    match side {
-        Some(Held::Lower) => (-multiplier).max(0.0),
-        Some(Held::Upper) => multiplier.max(0.0),
-        Some(Held::Both) => 0.0,
-        None => multiplier.abs(),
-    }
-}
-
-fn check(
-    gradient: &DVector<f64>,
-    gradient_terms: &DVector<f64>,
-    (e, b): (&DMatrix<f64>, &DVector<f64>),
-    bounds: &Bounds,
+/// The side of its bounds each variable is held at, if either, each within the tolerance of
+/// the larger of its nearer bound and the largest variable.
+fn bound_sides(
+    (lower, upper): (&DVector<f64>, &DVector<f64>),
     x: &DVector<f64>,
-    given: Option<(&DVector<f64>, &DVector<f64>)>,
-) -> Residuals {
-    let n = x.len();
-    let rows = &bounds.rows;
-    let x_size = x.amax().max(f64::MIN_POSITIVE);
-    let x_abs = x.abs();
-
-    // Primal feasibility: each equality and row against the terms it sums and its
-    // coefficients times the largest variable, since every variable carries rounding of that
-    // size, and each bound against the larger of it and the largest variable.
-    let row_coefficients = |m: &DMatrix<f64>, j: usize| m.column(j).amax() * x_size;
-    let equality_terms = e.abs().transpose() * &x_abs + b.abs();
-    let equality_values = e.transpose() * x;
-    let row_terms = rows.a.abs().transpose() * &x_abs;
-    let row_values = rows.a.transpose() * x;
-    let mut primal = (0..b.len())
-        .map(|j| {
-            let size = equality_terms[j] + row_coefficients(e, j);
-            relative(equality_values[j] - b[j], size)
-        })
-        .fold(0.0, f64::max);
-    let row_size = |r: usize| row_terms[r] + row_coefficients(&rows.a, r);
-    for r in 0..row_values.len() {
-        let (value, lower, upper) = (row_values[r], rows.lower[r], rows.upper[r]);
-        let past = (lower - value).max(value - upper).max(0.0);
-        primal = primal.max(relative(past, row_size(r)));
-    }
-    for i in 0..n {
-        let (lower, upper) = (bounds.lower[i], bounds.upper[i]);
-        let past = (lower - x[i]).max(x[i] - upper).max(0.0);
-        let bound = if x[i] < lower { lower } else { upper };
-        primal = primal.max(relative(past, bound.abs().max(x_size)));
-    }
-
-    // Which bounds and rows hold, and so which variables are free.
-    let bound_side: Vec<Option<Held>> = (0..n)
+    x_size: f64,
+) -> Vec<Option<Held>> {
+    (0..x.len())
         .map(|i| {
-            held(
-                x[i],
-                (bounds.lower[i], bounds.upper[i]),
-                bounds.lower[i].abs().min(bounds.upper[i].abs()).max(x_size),
-            )
+            let size = lower[i].abs().min(upper[i].abs()).max(x_size);
+            held(x[i], (lower[i], upper[i]), size)
         })
-        .collect();
-    let row_side: Vec<Option<Held>> = (0..row_values.len())
-        .map(|r| held(row_values[r], (rows.lower[r], rows.upper[r]), row_size(r)))
-        .collect();
-    let free: Vec<usize> = (0..n).filter(|&i| bound_side[i].is_none()).collect();
-    let active_rows: Vec<usize> = (0..row_side.len())
-        .filter(|&r| row_side[r].is_some())
-        .collect();
+        .collect()
+}
 
-    // The multipliers: the ones given, or the best fit of the free variables' conditions. Of
-    // the rows', only those of the rows that hold, so one given for a row that doesn't is left
-    // out, and shows as a residual of stationarity.
-    let (lambda, mu_active) = match given {
-        Some((lambda, mu)) => (lambda.clone(), mu.select_rows(&active_rows)),
-        None => fit(gradient, (e, &rows.a), &free, &active_rows, &bound_side),
-    };
-    let mut mu = DVector::zeros(row_values.len());
-    for (k, &r) in active_rows.iter().enumerate() {
-        mu[r] = mu_active[k];
-    }
+/// Whether `x` is at the point `at`, within the tolerance of the larger of it and the largest
+/// variable.
+fn is_at(x: f64, at: f64, x_size: f64) -> bool {
+    held(x, (at, at), at.abs().max(x_size)).is_some()
+}
 
-    // What the multipliers leave of the gradient: on a free variable a stationarity residual,
-    // and on a held one its bound's multiplier. Rounding in the multipliers reaches every
-    // component, so each is measured against the gradient's largest terms, not its own.
-    let pushed = e * &lambda + &rows.a * &mu;
-    let pushed_terms = e.abs() * lambda.abs() + rows.a.abs() * mu.abs();
-    let gradient_size = (gradient_terms + &pushed_terms).amax();
-    let nu = gradient - &pushed;
-    let mut stationarity: f64 = 0.0;
-    let mut dual: f64 = 0.0;
-    let mut complementarity: f64 = 0.0;
-    for i in 0..n {
-        let residual = relative(nu[i], gradient_size);
-        match bound_side[i] {
-            None => stationarity = stationarity.max(residual),
-            Some(side) => {
-                dual = dual.max(relative(wrong_sign(nu[i], Some(side)), gradient_size));
-                let limit = match side {
-                    Held::Upper => bounds.upper[i],
-                    _ => bounds.lower[i],
-                };
-                let slack = relative(x[i] - limit, limit.abs().max(x_size));
-                complementarity = complementarity.max(residual * slack);
-            }
-        }
-    }
-    // A row's multiplier reaches the gradient through its coefficients.
-    for &r in &active_rows {
-        let pull = mu[r] * rows.a.column(r).amax();
-        let side = wrong_sign(pull, row_side[r]);
-        dual = dual.max(relative(side, gradient_size));
-        let limit = match row_side[r] {
-            Some(Held::Upper) => rows.upper[r],
-            _ => rows.lower[r],
-        };
-        let slack = relative(row_values[r] - limit, row_size(r));
-        complementarity = complementarity.max(relative(pull, gradient_size) * slack);
-    }
-    Residuals {
-        primal,
-        stationarity,
-        dual,
-        complementarity,
+/// The size of each column's sum at `x`: its terms, `Σᵢ |mᵢⱼxᵢ|`, and its largest coefficient
+/// times the largest variable.
+fn sizes(m: &DMatrix<f64>, x_abs: &DVector<f64>, x_size: f64) -> DVector<f64> {
+    DVector::from_fn(m.ncols(), |j, _| {
+        m.column(j).abs().dot(x_abs) + m.column(j).amax() * x_size
+    })
+}
+
+/// `|value|` relative to `size`: `0` when the value is, and infinity when only the size is.
+fn relative(value: f64, size: f64) -> f64 {
+    if value == 0.0 {
+        0.0
+    } else if size == 0.0 {
+        f64::INFINITY
+    } else {
+        value.abs() / size
     }
 }
 
-/// The multipliers `λ` of the equalities and `μ` of the active rows that best fit the
-/// stationarity of the free variables, by least squares. Where those don't determine a
-/// multiplier, as when every variable is at a bound and only the budget's `λ` is left, the
-/// one equality left takes the middle of the values that give every held variable's
-/// multiplier its right sign.
-fn fit(
-    gradient: &DVector<f64>,
-    (e, a): (&DMatrix<f64>, &DMatrix<f64>),
-    free: &[usize],
-    active_rows: &[usize],
-    bound_side: &[Option<Held>],
-) -> (DVector<f64>, DVector<f64>) {
+/// The larger of two residuals, the first of two that are equal, or NaN if either is: one
+/// that isn't a number never passes for none.
+fn worst(a: f64, b: f64) -> f64 {
+    if a < b || b.is_nan() { b } else { a }
+}
+
+/// The value nearest 0 from `low` to `high`, or NaN if either is.
+fn nearest_zero((low, high): (f64, f64)) -> f64 {
+    if low.is_nan() || high.is_nan() {
+        f64::NAN
+    } else {
+        0.0_f64.clamp(low, high)
+    }
+}
+
+/// The part of `value` above 0, or NaN if it is.
+fn above(value: f64) -> f64 {
+    nearest_zero((value, f64::INFINITY))
+}
+
+/// How far the values of `range` are from the sign a multiplier has at `side`: none negative
+/// at a lower limit, none positive at an upper one, and either sign where the two are equal.
+fn wrong_sign(side: Held, (low, high): (f64, f64)) -> f64 {
+    match side {
+        Held::Lower => nearest_zero((f64::NEG_INFINITY, high)),
+        Held::Upper => nearest_zero((low, f64::INFINITY)),
+        Held::Both => 0.0,
+    }
+}
+
+/// [`residuals`] by the multipliers that fit `problem`'s conditions at `x` best, [`fit`]'s,
+/// for a point no solver's multipliers came with.
+#[cfg(test)]
+pub(crate) fn fitted(problem: &Problem, x: &DVector<f64>) -> Kkt {
+    residuals(problem, x, &fit(problem, x))
+}
+
+/// The multipliers `λ` of the equalities and `μ` of the rows that hold that best fit the
+/// stationarity of the variables between their bounds, by least squares, for a problem
+/// without kinks or a cap. Where those don't determine a multiplier, as when every variable
+/// is at a bound and only the budget's `λ` is left, the one equality left takes the middle
+/// of the values that give every held variable's multiplier its right sign.
+#[cfg(test)]
+fn fit(problem: &Problem, x: &DVector<f64>) -> Multipliers {
+    let objective = &problem.objective;
+    let Constraints {
+        lower,
+        upper,
+        equalities,
+        rows,
+        turnover,
+    } = &problem.constraints;
+    assert!(
+        objective.kinks.is_none() && turnover.is_none(),
+        "kinks and a cap are checked by a solver's multipliers"
+    );
+    let (e, a) = (&equalities.e, &rows.a);
+    let x_size = x.amax().max(f64::MIN_POSITIVE);
+    let gradient = match &objective.quadratic {
+        Some(q) => q * x + &objective.linear,
+        None => objective.linear.clone(),
+    };
+    let bound_side = bound_sides((lower, upper), x, x_size);
+    let free: Vec<usize> = (0..x.len()).filter(|&i| bound_side[i].is_none()).collect();
+    let row_values = a.tr_mul(x);
+    let row_sizes = sizes(a, &x.abs(), x_size);
+    let active_rows: Vec<usize> = (0..row_values.len())
+        .filter(|&r| held(row_values[r], (rows.lower[r], rows.upper[r]), row_sizes[r]).is_some())
+        .collect();
+
     let (k, r) = (e.ncols(), active_rows.len());
     let columns = DMatrix::from_fn(gradient.len(), k + r, |i, j| {
         if j < k {
@@ -282,8 +332,8 @@ fn fit(
             a[(i, active_rows[j - k])]
         }
     });
-    let system = columns.select_rows(free);
-    let rhs = gradient.select_rows(free);
+    let system = columns.select_rows(&free);
+    let rhs = gradient.select_rows(&free);
     let unknowns = if free.is_empty() || k + r == 0 {
         DVector::zeros(k + r)
     } else {
@@ -294,7 +344,6 @@ fn fit(
             .unwrap_or_else(|_| DVector::zeros(k + r))
     };
     let mut lambda = unknowns.rows(0, k).into_owned();
-    let mu = unknowns.rows(k, r).into_owned();
     // An equality the free variables don't touch is left to the held ones' signs.
     let determined = |j: usize| free.iter().any(|&i| columns[(i, j)] != 0.0);
     if k == 1 && r == 0 && !determined(0) {
@@ -319,28 +368,50 @@ fn fit(
             (false, false) => 0.0,
         };
     }
-    (lambda, mu)
+    let mut mu = DVector::zeros(row_values.len());
+    for (position, &row) in active_rows.iter().enumerate() {
+        mu[row] = unknowns[k + position];
+    }
+    Multipliers {
+        equalities: lambda,
+        rows: mu,
+        turnover: None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::lp;
+    use crate::problem::{Equalities, Kinks, Origin, Rows};
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     const INF: f64 = f64::INFINITY;
+    /// 2⁻³², about 2.3e-10: a distance within the tolerance of a size of 1, and one that sums
+    /// and differences with the numbers below keep exactly.
+    const TINY: f64 = 1.0 / 4_294_967_296.0;
+
+    /// No multipliers, for a problem with bounds alone.
+    fn none() -> Multipliers {
+        Multipliers {
+            equalities: DVector::zeros(0),
+            rows: DVector::zeros(0),
+            turnover: None,
+        }
+    }
+
+    /// `½x² + cx` within `bounds`, alone, at `x`.
+    fn alone(c: f64, bounds: (f64, f64), x: f64) -> Kkt {
+        let objective = Objective::quadratic(dmatrix![1.0], dvector![c]);
+        let constraints = Constraints::bounds(dvector![bounds.0], dvector![bounds.1]);
+        residuals(&Problem::new(objective, constraints), &dvector![x], &none())
+    }
 
     /// `½x² − 2x` on `[0, 1]`, alone.
-    fn capped(x: f64) -> Residuals {
-        let (e, b) = (DMatrix::zeros(1, 0), DVector::zeros(0));
-        let bounds = Bounds::new(dvector![0.0], dvector![1.0]);
-        quadratic(
-            (&dmatrix![1.0], &dvector![2.0], &e, &b),
-            &bounds,
-            &dvector![x],
-        )
+    fn capped(x: f64) -> Kkt {
+        alone(-2.0, (0.0, 1.0), x)
     }
 
     #[test]
@@ -352,100 +423,197 @@ mod tests {
 
     #[test]
     fn each_kind_of_failure_shows_in_its_own_residual() {
-        // Between the bounds, the gradient of −1.5 is left over: not stationary.
+        // Between the bounds, the slope of −1.5 is left over, of terms of 0.5 and 2: not
+        // stationary.
         let inside = capped(0.5);
-        assert!(
-            inside.stationarity > 0.1 && inside.primal == 0.0,
-            "{inside:?}"
-        );
-        // At the floor, it pushes up, away from the floor: the wrong sign for a floor.
+        assert_eq!(inside.stationarity(), 0.6, "{inside:?}");
+        assert_eq!((inside.primal(), inside.dual()), (0.0, 0.0), "{inside:?}");
+        // At the floor, the slope of −2 pushes up, away from it: all of it the wrong sign for
+        // a floor.
         let floor = capped(0.0);
-        assert!(floor.dual > 0.1 && floor.stationarity == 0.0, "{floor:?}");
-        // Past the cap, infeasible.
+        assert_eq!(
+            (floor.dual(), floor.stationarity()),
+            (1.0, 0.0),
+            "{floor:?}"
+        );
+        // So is a slope of 3 that pushes down from a cap, of terms of 1 and 2.
+        let cap = alone(2.0, (0.0, 1.0), 1.0);
+        assert_eq!((cap.dual(), cap.stationarity()), (1.0, 0.0), "{cap:?}");
+        // Past the cap by 0.5, at 1.5: infeasible.
         let past = capped(1.5);
-        assert!(past.primal > 0.1, "{past:?}");
+        assert_eq!(past.primal(), 0.5 / 1.5, "{past:?}");
+        // And below a floor of 2 by 1.5.
+        let below = alone(0.0, (2.0, INF), 0.5);
+        assert_eq!(below.primal(), 0.75, "{below:?}");
     }
 
-    /// Two assets with variances 1 and 4, budgeted to 1, each capped at `upper`. Uncapped,
-    /// min variance is (0.8, 0.2), where both marginal variances are 1.6.
-    fn two_assets(x: DVector<f64>, upper: f64) -> Residuals {
-        let q = dmatrix![2.0, 0.0; 0.0, 8.0];
-        let (c, e, b) = (dvector![0.0, 0.0], dmatrix![1.0; 1.0], dvector![1.0]);
-        let bounds = Bounds::new(dvector![0.0, 0.0], dvector![upper, upper]);
-        quadratic((&q, &c, &e, &b), &bounds, &x)
+    #[test]
+    fn a_variable_with_equal_bounds_takes_a_slope_of_either_sign() {
+        for c in [-5.0, 5.0] {
+            let fixed = alone(c, (1.0, 1.0), 1.0);
+            assert!(fixed.within_tolerance(), "{c}: {fixed:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_held_within_the_tolerance_leaves_its_multiplier_times_the_slack() {
+        // ½x² + x from a floor of 1, a little above it: the slope, 2 and that little, is all
+        // the floor's multiplier, and the slack is that little of the point.
+        let floor = alone(1.0, (1.0, INF), 1.0 + TINY);
+        assert_eq!(floor.complementarity(), TINY / (1.0 + TINY), "{floor:?}");
+        assert_eq!(
+            (floor.dual(), floor.stationarity()),
+            (0.0, 0.0),
+            "{floor:?}"
+        );
+        assert!(floor.within_tolerance(), "{floor:?}");
+        // ½x² − 3x up to a cap of 1, a little below it: the slope is 2 and that little, of
+        // terms of 4 less it, and the slack is that little of the cap.
+        let cap = alone(-3.0, (-INF, 1.0), 1.0 - TINY);
+        let expected = (2.0 + TINY) / (4.0 - TINY) * TINY;
+        assert_eq!(cap.complementarity(), expected, "{cap:?}");
+        assert_eq!((cap.dual(), cap.stationarity()), (0.0, 0.0), "{cap:?}");
+    }
+
+    /// Nothing to minimize, on two free variables with `equalities` and `rows` on them.
+    fn feasibility(equalities: Equalities, rows: Rows) -> Problem {
+        let mut constraints = Constraints::none(2);
+        constraints.equalities = equalities;
+        constraints.rows = rows;
+        Problem::new(Objective::linear(dvector![0.0, 0.0]), constraints)
+    }
+
+    #[test]
+    fn a_broken_constraint_is_measured_against_its_terms() {
+        // x₀ + 2x₁ is 11 at (3, 4), of terms of 3 and 8, and its largest coefficient times the
+        // largest variable is 8 more.
+        let x = dvector![3.0, 4.0];
+        let coefficients = dmatrix![1.0; 2.0];
+        let row = |lower: f64, upper: f64| Rows {
+            a: coefficients.clone(),
+            lower: dvector![lower],
+            upper: dvector![upper],
+            origins: vec![Origin::Formulation],
+        };
+        // As an equality with 9, it's 2 off, of those 19 and the 9.
+        let equality = Equalities {
+            e: coefficients.clone(),
+            b: dvector![9.0],
+            origins: vec![Origin::Formulation],
+        };
+        let multipliers = Multipliers {
+            equalities: dvector![0.0],
+            ..none()
+        };
+        let off = residuals(&feasibility(equality, Rows::none(2)), &x, &multipliers);
+        assert_eq!(off.primal(), 2.0 / 28.0, "{off:?}");
+        // As a row, it's 2 below a floor of 13 and 3 above a cap of 8, of the 19.
+        let multipliers = Multipliers {
+            rows: dvector![0.0],
+            ..none()
+        };
+        let floor = feasibility(Equalities::none(2), row(13.0, INF));
+        let below = residuals(&floor, &x, &multipliers);
+        assert_eq!(below.primal(), 2.0 / 19.0, "{below:?}");
+        let cap = feasibility(Equalities::none(2), row(-INF, 8.0));
+        let above = residuals(&cap, &x, &multipliers);
+        assert_eq!(above.primal(), 3.0 / 19.0, "{above:?}");
+    }
+
+    /// Two assets with variances 1 and 4, budgeted to 1, each within 0 and `upper`, and `x₀`
+    /// within `row` as a row. Uncapped, min variance is (0.8, 0.2), where both marginal
+    /// variances are 1.6.
+    fn two_assets(upper: f64, row: (f64, f64)) -> Problem {
+        let objective = Objective::quadratic(dmatrix![2.0, 0.0; 0.0, 8.0], dvector![0.0, 0.0]);
+        let mut constraints = Constraints::bounds(dvector![0.0, 0.0], dvector![upper, upper]);
+        constraints.equalities = Equalities::budget(2);
+        constraints.rows = Rows {
+            a: dmatrix![1.0; 0.0],
+            lower: dvector![row.0],
+            upper: dvector![row.1],
+            origins: vec![Origin::Formulation],
+        };
+        Problem::new(objective, constraints)
     }
 
     #[test]
     fn the_budgets_multiplier_comes_from_the_free_variables() {
-        assert!(two_assets(dvector![0.8, 0.2], 1.0).within_tolerance());
+        let problem = two_assets(1.0, (-INF, INF));
+        assert!(fitted(&problem, &dvector![0.8, 0.2]).within_tolerance());
         // An equal split isn't optimal: its marginal variances, 1 and 4, differ.
-        assert!(two_assets(dvector![0.5, 0.5], 1.0).stationarity > 0.1);
+        assert!(fitted(&problem, &dvector![0.5, 0.5]).stationarity() > 0.1);
     }
 
     #[test]
     fn with_every_variable_held_the_budgets_multiplier_comes_from_their_signs() {
         // Capped at 0.5 each, the optimum is (0.5, 0.5), both at their caps. Any budget
         // multiplier from 1 to 4 keeps both caps' multipliers at or below 0.
-        assert!(two_assets(dvector![0.5, 0.5], 0.5).within_tolerance());
+        let problem = two_assets(0.5, (-INF, INF));
+        assert!(fitted(&problem, &dvector![0.5, 0.5]).within_tolerance());
     }
 
     #[test]
     fn a_rows_multiplier_has_the_sign_of_its_side() {
         // x₀ + x₁ = 1, with variances 1 and 4 and a row capping x₀ at 0.6: the cap binds.
-        let q = dmatrix![2.0, 0.0; 0.0, 8.0];
-        let (c, e, b) = (dvector![0.0, 0.0], dmatrix![1.0; 1.0], dvector![1.0]);
-        let mut bounds = Bounds::nonnegative(2);
-        bounds.rows.a = dmatrix![1.0; 0.0];
-        bounds.rows.lower = dvector![-INF];
-        bounds.rows.upper = dvector![0.6];
-        let at_cap = quadratic((&q, &c, &e, &b), &bounds, &dvector![0.6, 0.4]);
+        let at_cap = fitted(&two_assets(INF, (-INF, 0.6)), &dvector![0.6, 0.4]);
         assert!(at_cap.within_tolerance(), "{at_cap:?}");
         // As a floor of 0.9, it binds too, holding x₀ above its optimum of 0.8.
-        bounds.rows.lower = dvector![0.9];
-        bounds.rows.upper = dvector![INF];
-        let floor = quadratic((&q, &c, &e, &b), &bounds, &dvector![0.9, 0.1]);
+        let floor = fitted(&two_assets(INF, (0.9, INF)), &dvector![0.9, 0.1]);
         assert!(floor.within_tolerance(), "{floor:?}");
         // The same point under a cap of 0.9 isn't optimal: the cap would hold x₀ down, where
         // the objective wants it lower anyway.
-        bounds.rows.lower = dvector![-INF];
-        bounds.rows.upper = dvector![0.9];
-        let wrong = quadratic((&q, &c, &e, &b), &bounds, &dvector![0.9, 0.1]);
-        assert!(wrong.dual > 0.1, "{wrong:?}");
+        let wrong = fitted(&two_assets(INF, (-INF, 0.9)), &dvector![0.9, 0.1]);
+        assert!(wrong.dual() > 0.1, "{wrong:?}");
     }
 
     #[test]
     fn given_multipliers_are_checked_as_they_are() {
         // x₀ + x₁ = 1 with variances 1 and 4, and a row capping x₀, as above.
-        let q = dmatrix![2.0, 0.0; 0.0, 8.0];
-        let (c, e, b) = (dvector![0.0, 0.0], dmatrix![1.0; 1.0], dvector![1.0]);
         let with = |cap: f64, x: [f64; 2], lambda: f64, mu: f64| {
-            let mut bounds = Bounds::nonnegative(2);
-            bounds.rows.a = dmatrix![1.0; 0.0];
-            bounds.rows.lower = dvector![-INF];
-            bounds.rows.upper = dvector![cap];
-            let multipliers = (&dvector![lambda], &dvector![mu]);
-            quadratic_with(
-                (&q, &c, &e, &b),
-                &bounds,
-                &dvector![x[0], x[1]],
-                multipliers,
-            )
+            let multipliers = Multipliers {
+                equalities: dvector![lambda],
+                rows: dvector![mu],
+                turnover: None,
+            };
+            let problem = two_assets(INF, (-INF, cap));
+            residuals(&problem, &dvector![x[0], x[1]], &multipliers)
         };
         // At a cap of 0.6 the slopes, 1.2 and 3.2, are λ + μ and λ: λ = 3.2 and μ = −2.
         let optimal = with(0.6, [0.6, 0.4], 3.2, -2.0);
         assert!(optimal.within_tolerance(), "{optimal:?}");
-        // Any other λ leaves some of each slope over.
+        // With λ = 3 instead, 0.2 of each slope is left over, of terms that come to 6.2: the
+        // slope of 1.2 against a λ of 3 and a μ of 2, or the slope of 3.2 against the 3.
         let off = with(0.6, [0.6, 0.4], 3.0, -2.0);
-        assert!(off.stationarity > 0.01, "{off:?}");
+        assert!((off.stationarity() - 0.2 / 6.2).abs() < 1e-15, "{off:?}");
         // A cap of 0.9 holds x₀ where the objective wants it lower anyway: the slopes, 1.8 and
-        // 0.8, take λ = 0.8 and μ = 1, which accounts for both but has the wrong sign for a cap.
+        // 0.8, take λ = 0.8 and μ = 1, which accounts for both but has the wrong sign for a cap,
+        // all of it, of terms that come to 3.6.
         let wrong = with(0.9, [0.9, 0.1], 0.8, 1.0);
-        assert!(wrong.dual > 0.1 && wrong.stationarity < 1e-15, "{wrong:?}");
+        assert_eq!(
+            (wrong.dual(), wrong.stationarity()),
+            (1.0 / 3.6, 0.0),
+            "{wrong:?}"
+        );
+        // A row's multiplier is measured by its pull on the slope: with the row as 2x₀ ≤ 1.8,
+        // a μ of 0.5 pulls as hard, and is as wrong.
+        let mut doubled = two_assets(INF, (-INF, 1.8));
+        doubled.constraints.rows.a = dmatrix![2.0; 0.0];
+        let multipliers = Multipliers {
+            equalities: dvector![0.8],
+            rows: dvector![0.5],
+            turnover: None,
+        };
+        let wrong = residuals(&doubled, &dvector![0.9, 0.1], &multipliers);
+        assert_eq!(
+            (wrong.dual(), wrong.stationarity()),
+            (1.0 / 3.6, 0.0),
+            "{wrong:?}"
+        );
         // A multiplier for a row that doesn't hold is left out, and what it pushed is left of
         // the slope. Under that cap, (0.7, 0.3) has slopes of 1.4 and 2.4, which λ = 2.4 and
         // μ = −1 would account for if the row held.
         let slack = with(0.9, [0.7, 0.3], 2.4, -1.0);
-        assert!(slack.stationarity > 0.1, "{slack:?}");
+        assert!(slack.stationarity() > 0.1, "{slack:?}");
     }
 
     #[test]
@@ -457,10 +625,258 @@ mod tests {
         let lp::Outcome::Optimal(solution) = lp::solve(&c, &a, &b, &lower, &upper).unwrap() else {
             panic!("not optimal");
         };
-        let residuals = linear((&c, &a, &b), (&lower, &upper), &solution.x, &solution.y);
-        assert!(residuals.within_tolerance(), "{residuals:?}");
+        let program = lp::program(&c, &a, &b, &lower, &upper);
+        let duals = |y: DVector<f64>| Multipliers {
+            equalities: y,
+            ..none()
+        };
+        let optimal = residuals(&program, &solution.x, &duals(solution.y.clone()));
+        assert!(optimal.within_tolerance(), "{optimal:?}");
         // With y = 0 instead, x₀'s reduced cost is −1: the wrong sign at its floor.
-        let wrong = linear((&c, &a, &b), (&lower, &upper), &solution.x, &dvector![0.0]);
-        assert!(wrong.dual > 0.1, "{wrong:?}");
+        let wrong = residuals(&program, &solution.x, &duals(dvector![0.0]));
+        assert!(wrong.dual() > 0.1, "{wrong:?}");
+    }
+
+    /// `½x² + cx` with a row on `2x` within `limits`, at `x`, by the row's multiplier `mu`.
+    fn doubled(c: f64, limits: (f64, f64), x: f64, mu: f64) -> Kkt {
+        let mut constraints = Constraints::none(1);
+        constraints.rows = Rows {
+            a: dmatrix![2.0],
+            lower: dvector![limits.0],
+            upper: dvector![limits.1],
+            origins: vec![Origin::Formulation],
+        };
+        let problem = Problem::new(
+            Objective::quadratic(dmatrix![1.0], dvector![c]),
+            constraints,
+        );
+        let multipliers = Multipliers {
+            rows: dvector![mu],
+            ..none()
+        };
+        residuals(&problem, &dvector![x], &multipliers)
+    }
+
+    #[test]
+    fn a_row_held_within_the_tolerance_leaves_its_multiplier_times_the_slack() {
+        // ½x² − 3x under 2x ≤ 2, a little below it. The slope, −2 less that little, is the
+        // row's to hold, by a pull of as much on terms that come to 6, and the row is twice
+        // that little from its cap, of a size of 4 less four times it.
+        let cap = doubled(-3.0, (-INF, 2.0), 1.0 - TINY, -1.0 - TINY / 2.0);
+        let slack = 2.0 * TINY / (4.0 - 4.0 * TINY);
+        assert_eq!(cap.complementarity(), (2.0 + TINY) / 6.0 * slack, "{cap:?}");
+        assert_eq!((cap.dual(), cap.stationarity()), (0.0, 0.0), "{cap:?}");
+        assert!(cap.within_tolerance(), "{cap:?}");
+        // ½x² + x over 2x ≥ 2, a little above it, the same way round the other limit.
+        let floor = doubled(1.0, (2.0, INF), 1.0 + TINY, 1.0 + TINY / 2.0);
+        let slack = 2.0 * TINY / (4.0 + 4.0 * TINY);
+        let pull = (2.0 + TINY) / (4.0 + 2.0 * TINY);
+        assert_eq!(floor.complementarity(), pull * slack, "{floor:?}");
+        assert_eq!(
+            (floor.dual(), floor.stationarity()),
+            (0.0, 0.0),
+            "{floor:?}"
+        );
+    }
+
+    /// `½‖x‖² + cᵀx` on two variables summing to 1, each costing `slopes` to move from `at`,
+    /// with the turnover capped at `cap` if there's one.
+    fn kinked(c: [f64; 2], at: [f64; 2], slopes: [f64; 2], cap: Option<f64>) -> Problem {
+        let mut objective = Objective::quadratic(DMatrix::identity(2, 2), dvector![c[0], c[1]]);
+        objective.kinks = Some(Kinks {
+            at: dvector![at[0], at[1]],
+            slopes: dvector![slopes[0], slopes[1]],
+        });
+        let mut constraints = Constraints::none(2);
+        constraints.equalities = Equalities::budget(2);
+        constraints.turnover = cap;
+        Problem::new(objective, constraints)
+    }
+
+    /// The budget's multiplier alone, and the cap's if there's one.
+    fn budget(lambda: f64, theta: Option<f64>) -> Multipliers {
+        Multipliers {
+            equalities: dvector![lambda],
+            turnover: theta,
+            ..none()
+        }
+    }
+
+    #[test]
+    fn at_a_kink_any_slope_within_the_kinks_is_stationary() {
+        // Both variables at their kinks of 0.5, each costing 0.5 to move. With λ = 0.5, the
+        // slopes x + c leave 0.25 and −0.25, within the 0.5 either way a kink allows.
+        let x = dvector![0.5, 0.5];
+        let within = kinked([0.25, -0.25], [0.5, 0.5], [0.5, 0.5], None);
+        let kkt = residuals(&within, &x, &budget(0.5, None));
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert_eq!(kkt.stationarity(), 0.0, "{kkt:?}");
+        // With c four times that they leave 1 and −1: 0.5 more than the kinks allow, of terms
+        // of 0.5, 1, the λ and the kink's 0.5.
+        let past = kinked([1.0, -1.0], [0.5, 0.5], [0.5, 0.5], None);
+        let kkt = residuals(&past, &x, &budget(0.5, None));
+        assert_eq!(kkt.stationarity(), 0.2, "{kkt:?}");
+    }
+
+    #[test]
+    fn away_from_its_kink_a_variable_pays_the_kinks_slope() {
+        // x₀ is above its kink and x₁ below its own, costing 0.5 and 0.25. With λ = 1 the
+        // slopes x + c leave −0.5 and 0.25, which the kinks' slopes, up and down, cancel.
+        let x = dvector![0.75, 0.25];
+        let paid = kinked([-0.25, 1.0], [0.5, 0.5], [0.5, 0.25], None);
+        let kkt = residuals(&paid, &x, &budget(1.0, None));
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert_eq!(kkt.stationarity(), 0.0, "{kkt:?}");
+        // With nothing else left of the slopes, the kinks' own are: 0.5 on x₀, of terms of
+        // 0.75, 0.25, the λ and that 0.5. At a kink that would be within what it allows.
+        let unpaid = kinked([0.25, 0.75], [0.5, 0.5], [0.5, 0.25], None);
+        let kkt = residuals(&unpaid, &x, &budget(1.0, None));
+        assert_eq!(kkt.stationarity(), 0.2, "{kkt:?}");
+    }
+
+    #[test]
+    fn a_kink_at_a_bound_gives_the_bounds_multiplier_its_range() {
+        // ½x² + cx at 0, its floor and its kink, which costs 0.5 to leave.
+        let at_floor = |c: f64, bounds: (f64, f64)| {
+            let mut objective = Objective::quadratic(dmatrix![1.0], dvector![c]);
+            objective.kinks = Some(Kinks {
+                at: dvector![0.0],
+                slopes: dvector![0.5],
+            });
+            let constraints = Constraints::bounds(dvector![bounds.0], dvector![bounds.1]);
+            residuals(
+                &Problem::new(objective, constraints),
+                &dvector![0.0],
+                &none(),
+            )
+        };
+        // A pull of 0.25 upward is less than leaving costs, so the floor needs no multiplier.
+        let held = at_floor(-0.25, (0.0, INF));
+        assert!(held.within_tolerance(), "{held:?}");
+        assert_eq!(held.dual(), 0.0, "{held:?}");
+        // A pull of 1 is 0.5 more than it costs: that much of the wrong sign, of terms of 1
+        // and the kink's 0.5.
+        let pulled = at_floor(-1.0, (0.0, INF));
+        assert_eq!(pulled.dual(), 0.5 / 1.5, "{pulled:?}");
+        // And the same downward from a cap there.
+        let pushed = at_floor(1.0, (-INF, 0.0));
+        assert_eq!(pushed.dual(), 0.5 / 1.5, "{pushed:?}");
+    }
+
+    /// `cᵀx` on two free variables, with the turnover from `at` capped at `cap`.
+    fn turned(c: [f64; 2], at: [f64; 2], cap: f64) -> Problem {
+        let mut objective = Objective::linear(dvector![c[0], c[1]]);
+        objective.kinks = Some(Kinks::free(dvector![at[0], at[1]]));
+        let mut constraints = Constraints::none(2);
+        constraints.turnover = Some(cap);
+        Problem::new(objective, constraints)
+    }
+
+    /// The cap's multiplier alone.
+    fn cost(theta: f64) -> Multipliers {
+        Multipliers {
+            turnover: Some(theta),
+            ..none()
+        }
+    }
+
+    #[test]
+    fn a_turnover_past_its_cap_is_measured_against_its_terms() {
+        // From (0.25, 0.75) to (0.5, 0.5) turns over 0.5, which is 0.25 past a cap of 0.25, of
+        // the variables' 1, the points' 1 and the cap.
+        let past = turned([0.0, 0.0], [0.25, 0.75], 0.25);
+        let kkt = residuals(&past, &dvector![0.5, 0.5], &cost(0.0));
+        assert_eq!(kkt.primal(), 0.25 / 2.25, "{kkt:?}");
+    }
+
+    #[test]
+    fn the_caps_multiplier_is_a_cost_on_every_kink() {
+        // x₀ is above its point and x₁ below its own, and the turnover is at its cap of 0.5,
+        // a little past it. A multiplier of 0.75 costs each variable that much to have moved,
+        // which c = (−0.75, 0.75) pays for.
+        let x = dvector![0.5 + TINY, 0.5];
+        let at_cap = turned([-0.75, 0.75], [0.25, 0.75], 0.5);
+        let kkt = residuals(&at_cap, &x, &cost(0.75));
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert_eq!((kkt.stationarity(), kkt.dual()), (0.0, 0.0), "{kkt:?}");
+        // The turnover is that little past the cap, of terms that come to 2.5 and it, and the
+        // multiplier is half of the slope's terms, 0.75 of c and 0.75 of its own.
+        let slack = TINY / (2.5 + TINY);
+        assert_eq!(kkt.primal(), slack, "{kkt:?}");
+        assert_eq!(kkt.complementarity(), 0.5 * slack, "{kkt:?}");
+        // Under a cap of 1 the turnover is below it, so the multiplier is left out, and c is
+        // all that's left of the slope.
+        let below = turned([-0.75, 0.75], [0.25, 0.75], 1.0);
+        let kkt = residuals(&below, &x, &cost(0.75));
+        assert_eq!(kkt.stationarity(), 1.0, "{kkt:?}");
+        assert_eq!((kkt.dual(), kkt.complementarity()), (0.0, 0.0), "{kkt:?}");
+    }
+
+    #[test]
+    fn the_caps_multiplier_adds_to_a_kinks_own_slope() {
+        // As `away_from_its_kink_a_variable_pays_the_kinks_slope`, with half of x₀'s slope and
+        // all of x₁'s from a cap's multiplier of 0.25: the turnover is at its cap of 0.5.
+        let x = dvector![0.75, 0.25];
+        let capped = kinked([-0.25, 1.0], [0.5, 0.5], [0.25, 0.0], Some(0.5));
+        let kkt = residuals(&capped, &x, &budget(1.0, Some(0.25)));
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert_eq!(kkt.stationarity(), 0.0, "{kkt:?}");
+        // Without it, 0.25 of each slope is left, of terms of 0.75, 0.25, the λ and x₀'s own
+        // slope of 0.25.
+        let kkt = residuals(&capped, &x, &budget(1.0, Some(0.0)));
+        assert_eq!(kkt.stationarity(), 0.25 / 2.25, "{kkt:?}");
+    }
+
+    #[test]
+    fn a_negative_multiplier_for_the_cap_is_the_wrong_sign() {
+        // At the cap, with a multiplier of −0.5: no cost, so c is all that's left of the
+        // slope, and the multiplier is half as large as c, of the wrong sign.
+        let at_cap = turned([1.0, -1.0], [0.25, 0.75], 0.5);
+        let kkt = residuals(&at_cap, &dvector![0.5, 0.5], &cost(-0.5));
+        assert_eq!((kkt.dual(), kkt.stationarity()), (0.5, 1.0), "{kkt:?}");
+    }
+
+    #[test]
+    fn a_limit_holds_within_the_tolerance_of_its_size() {
+        assert_eq!(held(1.0, (1.0, INF), 1.0), Some(Held::Lower));
+        assert_eq!(held(1.0, (-INF, 1.0), 1.0), Some(Held::Upper));
+        assert_eq!(held(1.0, (1.0, 1.0), 1.0), Some(Held::Both));
+        assert_eq!(held(0.5, (0.0, 1.0), 1.0), None);
+        // 5e-9 past a limit is within 1e-9 of a size of 10, and not of a size of 0.1.
+        assert_eq!(held(1.0 + 5e-9, (1.0, INF), 10.0), Some(Held::Lower));
+        assert_eq!(held(1.0 + 5e-9, (1.0, INF), 0.1), None);
+        // An infinite limit holds nothing, whatever the size.
+        assert_eq!(held(1.0, (-INF, INF), INF), None);
+    }
+
+    #[test]
+    fn a_residual_that_isnt_a_number_is_kept() {
+        assert_eq!(relative(0.0, 0.0), 0.0);
+        assert_eq!(relative(2.0, 0.0), INF);
+        assert_eq!(relative(-3.0, 4.0), 0.75);
+        assert_eq!((worst(1.0, 2.0), worst(2.0, 1.0)), (2.0, 2.0));
+        assert!(worst(1.0, f64::NAN).is_nan() && worst(f64::NAN, 1.0).is_nan());
+        // Of two that are equal, the first: no residual is 0 with a minus sign.
+        assert!(worst(0.0, -0.0).is_sign_positive());
+        assert_eq!(nearest_zero((1.0, 2.0)), 1.0);
+        assert_eq!(nearest_zero((-2.0, -1.0)), -1.0);
+        assert_eq!(nearest_zero((-1.0, 2.0)), 0.0);
+        assert!(nearest_zero((f64::NAN, 1.0)).is_nan() && nearest_zero((-1.0, f64::NAN)).is_nan());
+        assert_eq!((above(2.0), above(-2.0)), (2.0, 0.0));
+        assert!(above(f64::NAN).is_nan());
+
+        // So a multiplier that isn't a number leaves a residual that isn't finite, which is
+        // never within the tolerance.
+        let problem = two_assets(1.0, (-INF, INF));
+        let multipliers = Multipliers {
+            equalities: dvector![f64::NAN],
+            rows: dvector![0.0],
+            turnover: None,
+        };
+        let kkt = residuals(&problem, &dvector![0.8, 0.2], &multipliers);
+        assert!(
+            !kkt.stationarity().is_finite() && !kkt.within_tolerance(),
+            "{kkt:?}"
+        );
     }
 }

@@ -399,10 +399,10 @@ impl Objective {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 pub struct Kkt {
-    primal: f64,
-    stationarity: f64,
-    dual: f64,
-    complementarity: f64,
+    pub(crate) primal: f64,
+    pub(crate) stationarity: f64,
+    pub(crate) dual: f64,
+    pub(crate) complementarity: f64,
 }
 
 impl Kkt {

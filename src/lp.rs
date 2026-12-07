@@ -13,7 +13,7 @@ pub(crate) use crate::solver::simplex::Outcome;
 /// `minimize cᵀx subject to Ax = b and l ≤ x ≤ u` in the problem form. Each row of `a` is an
 /// equality labeled as the formulation's own, since these functions don't know which is a
 /// budget or a target.
-fn program(
+pub(crate) fn program(
     c: &DVector<f64>,
     a: &DMatrix<f64>,
     b: &DVector<f64>,

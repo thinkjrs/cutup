@@ -703,23 +703,29 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
-    /// [`solve`] on the problem form of `minimize ½xᵀQx − cᵀx subject to Eᵀx = b` and
-    /// `bounds`, its equalities labeled as the formulation's: what it ends with, and the
-    /// iterations it took.
-    fn counted(
+    /// The problem form of `minimize ½xᵀQx − cᵀx subject to Eᵀx = b` and `bounds`, its
+    /// equalities labeled as the formulation's.
+    fn stated(
         (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
         bounds: &Bounds,
-        start: DVector<f64>,
-    ) -> Result<(Solved, Steps), CutupError> {
+    ) -> Problem {
         let mut constraints = crate::constraints::bounds::constraints(bounds);
         constraints.equalities = Equalities {
             e: e.clone(),
             b: b.clone(),
             origins: vec![Origin::Formulation; e.ncols()],
         };
-        let problem = Problem::new(Objective::quadratic(q.clone(), -c), constraints);
+        Problem::new(Objective::quadratic(q.clone(), -c), constraints)
+    }
+
+    /// [`solve`] on the problem [`stated`]: what it ends with, and the iterations it took.
+    fn counted(
+        terms: (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
+        bounds: &Bounds,
+        start: DVector<f64>,
+    ) -> Result<(Solved, Steps), CutupError> {
         let mut steps = Steps::default();
-        let solved = solve(&problem, start, &mut steps)?;
+        let solved = solve(&stated(terms, bounds), start, &mut steps)?;
         Ok((solved, steps))
     }
 
@@ -1920,11 +1926,11 @@ mod tests {
                 );
             }
             assert!((x.sum() - 1.0).abs() < 1e-12);
-            let residuals = crate::kkt::quadratic(problem, &bounds, &x);
+            let form = stated(problem, &bounds);
+            let residuals = crate::kkt::fitted(&form, &x);
             assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
             // And with the multipliers the solver ended with, in place of the best fit.
-            let given = (&multipliers.equalities, &multipliers.rows);
-            let residuals = crate::kkt::quadratic_with(problem, &bounds, &x, given);
+            let residuals = crate::kkt::residuals(&form, &x, &multipliers);
             assert!(
                 residuals.within_tolerance(),
                 "case {case}: {residuals:?} with {multipliers:?}"
@@ -1999,14 +2005,14 @@ mod tests {
             let problem = (&q, &c, &e, &b);
             let (Solved { x, multipliers }, _) = counted(problem, &bounds, start)
                 .unwrap_or_else(|error| panic!("case {case}: {error:?}"));
-            let residuals = crate::kkt::quadratic(problem, &bounds, &x);
+            let form = stated(problem, &bounds);
+            let residuals = crate::kkt::fitted(&form, &x);
             assert!(
                 residuals.within_tolerance(),
                 "case {case}: {residuals:?} at {x:?}"
             );
             // And with the multipliers the solver ended with, in place of the best fit.
-            let given = (&multipliers.equalities, &multipliers.rows);
-            let residuals = crate::kkt::quadratic_with(problem, &bounds, &x, given);
+            let residuals = crate::kkt::residuals(&form, &x, &multipliers);
             assert!(
                 residuals.within_tolerance(),
                 "case {case}: {residuals:?} with {multipliers:?} at {x:?}"

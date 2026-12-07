@@ -15,8 +15,6 @@ use nalgebra::DVector;
 /// They're the ones a solver ended with. Where more than one set fits, as at a vertex with
 /// more constraints holding than variables, another solver may end with another.
 #[derive(Debug, Clone, PartialEq)]
-// Nothing reads them until the methods' reports do, in 1.1.0.
-#[allow(dead_code)]
 pub(crate) struct Multipliers {
     /// `λ`, one for each equality, of either sign.
     pub(crate) equalities: DVector<f64>,

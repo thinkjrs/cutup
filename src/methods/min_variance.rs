@@ -710,14 +710,12 @@ mod tests {
             let weights = allocator.allocate(&MinVariance::default()).unwrap();
             let w = DVector::from_column_slice(weights.as_slice());
             assert!(w.iter().all(|&x| x >= 0.0), "case {case}: {weights:?}");
-            let (zero, ones, one) = (
+            let long_only = Constraints::bounds(
                 DVector::zeros(assets),
-                DMatrix::from_element(assets, 1, 1.0),
-                DVector::from_element(1, 1.0),
+                DVector::from_element(assets, f64::INFINITY),
             );
-            let problem = (&allocator.cov_matrix, &zero, &ones, &one);
-            let bounds = crate::solver::active_set::Bounds::nonnegative(assets);
-            let residuals = crate::kkt::quadratic(problem, &bounds, &w);
+            let problem = problem(&allocator.cov_matrix, long_only);
+            let residuals = crate::kkt::fitted(&problem, &w);
             assert!(residuals.within_tolerance(), "case {case}: {residuals:?}");
         }
     }
