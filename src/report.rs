@@ -1,6 +1,7 @@
 //! [`Report`]: the weights of a run with what the run can say about them, from
 //! [`Returns::run`].
 
+use crate::solver::Steps;
 use crate::{Allocation, Constraint, CutupError, Returns, Weights};
 use std::fmt;
 use std::marker::PhantomData;
@@ -92,15 +93,31 @@ impl<A: Allocation + ?Sized> Run<'_, A> {
     /// what it can't certify, its [status](Report::status) says.
     pub fn report(self) -> Result<Report, CutupError> {
         let mut context = Context { run: PhantomData };
-        let Solution { weights, status } = self.method.solve(self.data, &mut context)?;
-        Ok(Report {
-            weights: self.data.checked(weights)?,
+        let Solution {
+            weights,
             status,
-            objective: None,
-            iterations: None,
-            kkt: None,
-            binding: Vec::new(),
-            warnings: Vec::new(),
+            certificate,
+        } = self.method.solve(self.data, &mut context)?;
+        let weights = self.data.checked(weights)?;
+        Ok(match certificate {
+            Some(certificate) => Report {
+                weights,
+                status,
+                objective: Some(certificate.objective),
+                iterations: Some(certificate.steps.into()),
+                kkt: Some(certificate.kkt),
+                binding: certificate.binding,
+                warnings: certificate.warnings,
+            },
+            None => Report {
+                weights,
+                status,
+                objective: None,
+                iterations: None,
+                kkt: None,
+                binding: Vec::new(),
+                warnings: Vec::new(),
+            },
         })
     }
 }
@@ -119,6 +136,22 @@ pub struct Context<'a> {
 pub struct Solution {
     weights: Weights,
     status: Status,
+    certificate: Option<Certificate>,
+}
+
+/// What a method that solves a program leaves for its report, beside the weights.
+#[derive(Debug)]
+pub(crate) struct Certificate {
+    /// What the method optimized, with its value at the weights.
+    pub(crate) objective: Objective,
+    /// The steps of every program the method solved.
+    pub(crate) steps: Steps,
+    /// The residuals of the program's optimality conditions at the weights.
+    pub(crate) kkt: Kkt,
+    /// The constraints that bind at the weights, each with its shadow price.
+    pub(crate) binding: Vec<Binding>,
+    /// What the caller should know about the data or the solution.
+    pub(crate) warnings: Vec<Warning>,
 }
 
 impl Solution {
@@ -155,6 +188,7 @@ impl Solution {
         Solution {
             weights,
             status: Status::Uncertified,
+            certificate: None,
         }
     }
 
@@ -163,6 +197,24 @@ impl Solution {
         Solution {
             weights,
             status: Status::Rule,
+            certificate: None,
+        }
+    }
+
+    /// `weights` with the `certificate` of the program they solve: optimal where its residuals
+    /// are within the tolerance policy, and inexact where they aren't.
+    // Nothing outside the tests calls it until a method reports.
+    #[allow(dead_code)]
+    pub(crate) fn certified(weights: Weights, certificate: Certificate) -> Self {
+        let status = if certificate.kkt.within_tolerance() {
+            Status::Optimal
+        } else {
+            Status::Inexact
+        };
+        Solution {
+            weights,
+            status,
+            certificate: Some(certificate),
         }
     }
 }
@@ -318,6 +370,16 @@ pub struct Iterations {
     newton: u64,
 }
 
+impl From<Steps> for Iterations {
+    fn from(steps: Steps) -> Self {
+        Iterations {
+            active_set: steps.active_set,
+            simplex: steps.simplex,
+            newton: steps.newton,
+        }
+    }
+}
+
 impl Iterations {
     /// Every solver's steps together.
     #[must_use]
@@ -454,6 +516,14 @@ pub struct Binding {
 }
 
 impl Binding {
+    /// `constraint` with its `shadow_price`, a price of zero without a minus sign.
+    pub(crate) fn new(constraint: Constraint, shadow_price: f64) -> Self {
+        Binding {
+            constraint,
+            shadow_price: shadow_price + 0.0,
+        }
+    }
+
     /// The constraint.
     #[must_use]
     pub fn constraint(&self) -> &Constraint {
@@ -465,7 +535,7 @@ impl Binding {
     /// return, and volatility for a target volatility.
     ///
     /// - **For an inequality,** the improvement in the objective per unit the limit is
-    ///   relaxed: zero or more, up to rounding.
+    ///   relaxed, which is never negative.
     /// - **For an equality,** the budget or a target, the change in the objective per unit
     ///   the target rises, with its sign.
     #[must_use]
@@ -722,6 +792,64 @@ mod tests {
                 Warning::NotUnique
             ]
         );
+    }
+
+    #[test]
+    fn a_certified_solution_reports_its_certificate() {
+        /// A method that says what `full` reports, of its own weights.
+        struct Certified(f64);
+
+        impl Allocation for Certified {
+            fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+                Ok(data.weights(vec![0.5, 0.3, 0.2]))
+            }
+
+            fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+                let report = full();
+                let certificate = Certificate {
+                    objective: report.objective.unwrap(),
+                    steps: Steps {
+                        active_set: 5,
+                        simplex: 2,
+                        newton: 3,
+                    },
+                    kkt: Kkt {
+                        stationarity: self.0,
+                        ..report.kkt.unwrap()
+                    },
+                    binding: report.binding,
+                    warnings: report.warnings,
+                };
+                Ok(Solution::certified(self.allocate(data)?, certificate))
+            }
+        }
+
+        // With residuals within the tolerance policy, the weights are optimal, and the report
+        // is every part of the certificate.
+        let data = data();
+        assert_eq!(data.run(&Certified(2e-16)).report(), Ok(full()));
+        // At the policy's limit they still are, and just past it they're inexact, with the
+        // rest as it was found.
+        let at = data.run(&Certified(TOLERANCE)).report().unwrap();
+        assert_eq!(at.status(), Status::Optimal);
+        let past = data.run(&Certified(1.1e-9)).report().unwrap();
+        assert_eq!(past.status(), Status::Inexact);
+        assert_eq!(past.kkt().unwrap().stationarity(), 1.1e-9);
+        assert_eq!(
+            (past.objective(), past.binding()),
+            (full().objective(), full().binding())
+        );
+        assert_eq!(
+            (past.iterations(), past.warnings()),
+            (full().iterations(), full().warnings())
+        );
+    }
+
+    #[test]
+    fn a_price_of_zero_has_no_minus_sign() {
+        let price = |price: f64| Binding::new(Constraint::Budget, price).shadow_price();
+        assert!(price(-0.0).is_sign_positive());
+        assert_eq!((price(-2.5), price(2.5)), (-2.5, 2.5));
     }
 
     #[test]

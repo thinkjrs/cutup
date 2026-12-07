@@ -165,6 +165,7 @@ mod allocation;
 mod asset;
 mod black_litterman;
 mod cdar;
+mod certificate;
 mod cluster;
 mod constraints;
 mod covariance;
