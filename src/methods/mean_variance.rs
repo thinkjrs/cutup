@@ -2,14 +2,19 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
+use crate::certificate::{self, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
+use crate::report::Certificate;
 use crate::solver::{Steps, active_set};
 use crate::stats::{binary_exponent, pow2_scaled};
-use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, WeightBounds, Weights};
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, WeightBounds,
+    Weights,
+};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -558,12 +563,77 @@ impl Allocation for MeanVariance {
             };
         }
         self.trading.check(data.labels())?;
-        let mu = expected_returns.as_ref();
+        let solved = self.solved(data, expected_returns.as_ref(), &mut Steps::default())?;
+        Ok(data.weights(match solved {
+            Solved::Utility(solve) => solve.weights.iter().copied().collect(),
+            Solved::Weights(weights) => weights,
+        }))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        // Rebalancing reports once the trading terms do: until then, its weights alone.
+        if self.trading.first_setting().is_some() {
+            return Ok(Solution::uncertified(self.allocate(data)?));
+        }
+        let expected_returns = data.resolve("expected_returns", self.expected_returns.as_ref())?;
+        self.trading.check(data.labels())?;
+        let mut steps = Steps::default();
+        let solve = match self.solved(data, expected_returns.as_ref(), &mut steps)? {
+            Solved::Utility(solve) => solve,
+            Solved::Weights(weights) => return Ok(Solution::uncertified(data.weights(weights))),
+        };
+        let labels = data.labels();
+        let names = match &self.bounds {
+            Some(bounds) => Some(bounds.names(labels)?),
+            None => None,
+        };
+        let named = Named {
+            labels,
+            bounds: names.as_ref(),
+        };
+        // The problem minimizes the utility negated, so each price is its multiplier's, with
+        // an equality's sign changed: what a unit more of its target adds to the utility.
+        let (kkt, binding) = certify(&solve, named, -1.0);
+        let utility = -solve.problem.objective.value(&solve.weights);
+        let certificate = Certificate {
+            objective: crate::report::Objective::Utility(utility),
+            steps,
+            kkt,
+            binding,
+            warnings: certificate::warnings(data),
+        };
+        let weights = data.weights(solve.weights.iter().copied().collect());
+        Ok(Solution::certified(weights, certificate))
+    }
+}
+
+/// What [`MeanVariance`]'s problem without trading terms ends in.
+enum Solved {
+    /// At a risk aversion, the problem solved for its weights, with what its solver ended
+    /// with: its objective is the utility, negated.
+    Utility(Box<Solve>),
+    /// At a target, the weights alone, until a report certifies those.
+    Weights(Vec<f64>),
+}
+
+impl MeanVariance {
+    /// The problem these settings pose on `data` without trading terms, solved, with the
+    /// solvers' steps counted in `steps`. Its weights are the ones
+    /// [`allocate`](Allocation::allocate) returns.
+    fn solved(
+        &self,
+        data: &Returns,
+        expected_returns: Option<&DVector<f64>>,
+        steps: &mut Steps,
+    ) -> Result<Solved, CutupError> {
+        let (objective, covariance) = (self.objective, &self.covariance);
         match &self.bounds {
             Some(bounds) => {
-                data.bounded_mean_variance(self.objective, mu, &self.covariance, bounds)
+                data.bounded_mean_variance(objective, expected_returns, covariance, bounds, steps)
             }
-            None => data.mean_variance(self.objective, mu, &self.covariance),
+            None => data.mean_variance(objective, expected_returns, covariance),
         }
     }
 }
@@ -575,7 +645,7 @@ impl Returns {
         objective: Objective,
         expected_returns: Option<&DVector<f64>>,
         covariance: &CovarianceConfig,
-    ) -> Result<Weights, CutupError> {
+    ) -> Result<Solved, CutupError> {
         check_objective(objective)?;
         let n = self.cov_matrix.ncols();
         let mu = self.expected_returns(expected_returns)?;
@@ -584,15 +654,20 @@ impl Returns {
 
         let weights = match objective {
             Objective::RiskAversion(gamma) => {
+                // Solved directly, in no steps.
                 let problem = utility(cov * gamma, &mu, Constraints::none(n));
-                active_set::solve_equalities(&problem)?
-                    .ok_or(CutupError::Unbounded)?
-                    .x
+                let solved =
+                    active_set::solve_equalities(&problem)?.ok_or(CutupError::Unbounded)?;
+                return Ok(Solved::Utility(Box::new(Solve {
+                    problem,
+                    weights: solved.x,
+                    multipliers: solved.multipliers,
+                })));
             }
             Objective::TargetReturn(target) => target_return(&cov, &mu, target)?,
             Objective::TargetVolatility(sigma) => target_volatility(&cov, &mu, sigma)?,
         };
-        Ok(self.weights(weights.iter().copied().collect()))
+        Ok(Solved::Weights(weights.iter().copied().collect()))
     }
 
     /// The mean-variance portfolio within `bounds`, for [`MeanVariance`].
@@ -602,33 +677,35 @@ impl Returns {
         expected_returns: Option<&DVector<f64>>,
         covariance: &CovarianceConfig,
         bounds: &WeightBounds,
-    ) -> Result<Weights, CutupError> {
+        steps: &mut Steps,
+    ) -> Result<Solved, CutupError> {
         check_objective(objective)?;
         let mu = self.expected_returns(expected_returns)?;
         let bounds = bounds.resolve(&self.labels)?;
         let target = match objective {
             Objective::RiskAversion(gamma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                let steps = &mut Steps::default();
                 let start = feasible_start(&bounds, steps)?;
                 let problem = utility(cov * gamma, &mu, constraints::bounds::constraints(&bounds));
-                let (weights, _) = long_only_weights(&problem, &bounds, start, steps)?;
-                return Ok(self.weights(weights));
+                let (weights, multipliers) = long_only_weights(&problem, &bounds, start, steps)?;
+                return Ok(Solved::Utility(Box::new(Solve {
+                    problem,
+                    weights: DVector::from_vec(weights),
+                    multipliers,
+                })));
             }
             Objective::TargetReturn(target) => target,
             Objective::TargetVolatility(sigma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                return bounded_target_volatility(&cov, &mu, &bounds, sigma)
-                    .map(|w| self.weights(w));
+                return bounded_target_volatility(&cov, &mu, &bounds, sigma).map(Solved::Weights);
             }
         };
         // An unreachable target is rejected before the covariance is built.
         let problem = ReturnRange::target_problem(&mu, bounds, target)?;
         let cov = self.adjusted_covariance(covariance)?;
         let least = variance::least(&cov, problem.constraints());
-        let steps = &mut Steps::default();
         let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
-        Ok(self.weights(weights))
+        Ok(Solved::Weights(weights))
     }
 }
 
@@ -1297,11 +1374,11 @@ fn larger_root(a: f64, b: f64, gap: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MinVariance;
     use crate::test_support::{
         assert_weights_close, factor_returns, full_rank_prices, portfolio_variance,
         rank_one_returns, sample_mean,
     };
+    use crate::{Binding, Constraint, MinVariance, Report, Side, Status};
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -2638,5 +2715,174 @@ mod tests {
                 asset: "1".into(),
             })
         );
+    }
+
+    /// Uncorrelated assets A, B and C with variances of `0.0004 / 3`, the same, and four times
+    /// it, and expected returns of 0.1, 0.35 and 0.4: at a risk aversion of one over that
+    /// variance, the utility is `μᵀw − ½(a² + b² + 4c²)`.
+    fn priced() -> (Returns, MeanVariance) {
+        let data = Returns::new(&[
+            [0.01, 0.01, 0.02],
+            [-0.01, 0.01, -0.02],
+            [0.01, -0.01, -0.02],
+            [-0.01, -0.01, 0.02],
+        ])
+        .unwrap()
+        .labeled(["A", "B", "C"])
+        .unwrap();
+        let method = MeanVariance::risk_aversion(3.0 / 0.0004).expected_returns([0.1, 0.35, 0.4]);
+        (data, method)
+    }
+
+    /// A report's weights, its utility and the constraints it says bind with their prices,
+    /// each to 1e-9, once it's found optimal.
+    fn certified(report: &Report) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
+        assert_eq!(report.status(), Status::Optimal, "{report:?}");
+        assert!(report.kkt().unwrap().within_tolerance(), "{report:?}");
+        let rounded = |value: f64| (value * 1e9).round() / 1e9;
+        let Some(crate::Objective::Utility(utility)) = report.objective() else {
+            panic!("{:?}", report.objective());
+        };
+        let priced = |binding: &Binding| {
+            let price = rounded(binding.shadow_price());
+            (binding.constraint().clone(), price)
+        };
+        (
+            report.weights().iter().map(|&w| rounded(w)).collect(),
+            rounded(utility),
+            report.binding().iter().map(priced).collect(),
+        )
+    }
+
+    #[test]
+    fn test_a_risk_aversion_reports_its_utility_and_what_the_budget_costs_it() {
+        // Each slope of the utility, μᵢ − qᵢwᵢ, is the same −0.2 at (0.3, 0.55, 0.15), which
+        // sums to 1: a unit more of budget would take 0.2 off the utility.
+        let (data, method) = priced();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        let budget = (Constraint::Budget, -0.2);
+        assert_eq!(
+            certified(&report),
+            (vec![0.3, 0.55, 0.15], 0.04125, vec![budget.clone()])
+        );
+        assert!(report.warnings().is_empty());
+        // The active set took the steps there were, and no other solver any.
+        let iterations = report.iterations().unwrap();
+        assert!(iterations.active_set() > 0, "{iterations:?}");
+        assert_eq!(iterations.total(), iterations.active_set());
+
+        // Long-short it's the same portfolio, solved for directly: in no steps at all.
+        let short = method.allow_short();
+        let report = data.run(&short).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&short).unwrap());
+        assert_eq!(
+            certified(&report),
+            (vec![0.3, 0.55, 0.15], 0.04125, vec![budget])
+        );
+        assert_eq!(report.iterations().unwrap().total(), 0);
+    }
+
+    #[test]
+    fn test_a_limit_is_priced_by_the_utility_that_relaxing_it_adds() {
+        let (data, method) = priced();
+        let within = |bounds: WeightBounds| {
+            let method = method.clone().bounds(bounds);
+            let report = data.run(&method).report().unwrap();
+            assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+            certified(&report)
+        };
+        // B capped at 0.4: A and C share the rest where their slopes are both −0.32, and B's
+        // is 0.35 − 0.4, which is 0.27 above that: what a unit more of its cap adds.
+        let capped = WeightBounds::default().asset("B", 0.0, 0.4);
+        assert_eq!(
+            within(capped),
+            (
+                vec![0.42, 0.4, 0.18],
+                0.021,
+                vec![(Constraint::Budget, -0.32), (Constraint::upper("B"), 0.27)]
+            )
+        );
+        // C held up to 0.3: the others' slopes are −0.125, and C's is 0.4 − 1.2, which is
+        // 0.675 below that: what a unit less of its floor adds.
+        let floored = WeightBounds::default().asset("C", 0.3, 1.0);
+        assert_eq!(
+            within(floored),
+            (
+                vec![0.225, 0.475, 0.3],
+                -0.009375,
+                vec![
+                    (Constraint::Budget, -0.125),
+                    (Constraint::lower("C"), 0.675)
+                ]
+            )
+        );
+        // A and B at most a half together: C has the other half, at a slope of −1.6, and
+        // theirs are both 0.1 − 0.125, which is 1.575 above that.
+        let grouped = WeightBounds::default().named_group("pair", ["A", "B"], 0.0, 0.5);
+        assert_eq!(
+            within(grouped),
+            (
+                vec![0.125, 0.375, 0.5],
+                -0.234375,
+                vec![
+                    (Constraint::Budget, -1.6),
+                    (Constraint::group_upper("pair"), 1.575)
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn test_each_price_is_the_utility_that_relaxing_its_limit_adds() {
+        // Five assets with floors and caps and a group over three of them, on a few draws of
+        // returns: each limit that binds is relaxed by a little, and the utility rises by the
+        // price times that little.
+        let step = 1e-7;
+        let mut checked = 0;
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(5, 60, seed)).unwrap();
+            let method =
+                |floors: [f64; 5], caps: [f64; 5], group: (f64, f64)| {
+                    let bounds = WeightBounds::per_asset(floors.to_vec(), caps.to_vec())
+                        .named_group("first", [0, 1, 2], group.0, group.1);
+                    MeanVariance::risk_aversion(10.0).bounds(bounds)
+                };
+            let utility = |method: &MeanVariance| {
+                let report = data.run(method).report().unwrap();
+                assert_eq!(report.status(), Status::Optimal, "{seed}");
+                (report.objective().unwrap().value(), report)
+            };
+            let (floors, caps, group) = ([0.05; 5], [0.3; 5], (0.45, 0.55));
+            let (at, report) = utility(&method(floors, caps, group));
+            for binding in report.binding() {
+                let (mut floors, mut caps, mut group) = (floors, caps, group);
+                let column = |asset: &String| asset.parse::<usize>().unwrap();
+                match binding.constraint() {
+                    // The budget isn't a setting to relax.
+                    Constraint::Budget => continue,
+                    Constraint::Bound { asset, side } => match side {
+                        Side::Lower => floors[column(asset)] -= step,
+                        Side::Upper => caps[column(asset)] += step,
+                    },
+                    Constraint::Group { side, .. } => match side {
+                        Side::Lower => group.0 -= step,
+                        Side::Upper => group.1 += step,
+                    },
+                    other => panic!("{other}"),
+                }
+                let (relaxed, _) = utility(&method(floors, caps, group));
+                let added = (relaxed - at) / step;
+                let price = binding.shadow_price();
+                assert!(price >= 0.0, "{seed}: {binding:?}");
+                assert!(
+                    (added - price).abs() <= 1e-4 * price + 1e-10,
+                    "{seed}: {binding:?} adds {added}"
+                );
+                checked += 1;
+            }
+        }
+        // Several limits bind on each draw.
+        assert!(checked >= 12, "{checked}");
     }
 }
