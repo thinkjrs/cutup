@@ -77,6 +77,18 @@ struct Group {
     upper: f64,
 }
 
+/// What a report calls the constraints of [`WeightBounds`], from [`WeightBounds::names`].
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Names {
+    /// Each group's name, in the order the groups were added: the one it was given, or its
+    /// members' labels in column order joined with `" + "`, numbered where that's taken.
+    pub(crate) groups: Vec<String>,
+    /// Each asset's cap as the bounds give it, infinite for none: before
+    /// [resolving](WeightBounds::resolve) lowers it to what the other assets' floors leave of
+    /// the budget, which is no cap of the asset's own.
+    pub(crate) caps: DVector<f64>,
+}
+
 /// One side of [`WeightBounds`].
 #[derive(Debug, Clone, PartialEq)]
 enum Limit {
@@ -325,6 +337,58 @@ impl WeightBounds {
             upper,
         });
         self
+    }
+
+    /// What a report calls these bounds' constraints, for the assets `labels`.
+    ///
+    /// A name that was given is never changed. A group without one goes by its members'
+    /// labels, each once and in column order whatever order they were given in, joined with
+    /// `" + "`. Where that's taken, by a given name or by an earlier group's, it gets ` (2)`,
+    /// ` (3)` and so on: the first that's free, in the order the groups were added.
+    ///
+    /// # Errors
+    ///
+    /// As for [`WeightBounds::resolve`], which finds them first wherever a method resolves its
+    /// bounds before it reports.
+    // Nothing outside the tests calls it until a report's certificate does.
+    #[allow(dead_code)]
+    pub(crate) fn names(&self, labels: &[String]) -> Result<Names, CutupError> {
+        let mut caps = self.upper.resolve("upper_bound", labels)?;
+        for (asset, _, upper) in &self.assets {
+            caps[asset.resolve(labels)?] = *upper;
+        }
+        let mut taken: Vec<String> = self
+            .groups
+            .iter()
+            .filter_map(|group| group.name.clone())
+            .collect();
+        let mut groups = Vec::with_capacity(self.groups.len());
+        for group in &self.groups {
+            if let Some(name) = &group.name {
+                groups.push(name.clone());
+                continue;
+            }
+            let mut member = vec![false; labels.len()];
+            for asset in &group.members {
+                member[asset.resolve(labels)?] = true;
+            }
+            let members: Vec<&str> = labels
+                .iter()
+                .zip(&member)
+                .filter(|&(_, &member)| member)
+                .map(|(label, _)| label.as_str())
+                .collect();
+            let derived = members.join(" + ");
+            let mut name = derived.clone();
+            let mut number = 1;
+            while taken.contains(&name) {
+                number += 1;
+                name = format!("{derived} ({number})");
+            }
+            taken.push(name.clone());
+            groups.push(name);
+        }
+        Ok(Names { groups, caps })
     }
 
     /// Checks the bounds for the assets `labels`, and returns them with each upper bound
@@ -1248,6 +1312,81 @@ mod tests {
         assert!(!meets([0.25, 0.25, 0.875]));
         assert!(meets([0.25, 0.25, 0.25]));
         assert!(!meets([0.25, 0.25, 0.125]));
+    }
+
+    #[test]
+    fn test_a_group_without_a_name_goes_by_its_members_numbered_where_thats_taken() {
+        let bounds = WeightBounds::default()
+            // In column order, whatever order they were given in.
+            .group(["B", "A"], 0.0, 0.5)
+            .named_group("paid", ["A", "C"], 0.0, 0.9)
+            // The same members again, and again by column, each once.
+            .group(["A", "B"], 0.0, 0.6)
+            .group([1, 0, 1], 0.0, 0.7)
+            // A name that was given is kept, though it's the next a derived one would take:
+            // the next group steps past it.
+            .named_group("A + B (4)", ["C"], 0.0, 1.0)
+            .group(["A", "B"], 0.0, 0.8)
+            .group(["C"], 0.0, 1.0);
+        let names = bounds.names(&three()).unwrap();
+        assert_eq!(
+            names.groups,
+            [
+                "A + B",
+                "paid",
+                "A + B (2)",
+                "A + B (3)",
+                "A + B (4)",
+                "A + B (5)",
+                "C"
+            ]
+        );
+        // A name given to a later group is taken from the start.
+        let bounds = WeightBounds::default()
+            .group(["A", "B"], 0.0, 0.5)
+            .named_group("A + B", ["C"], 0.0, 1.0);
+        assert_eq!(
+            bounds.names(&three()).unwrap().groups,
+            ["A + B (2)", "A + B"]
+        );
+        // A member that isn't an asset is the error it is when the bounds are resolved.
+        let unknown = WeightBounds::default().group(["A", "D"], 0.0, 0.5);
+        assert_eq!(
+            unknown.names(&three()),
+            Err(unknown.resolve(&three()).unwrap_err())
+        );
+    }
+
+    #[test]
+    fn test_an_assets_cap_is_the_one_the_bounds_give_it() {
+        // None by default, though resolving leaves each asset what the other floors do: all
+        // of the budget.
+        let names = WeightBounds::default().names(&three()).unwrap();
+        assert_eq!(
+            names.caps,
+            dvector![f64::INFINITY, f64::INFINITY, f64::INFINITY]
+        );
+        assert!(names.groups.is_empty());
+        // A uniform cap, with one asset's own in its place.
+        let bounds = WeightBounds::uniform(0.0, 0.4).asset("C", 0.1, 0.6);
+        assert_eq!(
+            bounds.names(&three()).unwrap().caps,
+            dvector![0.4, 0.4, 0.6]
+        );
+        // A cap for each asset, as given: 0.9 for B, which resolving lowers to the 0.8 that
+        // the other floors leave.
+        let bounds = WeightBounds::per_asset(vec![0.1, 0.0, 0.1], vec![0.5, 0.9, 0.7]);
+        assert_eq!(
+            bounds.names(&three()).unwrap().caps,
+            dvector![0.5, 0.9, 0.7]
+        );
+        assert_eq!(bounds.resolve(&three()).unwrap().upper[1], 0.8);
+        // A cap that isn't one says so as it does when the bounds are resolved.
+        let wrong = WeightBounds::per_asset(vec![0.0; 3], vec![0.5; 2]);
+        assert_eq!(
+            wrong.names(&three()),
+            Err(wrong.resolve(&three()).unwrap_err())
+        );
     }
 
     #[test]
