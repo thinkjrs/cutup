@@ -40,9 +40,11 @@ pub enum Side {
 /// assert_eq!(Constraint::Budget.to_string(), "budget");
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-#[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
-#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(tag = "kind", rename_all = "snake_case")
+)]
 #[non_exhaustive]
 pub enum Constraint {
     /// The weights sum to the budget, 1.
