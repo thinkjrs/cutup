@@ -5,6 +5,9 @@ use crate::{Allocation, Constraint, CutupError, Returns, Weights};
 use std::fmt;
 use std::marker::PhantomData;
 
+#[cfg(feature = "serde")]
+mod serde_impl;
+
 /// The tolerance policy: the largest residual, relative to the size of its terms, that still
 /// counts as rounding. The solvers' own tests of a step, a pivot or a release are within it.
 pub(crate) const TOLERANCE: f64 = 1e-9;
@@ -168,6 +171,9 @@ impl Solution {
 /// objective they reach, the solvers' iterations, how nearly the optimality conditions hold,
 /// which constraints bind and what each costs, and warnings. From [`Run::report`].
 ///
+/// With the `serde` feature, a report is an object of its getters, `shadow_price` aside, with
+/// what's `None` left out.
+///
 /// # Example
 ///
 /// ```
@@ -190,6 +196,7 @@ impl Solution {
 /// # Ok::<(), cutup::CutupError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(as = "serde_impl::Wire"))]
 pub struct Report {
     weights: Weights,
     status: Status,
@@ -263,6 +270,9 @@ impl Report {
 
 /// How a report's weights were found, and so what the report certifies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[non_exhaustive]
 pub enum Status {
     /// A quadratic or linear program solved exactly, with its optimality conditions holding
@@ -297,6 +307,11 @@ impl Status {
 ///
 /// The counts are the same for the same input on the same target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(as = "serde_impl::IterationsWire")
+)]
 pub struct Iterations {
     active_set: u64,
     simplex: u64,
@@ -334,6 +349,11 @@ impl Iterations {
 /// What a method optimized, with its value at the weights. A turnover penalty counts in the
 /// objective it's set on, as the method optimizes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(tag = "kind", content = "value", rename_all = "snake_case")
+)]
 #[non_exhaustive]
 pub enum Objective {
     /// The variance `wᵀΣw`, minimized.
@@ -377,6 +397,7 @@ impl Objective {
 /// holding, relative to the size of its terms, so that one tolerance fits a problem of any
 /// scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 pub struct Kkt {
     primal: f64,
     stationarity: f64,
@@ -426,6 +447,7 @@ impl Kkt {
 
 /// A constraint that binds at a report's weights, with its shadow price.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 pub struct Binding {
     constraint: Constraint,
     shadow_price: f64,
@@ -454,6 +476,11 @@ impl Binding {
 
 /// What a report's caller should know about the data or the solution.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "ts-rs",
+    derive(ts_rs::TS),
+    ts(tag = "kind", rename_all = "snake_case")
+)]
 #[non_exhaustive]
 pub enum Warning {
     /// No more periods than assets, so the sample covariance is singular, and a method that
@@ -491,7 +518,7 @@ mod tests {
     }
 
     /// A report with every part filled in, as no method fills it yet.
-    fn full() -> Report {
+    pub(super) fn full() -> Report {
         Report {
             weights: data().weights(vec![0.5, 0.3, 0.2]),
             status: Status::Optimal,

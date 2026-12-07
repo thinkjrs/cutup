@@ -3,10 +3,11 @@
 //! an infinite value, and each method is an object of its builders.
 
 use crate::{
-    Asset, BlackLitterman, Constraint, CovarianceConfig, CutupError, EqualWeight, FrontierPoint,
-    Herc, Hrp, InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe,
-    MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget,
-    Side, View, WeightBounds, Weights, Window,
+    Asset, Binding, BlackLitterman, Constraint, CovarianceConfig, CutupError, EqualWeight,
+    FrontierPoint, Herc, Hrp, InverseVariance, InverseVolatility, Iterations, Kkt, Linkage,
+    MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Objective,
+    PerAsset, Report, RiskParity, ShrinkageTarget, Side, Status, View, Warning, WeightBounds,
+    Weights, Window,
 };
 use ts_rs::{Config, TS};
 #[cfg(target_arch = "wasm32")]
@@ -146,6 +147,57 @@ fn each_method_is_an_object_of_its_builders() {
         "type View = { absolute?: Asset | null, relative?: [Asset, Asset] | null, \
          portfolio?: PerAsset | null, q: number, variance?: number | null, \
          confidence?: number | null, };"
+    );
+}
+
+#[test]
+fn a_report_is_an_object_of_its_getters() {
+    // What a report may not have is a key left out, and what it always has, with none of it
+    // binding or no warnings, is an empty array.
+    assert_eq!(
+        undocumented::<Report>(),
+        "type Report = { weights: Weights, status: Status, objective?: Objective, \
+         iterations?: Iterations, kkt?: Kkt, binding: Array<Binding>, \
+         warnings: Array<Warning>, };"
+    );
+    assert_eq!(
+        decl::<Status>(),
+        "type Status = \"optimal\" | \"inexact\" | \"converged\" | \"rule\" | \"uncertified\";"
+    );
+    // The counts are numbers, as JSON holds them, not the bigints a `u64` would be.
+    assert_eq!(
+        undocumented::<Iterations>(),
+        "type Iterations = { total: number, active_set: number, simplex: number, \
+         newton: number, };"
+    );
+    let kinds = [
+        "variance",
+        "utility",
+        "expected_return",
+        "sharpe_ratio",
+        "diversification_ratio",
+        "cvar",
+        "mad",
+        "cdar",
+    ]
+    .map(|kind| format!("{{ \"kind\": \"{kind}\", \"value\": number }}"));
+    assert_eq!(
+        undocumented::<Objective>(),
+        format!("type Objective = {};", kinds.join(" | "))
+    );
+    assert_eq!(
+        undocumented::<Kkt>(),
+        "type Kkt = { primal: number, stationarity: number, dual: number, \
+         complementarity: number, };"
+    );
+    assert_eq!(
+        undocumented::<Binding>(),
+        "type Binding = { constraint: Constraint, shadow_price: number, };"
+    );
+    assert_eq!(
+        undocumented::<Warning>(),
+        "type Warning = { \"kind\": \"too_few_periods\", periods: number, assets: number, } \
+         | { \"kind\": \"not_unique\" };"
     );
 }
 
