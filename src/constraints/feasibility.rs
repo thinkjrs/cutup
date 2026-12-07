@@ -254,8 +254,6 @@ impl AtEnd {
     /// largest `−ν′/d` of a held weight or total with room between its own limits, or 0. It's
     /// the variance a unit of the target is worth from inside the range, by the multipliers
     /// the face's solver ended with.
-    // Nothing outside the tests calls it until mean-variance reports at a target.
-    #[allow(dead_code)]
     pub(crate) fn restated(self, solved: Solve) -> Solve {
         let AtEnd {
             equalities,
@@ -332,8 +330,6 @@ pub(crate) struct TargetProblem {
     pub(crate) equalities: Equalities,
     pub(crate) bounds: active_set::Bounds,
     pub(crate) start: DVector<f64>,
-    // Nothing outside the tests reads it until mean-variance reports at a target.
-    #[allow(dead_code)]
     pub(crate) end: Option<AtEnd>,
 }
 

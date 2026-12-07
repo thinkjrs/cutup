@@ -4,11 +4,11 @@ use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
 use crate::certificate::{self, Named, Solve, certify};
 use crate::constraints;
-use crate::constraints::feasibility::{ReturnRange, feasible_start};
+use crate::constraints::feasibility::{AtEnd, ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
-use crate::report::Certificate;
+use crate::report::{Certificate, Objective as Reported};
 use crate::solver::{Steps, active_set};
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{
@@ -565,7 +565,9 @@ impl Allocation for MeanVariance {
         self.trading.check(data.labels())?;
         let solved = self.solved(data, expected_returns.as_ref(), &mut Steps::default())?;
         Ok(data.weights(match solved {
-            Solved::Utility(solve) => solve.weights.iter().copied().collect(),
+            Solved::Utility(solve) | Solved::Variance(solve, _) => {
+                solve.weights.iter().copied().collect()
+            }
             Solved::Weights(weights) => weights,
         }))
     }
@@ -580,8 +582,22 @@ impl Allocation for MeanVariance {
         let expected_returns = data.resolve("expected_returns", self.expected_returns.as_ref())?;
         self.trading.check(data.labels())?;
         let mut steps = Steps::default();
-        let solve = match self.solved(data, expected_returns.as_ref(), &mut steps)? {
-            Solved::Utility(solve) => solve,
+        let solved = self.solved(data, expected_returns.as_ref(), &mut steps)?;
+        // The solve, how many of its problem's objective the report's is, and what the report
+        // calls it. Each price is that many of its multiplier, with that sign for an
+        // equality's: what a unit more of its target adds to the objective.
+        let (solve, scale, objective): (Solve, f64, fn(f64) -> Reported) = match solved {
+            // The problem minimizes the utility negated.
+            Solved::Utility(solve) => (*solve, -1.0, Reported::Utility),
+            // The problem minimizes half the variance. A target at an end of its range was
+            // solved on the end's face, and is certified as the target's own problem.
+            Solved::Variance(solve, end) => {
+                let solve = match end {
+                    Some(end) => end.restated(*solve),
+                    None => *solve,
+                };
+                (solve, 2.0, Reported::Variance)
+            }
             Solved::Weights(weights) => return Ok(Solution::uncertified(data.weights(weights))),
         };
         let labels = data.labels();
@@ -593,12 +609,10 @@ impl Allocation for MeanVariance {
             labels,
             bounds: names.as_ref(),
         };
-        // The problem minimizes the utility negated, so each price is its multiplier's, with
-        // an equality's sign changed: what a unit more of its target adds to the utility.
-        let (kkt, binding) = certify(&solve, named, -1.0);
-        let utility = -solve.problem.objective.value(&solve.weights);
+        let (kkt, binding) = certify(&solve, named, scale);
+        let value = scale * solve.problem.objective.value(&solve.weights);
         let certificate = Certificate {
-            objective: crate::report::Objective::Utility(utility),
+            objective: objective(value),
             steps,
             kkt,
             binding,
@@ -614,7 +628,11 @@ enum Solved {
     /// At a risk aversion, the problem solved for its weights, with what its solver ended
     /// with: its objective is the utility, negated.
     Utility(Box<Solve>),
-    /// At a target, the weights alone, until a report certifies those.
+    /// At a target return, the least variance's problem, solved: its objective is half the
+    /// variance. For a target at an end of its range that's the problem on the end's face,
+    /// and this has the target's own.
+    Variance(Box<Solve>, Option<Box<AtEnd>>),
+    /// At a target volatility, the weights alone, until a report certifies those.
     Weights(Vec<f64>),
 }
 
@@ -664,7 +682,10 @@ impl Returns {
                     multipliers: solved.multipliers,
                 })));
             }
-            Objective::TargetReturn(target) => target_return(&cov, &mu, target)?,
+            Objective::TargetReturn(target) => {
+                let solve = least_at_target(&cov, &mu, target)?;
+                return Ok(Solved::Variance(Box::new(solve), None));
+            }
             Objective::TargetVolatility(sigma) => target_volatility(&cov, &mu, sigma)?,
         };
         Ok(Solved::Weights(weights.iter().copied().collect()))
@@ -704,8 +725,14 @@ impl Returns {
         let problem = ReturnRange::target_problem(&mu, bounds, target, steps)?;
         let cov = self.adjusted_covariance(covariance)?;
         let least = variance::least(&cov, problem.constraints());
-        let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
-        Ok(Solved::Weights(weights))
+        let (weights, multipliers) =
+            long_only_weights(&least, &problem.bounds, problem.start, steps)?;
+        let solve = Solve {
+            problem: least,
+            weights: DVector::from_vec(weights),
+            multipliers,
+        };
+        Ok(Solved::Variance(Box::new(solve), problem.end.map(Box::new)))
     }
 }
 
@@ -1115,14 +1142,27 @@ pub(crate) fn target_return(
     mu: &DVector<f64>,
     target: f64,
 ) -> Result<DVector<f64>, CutupError> {
+    Ok(least_at_target(cov, mu, target)?.weights)
+}
+
+/// [`target_return`]'s problem, solved: directly, in no steps.
+fn least_at_target(
+    cov: &DMatrix<f64>,
+    mu: &DVector<f64>,
+    target: f64,
+) -> Result<Solve, CutupError> {
     let constraints = Constraints {
         equalities: Equalities::target_return(mu, target),
         ..Constraints::none(cov.ncols())
     };
     let least = variance::least(cov, constraints);
-    Ok(active_set::solve_equalities(&least)?
-        .ok_or(CutupError::DegenerateExpectedReturns)?
-        .x)
+    let solved =
+        active_set::solve_equalities(&least)?.ok_or(CutupError::DegenerateExpectedReturns)?;
+    Ok(Solve {
+        problem: least,
+        weights: solved.x,
+        multipliers: solved.multipliers,
+    })
 }
 
 /// The portfolio within `bounds` with the least variance at expected return `target`, `range`
@@ -2741,22 +2781,20 @@ mod tests {
         (data, method)
     }
 
-    /// A report's weights, its utility and the constraints it says bind with their prices,
-    /// each to 1e-9, once it's found optimal.
-    fn certified(report: &Report) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
+    /// A report's weights, its objective's value and the constraints it says bind with their
+    /// prices, each to 1e-9, the value and the prices in units of `unit`, once it's found
+    /// optimal.
+    fn certified(report: &Report, unit: f64) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
         assert_eq!(report.status(), Status::Optimal, "{report:?}");
         assert!(report.kkt().unwrap().within_tolerance(), "{report:?}");
         let rounded = |value: f64| (value * 1e9).round() / 1e9;
-        let Some(crate::Objective::Utility(utility)) = report.objective() else {
-            panic!("{:?}", report.objective());
-        };
         let priced = |binding: &Binding| {
-            let price = rounded(binding.shadow_price());
+            let price = rounded(binding.shadow_price() / unit);
             (binding.constraint().clone(), price)
         };
         (
             report.weights().iter().map(|&w| rounded(w)).collect(),
-            rounded(utility),
+            rounded(report.objective().unwrap().value() / unit),
             report.binding().iter().map(priced).collect(),
         )
     }
@@ -2768,9 +2806,11 @@ mod tests {
         let (data, method) = priced();
         let report = data.run(&method).report().unwrap();
         assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        let utility = |report: &Report| matches!(report.objective(), Some(Reported::Utility(_)));
+        assert!(utility(&report), "{report:?}");
         let budget = (Constraint::Budget, -0.2);
         assert_eq!(
-            certified(&report),
+            certified(&report, 1.0),
             (vec![0.3, 0.55, 0.15], 0.04125, vec![budget.clone()])
         );
         assert!(report.warnings().is_empty());
@@ -2783,8 +2823,9 @@ mod tests {
         let short = method.allow_short();
         let report = data.run(&short).report().unwrap();
         assert_eq!(report.weights(), &data.allocate(&short).unwrap());
+        assert!(utility(&report), "{report:?}");
         assert_eq!(
-            certified(&report),
+            certified(&report, 1.0),
             (vec![0.3, 0.55, 0.15], 0.04125, vec![budget])
         );
         assert_eq!(report.iterations().unwrap().total(), 0);
@@ -2797,7 +2838,7 @@ mod tests {
             let method = method.clone().bounds(bounds);
             let report = data.run(&method).report().unwrap();
             assert_eq!(report.weights(), &data.allocate(&method).unwrap());
-            certified(&report)
+            certified(&report, 1.0)
         };
         // B capped at 0.4: A and C share the rest where their slopes are both −0.32, and B's
         // is 0.35 − 0.4, which is 0.27 above that: what a unit more of its cap adds.
@@ -2891,5 +2932,205 @@ mod tests {
         }
         // Several limits bind on each draw.
         assert!(checked >= 12, "{checked}");
+    }
+
+    /// The variance of [`priced`]'s A, which its B has too, and its C four of.
+    const UNIT: f64 = 0.0004 / 3.0;
+
+    /// [`priced`]'s data at a target return, with expected returns of 0, 1 and 2. In units
+    /// of A's variance, the variance is `a² + b² + 4c²`.
+    fn targeted(target: f64) -> (Returns, MeanVariance) {
+        let (data, _) = priced();
+        let method = MeanVariance::target_return(target).expected_returns([0.0, 1.0, 2.0]);
+        (data, method)
+    }
+
+    #[test]
+    fn test_a_target_return_reports_its_variance_and_what_the_target_costs_it() {
+        // At a return of 1, each slope, a, b and 4c, is the budget's multiplier plus the
+        // target's times the asset's return: 2/9 and 1/3 give (2/9, 5/9, 2/9). Twice those
+        // are what a unit more of budget and of return add to the variance, 5/9 of A's.
+        let (data, method) = targeted(1.0);
+        let short = method.clone().allow_short();
+        let report = data.run(&short).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&short).unwrap());
+        let variance = |report: &Report| matches!(report.objective(), Some(Reported::Variance(_)));
+        assert!(variance(&report), "{report:?}");
+        let expected = (
+            vec![0.222222222, 0.555555556, 0.222222222],
+            0.555555556,
+            vec![
+                (Constraint::Budget, 0.444444444),
+                (Constraint::TargetReturn, 0.666666667),
+            ],
+        );
+        assert_eq!(certified(&report, UNIT), expected);
+        // Long-short it's solved for directly: in no steps at all.
+        assert_eq!(report.iterations().unwrap().total(), 0);
+        // Long-only it's the same portfolio, which the active set steps to.
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert!(variance(&report), "{report:?}");
+        assert_eq!(certified(&report, UNIT), expected);
+        let iterations = report.iterations().unwrap();
+        assert!(iterations.active_set() > 0, "{iterations:?}");
+        assert_eq!(iterations.total(), iterations.active_set());
+
+        // At 1.5, long-only, A is at its floor, and B and C have a half each, at slopes of
+        // 0.5 and 2: −1 for the budget and 1.5 for the target, which leave 1 on A's floor.
+        let (data, method) = targeted(1.5);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert_eq!(
+            certified(&report, UNIT),
+            (
+                vec![0.0, 0.5, 0.5],
+                1.25,
+                vec![
+                    (Constraint::Budget, -2.0),
+                    (Constraint::TargetReturn, 3.0),
+                    (Constraint::lower("A"), 2.0),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn test_a_target_at_an_end_of_its_range_is_priced_from_inside_it() {
+        // No asset above 0.6: the most return is the 1.6 of (0, 0.4, 0.6), where the slopes
+        // are 0, 0.4 and 2.4. Just below it, the variance falls fastest by moving weight from
+        // C to B, by 2 for each unit of return, which is the target's multiplier there. That
+        // puts −1.6 on the budget, 1.6 on A's floor and nothing on C's cap.
+        let within = |target: f64| {
+            let (data, method) = targeted(target);
+            let method = method.bounds(WeightBounds::uniform(0.0, 0.6));
+            let report = data.run(&method).report().unwrap();
+            assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+            certified(&report, UNIT)
+        };
+        assert_eq!(
+            within(1.6),
+            (
+                vec![0.0, 0.4, 0.6],
+                1.6,
+                vec![
+                    (Constraint::Budget, -3.2),
+                    (Constraint::TargetReturn, 4.0),
+                    (Constraint::lower("A"), 3.2),
+                    (Constraint::upper("C"), 0.0),
+                ]
+            )
+        );
+        // The least is the 0.4 of (0.6, 0.4, 0), with slopes of 0.6, 0.4 and 0. Just above
+        // it, moving weight from B to C takes 0.4 off the variance for each unit of return:
+        // a negative multiplier, which puts 0.8 on the budget and −0.2 on A's cap.
+        assert_eq!(
+            within(0.4),
+            (
+                vec![0.6, 0.4, 0.0],
+                0.52,
+                vec![
+                    (Constraint::Budget, 1.6),
+                    (Constraint::TargetReturn, -0.8),
+                    (Constraint::upper("A"), 0.4),
+                    (Constraint::lower("C"), 0.0),
+                ]
+            )
+        );
+    }
+
+    /// The lowest and highest expected return within `bounds` on `data`, by its sample means.
+    fn range(data: &Returns, bounds: &WeightBounds) -> (f64, f64) {
+        let mu = sample_mean(data);
+        let bounds = bounds.resolve(data.labels()).unwrap();
+        let steps = &mut Steps::default();
+        let highest = ReturnRange::new(&mu, &bounds, steps).unwrap().highest();
+        let lowest = -ReturnRange::new(&-mu, &bounds, steps).unwrap().highest();
+        (lowest, highest)
+    }
+
+    #[test]
+    fn test_a_targets_price_is_the_variance_a_unit_more_of_return_adds() {
+        // Five assets between 0.05 and 0.35, on a few draws of returns. Inside the range the
+        // target's price is the slope of the least variance against the target, and at each
+        // end it's that slope from inside the range.
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(5, 60, seed)).unwrap();
+            let bounds = WeightBounds::uniform(0.05, 0.35);
+            let (lowest, highest) = range(&data, &bounds);
+            let at = |target: f64| {
+                let method = MeanVariance::target_return(target).bounds(bounds.clone());
+                let report = data.run(&method).report().unwrap();
+                assert_eq!(report.status(), Status::Optimal, "{seed} at {target}");
+                let price = report.shadow_price(&Constraint::TargetReturn).unwrap();
+                (report.objective().unwrap().value(), price)
+            };
+            let step = 1e-6 * (highest - lowest);
+            let close = |slope: f64, price: f64| (slope - price).abs() <= 1e-3 * price.abs();
+            for share in [0.2, 0.5, 0.8] {
+                let target = lowest + share * (highest - lowest);
+                let (_, price) = at(target);
+                let slope = (at(target + step).0 - at(target - step).0) / (2.0 * step);
+                assert!(
+                    close(slope, price),
+                    "{seed} at {share}: {slope} and {price}"
+                );
+            }
+            // Past the top there's no portfolio, so the variance rises to it from below.
+            let (top, price) = at(highest);
+            let slope = (top - at(highest - step).0) / step;
+            assert!(
+                price > 0.0 && close(slope, price),
+                "{seed}: {slope} and {price}"
+            );
+            // And falls from the bottom, to where the least variance of all is.
+            let (bottom, price) = at(lowest);
+            let slope = (at(lowest + step).0 - bottom) / step;
+            assert!(
+                price < 0.0 && close(slope, price),
+                "{seed}: {slope} and {price}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_targets_across_a_range_with_groups_are_certified() {
+        // Six assets under two groups, where the range's ends and its starts come from the
+        // simplex method: at each end and inside, the report is an optimum's, with a price
+        // for the target.
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(6, 60, seed)).unwrap();
+            let bounds = WeightBounds::uniform(0.0, 0.5)
+                .named_group("first", [0, 1, 2], 0.3, 0.6)
+                .group([3, 4], 0.1, 0.5);
+            let (lowest, highest) = range(&data, &bounds);
+            for share in [0.0, 0.3, 0.7, 1.0] {
+                let target = lowest + share * (highest - lowest);
+                let method = MeanVariance::target_return(target).bounds(bounds.clone());
+                let report = data.run(&method).report().unwrap();
+                assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+                assert_eq!(
+                    report.status(),
+                    Status::Optimal,
+                    "{seed} at {share}: {report:?}"
+                );
+                let price = report.shadow_price(&Constraint::TargetReturn).unwrap();
+                assert!(price.is_finite(), "{seed} at {share}: {report:?}");
+                // The top's is never negative, and the bottom's never positive.
+                assert!(share != 1.0 || price >= 0.0, "{seed}: {report:?}");
+                assert!(share != 0.0 || price <= 0.0, "{seed}: {report:?}");
+                let limits = report.binding().iter().filter(|binding| {
+                    !matches!(
+                        binding.constraint(),
+                        Constraint::Budget | Constraint::TargetReturn
+                    )
+                });
+                for binding in limits {
+                    let price = binding.shadow_price();
+                    assert!(price >= 0.0 && price.is_finite(), "{seed}: {binding:?}");
+                }
+                assert!(report.iterations().unwrap().simplex() > 0, "{seed}");
+            }
+        }
     }
 }
