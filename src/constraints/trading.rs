@@ -4,6 +4,7 @@
 use crate::asset::check_values;
 use crate::certificate::Solve;
 use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
+use crate::kkt::{self, Held};
 use crate::methods::{normalized, target_return, within_bounds};
 use crate::problem::{Constraints, Equalities, Kinks, Multipliers, Objective, Origin, Problem};
 use crate::solver::Steps;
@@ -230,17 +231,117 @@ impl Rebalanced {
 }
 
 /// The multipliers that certify `x`, every kink's own point, as `problem`'s optimum under a
-/// turnover cap of 0, which leaves no other point: `λ` for the budget, `θ` for the cap, and 0
-/// for the rest.
+/// turnover cap of 0, which leaves no other point: the least `θ` on the cap that some
+/// multipliers `λ` of the equalities and `μ` of the rows that hold go with, and those. That
+/// `θ` is what a first unit of turnover would gain.
 ///
-/// With each weight at its kink, a slope `gᵢ − λ` within `κᵢ + θ` of 0 is stationary, and a
-/// bound that holds a weight takes whatever is past that on its own side. So `λ` is at least
-/// `gᵢ − κᵢ − θ` for each weight above its floor, and at most `gᵢ + κᵢ + θ` for each below its
-/// cap. The least `θ` that leaves room between the two is half of what the largest of the
-/// first is above the smallest of the second by, or 0, and `λ` is halfway between them.
-/// That `θ` is what a unit of turnover is worth with nothing else in its way: a group's row
-/// or a second equality could take some of it, and gets none.
+/// With each weight at its kink, what the equalities and the rows push on it, `(Eλ + Aμ)ᵢ`,
+/// is stationary within `κᵢ + θ` of its slope `gᵢ`, and a bound that holds a weight takes
+/// whatever is past that on its own side. So it's at least `gᵢ − κᵢ − θ` for each weight its
+/// floor doesn't hold, and at most `gᵢ + κᵢ + θ` for each its cap doesn't: a linear program in
+/// `λ`, `μ` and `θ`, which the simplex method solves for the least `θ`.
+///
+/// Only rounding trouble fails that program. Then [`staying_on_the_budget`]'s multipliers
+/// certify the same point, with a `θ` that may not be the least.
 fn staying(problem: &Problem, x: &DVector<f64>) -> Multipliers {
+    least_staying(problem, x).unwrap_or_else(|| staying_on_the_budget(problem, x))
+}
+
+/// [`staying`]'s linear program, solved, or `None` if the simplex method fails on it. Its
+/// variables are `λ`, `μ` and `θ`, then a slack for each condition, and its pivots aren't
+/// the method's to count.
+fn least_staying(problem: &Problem, x: &DVector<f64>) -> Option<Multipliers> {
+    let (objective, constraints) = (&problem.objective, &problem.constraints);
+    let (e, a) = (&constraints.equalities.e, &constraints.rows.a);
+    let (n, k, r) = (x.len(), e.ncols(), a.ncols());
+    // Which bounds and rows hold, as the check of the conditions reads them.
+    let none = Multipliers {
+        equalities: DVector::zeros(k),
+        rows: DVector::zeros(r),
+        turnover: Some(0.0),
+    };
+    let standing = kkt::standing(problem, x, &none);
+    let slope = match &objective.quadratic {
+        Some(q) => q * x + &objective.linear,
+        None => objective.linear.clone(),
+    };
+    let cost = |i: usize| {
+        objective
+            .kinks
+            .as_ref()
+            .map_or(0.0, |kinks| kinks.slopes[i])
+    };
+    // Each condition: its weight, and 1 for "at least `gᵢ − κᵢ − θ`" or −1 for "at most
+    // `gᵢ + κᵢ + θ`".
+    let mut conditions = Vec::new();
+    for i in 0..n {
+        let side = standing.bounds[i].map(|(side, _)| side);
+        if !matches!(side, Some(Held::Lower | Held::Both)) {
+            conditions.push((i, 1.0));
+        }
+        if !matches!(side, Some(Held::Upper | Held::Both)) {
+            conditions.push((i, -1.0));
+        }
+    }
+    let m = conditions.len();
+    let theta = k + r;
+    let columns = theta + 1 + m;
+    // `(Eλ + Aμ)ᵢ + θ − s = gᵢ − κᵢ` for the first kind and `(Eλ + Aμ)ᵢ − θ + s = gᵢ + κᵢ`
+    // for the second, with a slack `s ≥ 0` of its own.
+    let mut program = DMatrix::zeros(m, columns);
+    let mut rhs = DVector::zeros(m);
+    for (row, &(i, sign)) in conditions.iter().enumerate() {
+        program.view_mut((row, 0), (1, k)).copy_from(&e.row(i));
+        program.view_mut((row, k), (1, r)).copy_from(&a.row(i));
+        program[(row, theta)] = sign;
+        program[(row, theta + 1 + row)] = -sign;
+        rhs[row] = slope[i] - sign * cost(i);
+    }
+    // `λ` takes either sign, a row's multiplier the sign of the limit it holds at, and `θ`
+    // and the slacks are never negative. A row that doesn't hold has no multiplier.
+    let mut lower = DVector::zeros(columns);
+    let mut upper = DVector::from_element(columns, f64::INFINITY);
+    lower.rows_mut(0, k).fill(f64::NEG_INFINITY);
+    for j in 0..r {
+        (lower[k + j], upper[k + j]) = match standing.rows[j] {
+            Some(Held::Lower) => (0.0, f64::INFINITY),
+            Some(Held::Upper) => (f64::NEG_INFINITY, 0.0),
+            Some(Held::Both) => (f64::NEG_INFINITY, f64::INFINITY),
+            None => (0.0, 0.0),
+        };
+    }
+    let mut least = DVector::zeros(columns);
+    least[theta] = 1.0;
+    let constraints = Constraints {
+        equalities: Equalities {
+            e: program.transpose(),
+            b: rhs,
+            origins: vec![Origin::Formulation; m],
+        },
+        ..Constraints::bounds(lower, upper)
+    };
+    let program = Problem::new(Objective::linear(least), constraints);
+    let solved = simplex::solve(&program, Start::Cold(&[]), &mut Steps::default());
+    let Ok((Outcome::Optimal(solution), _)) = solved else {
+        return None;
+    };
+    Some(Multipliers {
+        equalities: solution.x.rows(0, k).into_owned(),
+        rows: solution.x.rows(k, r).into_owned(),
+        turnover: Some(solution.x[theta]),
+    })
+}
+
+/// Multipliers that certify `x` as [`staying`]'s do, in closed form, with `λ` for the budget,
+/// `θ` for the cap and 0 for the rest: the least `θ` where only the budget pushes on the
+/// weights, and a valid one whatever else does.
+///
+/// A slope `gᵢ − λ` within `κᵢ + θ` of 0 is stationary, and a bound that holds a weight takes
+/// whatever is past that on its own side. So `λ` is at least `gᵢ − κᵢ − θ` for each weight
+/// above its floor, and at most `gᵢ + κᵢ + θ` for each below its cap. The least `θ` that
+/// leaves room between the two is half of what the largest of the first is above the smallest
+/// of the second by, or 0, and `λ` is halfway between them.
+fn staying_on_the_budget(problem: &Problem, x: &DVector<f64>) -> Multipliers {
     let (objective, constraints) = (&problem.objective, &problem.constraints);
     let slope = match &objective.quadratic {
         Some(q) => q * x + &objective.linear,
@@ -1796,10 +1897,10 @@ mod tests {
         (Problem::new(objective, constraints), x)
     }
 
-    /// The multipliers [`staying`] gives the budget and the cap at `x`, once they're checked
-    /// to meet the problem's conditions there.
+    /// The multipliers [`staying_on_the_budget`] gives the budget and the cap at `x`, once
+    /// they're checked to meet the problem's conditions there.
     fn stays((problem, x): &(Problem, DVector<f64>)) -> (f64, f64) {
-        let multipliers = staying(problem, x);
+        let multipliers = staying_on_the_budget(problem, x);
         let kkt = kkt::standing(problem, x, &multipliers).kkt;
         assert!(kkt.within_tolerance(), "{kkt:?}");
         assert_eq!(multipliers.rows.len(), 0);
@@ -1807,7 +1908,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cap_of_zero_has_the_least_multiplier_that_holds_every_weight() {
+    fn by_the_budget_alone_a_cap_of_zero_has_the_least_multiplier_that_holds_every_weight() {
         // Slopes of 0.5 and 1.5 at a half each, inside the bounds: the budget's multiplier is
         // halfway, and the cap's is the 0.5 that either slope is from it.
         let (plain, unit) = (([1.0, 3.0], [0.0; 2]), ([0.0; 2], [1.0; 2]));
@@ -1822,7 +1923,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cap_of_zero_leaves_a_bound_what_is_past_it() {
+    fn by_the_budget_alone_a_cap_of_zero_leaves_a_bound_what_is_past_it() {
         // All in A, at its cap, where the slopes are 1 and 0: weight would move to B, which
         // only the cap stops, at half of that 1.
         let (plain, unit) = (([1.0, 3.0], [0.0; 2]), ([0.0; 2], [1.0; 2]));
@@ -1847,7 +1948,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cap_of_zero_gives_an_equality_that_isnt_the_budget_nothing() {
+    fn by_the_budget_alone_a_cap_of_zero_gives_another_equality_nothing() {
         // The same half each, at a target return they meet: the budget has what it had, and
         // the target none of it.
         let (mut problem, x) = held(
@@ -1857,10 +1958,95 @@ mod tests {
             [0.5, 0.5],
         );
         problem.constraints.equalities = Equalities::target_return(&dvector![1.0, 2.0], 1.5);
-        let multipliers = staying(&problem, &x);
+        let multipliers = staying_on_the_budget(&problem, &x);
         assert_eq!(multipliers.equalities, dvector![1.0, 0.0]);
         assert_eq!(multipliers.turnover, Some(0.5));
         let kkt = kkt::standing(&problem, &x, &multipliers).kkt;
         assert!(kkt.within_tolerance(), "{kkt:?}");
+        // The target can take all of it, with nothing left for the cap: the two slopes are
+        // the budget's −0.5 and the target's 1 times each return.
+        let least = staying(&problem, &x);
+        assert!(
+            (&least.equalities - dvector![-0.5, 1.0]).amax() < 1e-12,
+            "{least:?}"
+        );
+        assert!(least.turnover.unwrap().abs() < 1e-12, "{least:?}");
+        let kkt = kkt::standing(&problem, &x, &least).kkt;
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+    }
+
+    /// The multipliers [`staying`] gives at `x`, once they're checked to meet the problem's
+    /// conditions there.
+    fn least(problem: &Problem, x: &DVector<f64>) -> Multipliers {
+        let multipliers = staying(problem, x);
+        let kkt = kkt::standing(problem, x, &multipliers).kkt;
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        multipliers
+    }
+
+    #[test]
+    fn a_cap_of_zero_is_priced_by_the_least_multiplier_of_all() {
+        // Where the budget alone pushes on the weights and one multiplier does, the program
+        // finds the closed form's: without costs, and with costs that hold part of it.
+        let (plain, unit) = (([1.0, 3.0], [0.0; 2]), ([0.0; 2], [1.0; 2]));
+        for (costs, expected) in [([0.0; 2], (1.0, 0.5)), ([0.2, 0.4], (0.9, 0.2))] {
+            let (problem, x) = held(plain, costs, unit, [0.5, 0.5]);
+            let multipliers = least(&problem, &x);
+            let (budget, cap) = (multipliers.equalities[0], multipliers.turnover.unwrap());
+            assert!((budget - expected.0).abs() < 1e-12, "{multipliers:?}");
+            assert!((cap - expected.1).abs() < 1e-12, "{multipliers:?}");
+        }
+        // And where a bound holds what the cap would, the cap has nothing to hold.
+        let pulled = held(([1.0, 3.0], [-2.0, 0.0]), [0.0; 2], unit, [1.0, 0.0]);
+        assert_eq!(least(&pulled.0, &pulled.1).turnover, Some(0.0));
+
+        // Variances of 1, 1 and 4 at (0.2, 0.6, 0.2), where the slopes are 0.2, 0.6 and 0.8.
+        let x = dvector![0.2, 0.6, 0.2];
+        let posed = |equalities: Equalities, rows: Option<crate::problem::Rows>| {
+            let q = DMatrix::from_diagonal(&dvector![1.0, 1.0, 4.0]);
+            let mut objective = Objective::quadratic(q, DVector::zeros(3));
+            objective.kinks = Some(Kinks::free(x.clone()));
+            let mut constraints =
+                Constraints::bounds(DVector::zeros(3), DVector::from_element(3, 1.0));
+            constraints.equalities = equalities;
+            if let Some(rows) = rows {
+                constraints.rows = rows;
+            }
+            constraints.turnover = Some(0.0);
+            Problem::new(objective, constraints)
+        };
+        // By the budget alone, its multiplier is halfway between the largest and the smallest,
+        // 0.3 from either.
+        let budget = posed(Equalities::budget(3), None);
+        assert!((least(&budget, &x).turnover.unwrap() - 0.3).abs() < 1e-12);
+        // A target return they meet, at returns of 0, 1 and 2, takes what it can: 0.25 for
+        // the budget and 0.3 for the target leave each slope 0.05 from them, which is what a
+        // first unit of turnover would gain there, moving weight from B to A and C alike.
+        let targeted = posed(
+            Equalities::target_return(&dvector![0.0, 1.0, 2.0], 1.0),
+            None,
+        );
+        let multipliers = least(&targeted, &x);
+        assert!((&multipliers.equalities - dvector![0.25, 0.3]).amax() < 1e-12);
+        assert!((multipliers.turnover.unwrap() - 0.05).abs() < 1e-12);
+        let closed = staying_on_the_budget(&targeted, &x).turnover.unwrap();
+        assert!((closed - 0.3).abs() < 1e-12);
+        // And so does a group at its limit: with A and B capped at 0.8 together, the second
+        // of two groups, weight can't move in from C, so the cap only keeps it from B to A,
+        // whose slopes are 0.2 either side of halfway. The group's multiplier pushes down,
+        // and the first group's, which doesn't hold, is none.
+        let rows = crate::problem::Rows {
+            a: dmatrix![0.0, 1.0; 0.0, 1.0; 1.0, 0.0],
+            lower: dvector![f64::NEG_INFINITY, f64::NEG_INFINITY],
+            upper: dvector![0.9, 0.8],
+            origins: vec![Origin::Group(0), Origin::Group(1)],
+        };
+        let grouped = posed(Equalities::budget(3), Some(rows));
+        let multipliers = least(&grouped, &x);
+        assert!((multipliers.turnover.unwrap() - 0.2).abs() < 1e-12);
+        assert_eq!(multipliers.rows[0], 0.0);
+        assert!(multipliers.rows[1] < 0.0, "{multipliers:?}");
+        let closed = staying_on_the_budget(&grouped, &x).turnover.unwrap();
+        assert!((closed - 0.3).abs() < 1e-12);
     }
 }
