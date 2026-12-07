@@ -2021,6 +2021,85 @@ mod tests {
     }
 
     #[test]
+    fn optima_with_costs_and_a_turnover_cap_meet_the_optimality_conditions() {
+        // As above, with a cost on moving each variable from a point within every limit,
+        // where the solve starts, and for half of the problems a cap on the turnover from it.
+        // The conditions are checked by the multipliers the solver ends with, the cap's among
+        // them. Q has full rank, so the turnover falls continuously as the cap's multiplier
+        // rises, and the search for it lands on the cap.
+        let mut rng = SplitMix64::new(0x6b69_6e6b);
+        let mut uniform = || rng.uniform();
+        let (mut costly, mut binding) = (0, 0);
+        for case in 0..300 {
+            let n = 2 + case % 6;
+            let size = 10f64.powi((case % 5) as i32 - 2);
+            let scale = 10f64.powi((case % 7) as i32 - 3);
+            let factors = DMatrix::from_fn(n, n, |_, _| 2.0 * uniform() - 1.0);
+            let q = (&factors * factors.transpose() + DMatrix::identity(n, n) * 0.1) * scale;
+            let c = DVector::from_fn(n, |_, _| (2.0 * uniform() - 1.0) * scale * size);
+            let inside = DVector::from_fn(n, |_, _| uniform() * size);
+            let lower = DVector::from_fn(n, |i, _| match uniform() {
+                u if u < 0.2 => f64::NEG_INFINITY,
+                u => inside[i] - u * size,
+            });
+            let upper = DVector::from_fn(n, |i, _| match uniform() {
+                u if u < 0.2 => f64::INFINITY,
+                u => inside[i] + u * size,
+            });
+            let e = DMatrix::from_element(n, 1, 1.0);
+            let b = e.tr_mul(&inside);
+            let r = case % 3;
+            let a = DMatrix::from_fn(n, r, |_, _| 2.0 * uniform() - 1.0);
+            let sums = a.tr_mul(&inside);
+            let row_lower = DVector::from_fn(r, |j, _| match uniform() {
+                u if u < 0.25 => f64::NEG_INFINITY,
+                u => sums[j] - u * size,
+            });
+            let row_upper = DVector::from_fn(r, |j, _| match uniform() {
+                u if u < 0.25 => f64::INFINITY,
+                u => sums[j] + u * size,
+            });
+            let bounds = with_rows(Bounds::new(lower, upper), a, row_lower, row_upper);
+            // Three in ten variables move for free, and the rest at a cost on the scale of
+            // the objective's slope.
+            let slopes = DVector::from_fn(n, |_, _| match uniform() {
+                u if u < 0.3 => 0.0,
+                u => u * scale * size,
+            });
+            let cap = (case % 2 == 0).then(|| 0.2 * uniform() * size * n as f64);
+
+            let mut constraints = crate::constraints::bounds::constraints(&bounds);
+            constraints.equalities = Equalities {
+                e,
+                b,
+                origins: vec![Origin::Formulation],
+            };
+            constraints.turnover = cap;
+            let mut objective = Objective::quadratic(q, c);
+            objective.kinks = Some(Kinks {
+                at: inside.clone(),
+                slopes,
+            });
+            let problem = Problem::new(objective, constraints);
+            let Solved { x, multipliers } = solve(&problem, inside.clone(), &mut Steps::default())
+                .unwrap_or_else(|error| panic!("case {case}: {error:?}"));
+            let residuals = crate::kkt::residuals(&problem, &x, &multipliers);
+            assert!(
+                residuals.within_tolerance(),
+                "case {case}: {residuals:?} with {multipliers:?} at {x:?}"
+            );
+            costly += usize::from((&x - &inside).amax() > 0.0);
+            binding += usize::from(multipliers.turnover.is_some_and(|theta| theta > 0.0));
+        }
+        // Most of them move from where they started, and the cap binds on a good share of
+        // the half that have one.
+        assert!(
+            costly > 200 && binding > 50,
+            "{costly} moved, {binding} bound"
+        );
+    }
+
+    #[test]
     fn a_slack_is_scaled_by_its_smallest_member_per_unit() {
         let scales = [0.1, 0.2, 0.3];
         // min(0.1 / 1, 0.3 / 2).
