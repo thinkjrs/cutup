@@ -40,6 +40,10 @@ All notable changes to this project are documented here. The format follows
   at. The cutting planes return their last program's multipliers, and Newton's method the
   decrement it stops at. Each solver counts its steps as it goes: the active set's iterations,
   the simplex method's pivots and Newton's iterations. No result changes.
+- **The optimality conditions are checked over the problem form,** inside the crate, by the
+  multipliers a solver ends with: one check for the active set's problems, with their costs
+  and their turnover cap, and for the simplex method's. It's compiled with the crate, where
+  it was the tests' alone, for reports to take their residuals from. No result changes.
 
 ## [1.0.5] - 2026-12-06
 
