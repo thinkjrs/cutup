@@ -367,9 +367,10 @@ The layers:
 
 7. **Methods.** Today's method types stay, as shorthands that compile to the same problems.
    A new `MeanRisk` covers the matrix. Golden tests prove the shorthands' bits don't move.
-8. **Reports.** `allocate_with_report` returns the weights with the status, the objective,
-   the iterations, KKT residuals, the shadow price of each binding constraint by name,
-   warnings (fewer periods than assets, weights at their bounds) and timings.
+8. **Reports.** `data.run(&method).report()` returns the weights with the status, the
+   objective, the iterations by solver, KKT residuals, the shadow price of each binding
+   constraint by name, and warnings (too few periods, an optimum that isn't unique). Timings
+   come with 1.3.0's clock.
 
 A sketch of the additions. The names are placeholders for their RFCs.
 
@@ -384,9 +385,9 @@ let w = data.allocate(
 )?;
 let frontier = data.frontier(&MeanRisk::minimize(Risk::Mad), 50)?;
 
-// Certificates and shadow prices.
-let report = data.allocate_with_report(&MinVariance::default().bounds(bounds))?;
-let cost_of_cap = report.shadow_price("group A")?;
+// Certificates and shadow prices, as RFCs 0001 and 0002 settled them.
+let report = data.run(&MinVariance::default().bounds(bounds)).report()?;
+let cost_of_cap = report.shadow_price(&Constraint::group_upper("A"));
 
 // Limits for input you don't control.
 let w = data.allocate_with(&method, &Limits::default().max_iterations(10_000).cancel_on(&flag))?;
@@ -645,11 +646,11 @@ As built:
 
 The first feature on the core, and what services and model-risk reviewers ask for first.
 
-- **Reports:** `allocate_with_report` returns the weights with the status, the objective, the
-  iterations, KKT residuals, the active constraints, the shadow price of each binding
-  constraint by name, warnings and timings.
-- **Names for constraints:** groups and linear rows take optional names, so a shadow price
-  has one.
+- **Reports:** `data.run(&method).report()` returns the weights with the status, the
+  objective, the iterations by solver, KKT residuals, the binding constraints, the shadow
+  price of each by name, and warnings. [RFC 0002](rfcs/0002-reports.md) has the API.
+- **Names for constraints:** every constraint gets an identity, and groups take optional
+  names, so a shadow price has one. [RFC 0001](rfcs/0001-constraint-names.md) has the API.
 
 Verified: KKT checks after every solve in the tests; shadow prices against finite
 differences and HiGHS's duals.
@@ -658,10 +659,12 @@ Done when every QP and LP method returns a report with a certificate.
 
 Tasks:
 
-- **Names for constraints (S).** Optional names on groups and rows, in serde and the
-  TypeScript types, carried into reports and errors.
-- **Reports (M).** `allocate_with_report`: status, objective, iterations, KKT residuals, active
-  constraints, shadow prices by name, warnings and timings, with serde and TypeScript types.
+- **Names for constraints (S).** `Constraint`, and optional names on groups, in serde and the
+  TypeScript types, carried into reports and errors. Linear rows take theirs in 1.8.0.
+- **Reports (M).** The run builder and `Report`: status, objective, iterations by solver, KKT
+  residuals, binding constraints, shadow prices by name and warnings, with serde and
+  TypeScript types. `MaxSharpe` and `MaxDiversification` report KKT only, and timings wait for
+  1.3.0's clock.
 - **Shadow prices verified (S).** Against HiGHS's duals for LPs and finite differences for QPs,
   in the reference suite.
 - **Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev, getting
