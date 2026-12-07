@@ -264,7 +264,12 @@ pub(crate) fn rebalance_to_target(
         },
     ) = match bounds {
         Some(bounds) => {
-            let problem = ReturnRange::target_problem(&mu, bounds.resolve(labels)?, target)?;
+            let problem = ReturnRange::target_problem(
+                &mu,
+                bounds.resolve(labels)?,
+                target,
+                &mut Steps::default(),
+            )?;
             (cov()?, problem)
         }
         None => {

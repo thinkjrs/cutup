@@ -62,7 +62,10 @@ impl Portfolios {
             }
             Some(target) => {
                 let mu = data.returns.row_mean().transpose();
-                Some((ReturnRange::new(&mu, &bounds)?.reachable(target)?, mu))
+                Some((
+                    ReturnRange::new(&mu, &bounds, &mut Steps::default())?.reachable(target)?,
+                    mu,
+                ))
             }
             None => {
                 feasible_start(&bounds, &mut Steps::default())?;

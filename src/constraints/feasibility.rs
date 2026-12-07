@@ -125,11 +125,12 @@ impl Program {
         mu: &DVector<f64>,
         bounds: &active_set::Bounds,
         highest: bool,
+        steps: &mut Steps,
     ) -> Result<End, CutupError> {
         let (n, columns) = (mu.len(), self.a.ncols());
         let sign = if highest { -1.0 } else { 1.0 };
         let cost = DVector::from_fn(columns, |j, _| if j < n { sign * mu[j] } else { 0.0 });
-        let Outcome::Optimal(solution) = self.solve(&cost, &mut Steps::default())? else {
+        let Outcome::Optimal(solution) = self.solve(&cost, steps)? else {
             return Err(CutupError::InfeasibleGroups { group: None });
         };
         let x = &solution.x;
@@ -267,14 +268,19 @@ pub(super) enum Ends {
 
 impl ReturnRange {
     /// [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every group.
-    pub(crate) fn new(mu: &DVector<f64>, bounds: &active_set::Bounds) -> Result<Self, CutupError> {
+    /// With groups, the simplex method's pivots to each end count in `steps`.
+    pub(crate) fn new(
+        mu: &DVector<f64>,
+        bounds: &active_set::Bounds,
+        steps: &mut Steps,
+    ) -> Result<Self, CutupError> {
         if bounds.rows.a.ncols() == 0 {
             return Ok(ReturnRange::filled(mu, bounds));
         }
         let program = Program::new(bounds, None);
         let (low, high) = (
-            program.end(mu, bounds, false)?,
-            program.end(mu, bounds, true)?,
+            program.end(mu, bounds, false, steps)?,
+            program.end(mu, bounds, true, steps)?,
         );
         Ok(ReturnRange {
             lowest: low.value,
@@ -401,13 +407,14 @@ impl ReturnRange {
     /// Without groups, those fill the bounds in order of expected return, so every asset but
     /// those tied at the margin is fixed, and a start inside the range holds only assets next
     /// to each other in expected return. With groups, the face and the start come from the
-    /// simplex method.
+    /// simplex method, whose pivots count in `steps`.
     pub(crate) fn target_problem(
         mu: &DVector<f64>,
         bounds: active_set::Bounds,
         target: f64,
+        steps: &mut Steps,
     ) -> Result<TargetProblem, CutupError> {
-        ReturnRange::new(mu, &bounds)?.problem(mu, bounds, target)
+        ReturnRange::new(mu, &bounds, steps)?.problem(mu, bounds, target, steps)
     }
 
     /// [`ReturnRange::target_problem`] on this range, which `mu` and `bounds` built, so that a
@@ -417,6 +424,7 @@ impl ReturnRange {
         mu: &DVector<f64>,
         bounds: active_set::Bounds,
         target: f64,
+        steps: &mut Steps,
     ) -> Result<TargetProblem, CutupError> {
         let n = mu.len();
         let target = self.reachable(target)?;
@@ -424,13 +432,13 @@ impl ReturnRange {
             let bounds = self.face(mu, &bounds, target == self.highest);
             return Ok(TargetProblem {
                 equalities: Equalities::budget(n),
-                start: feasible_start(&bounds, &mut Steps::default())?,
+                start: feasible_start(&bounds, steps)?,
                 bounds,
             });
         }
         Ok(TargetProblem {
             equalities: Equalities::target_return(mu, target),
-            start: self.start(mu, &bounds, target)?,
+            start: self.start(mu, &bounds, target, steps)?,
             bounds,
         })
     }
@@ -451,6 +459,7 @@ impl ReturnRange {
         mu: &DVector<f64>,
         bounds: &active_set::Bounds,
         target: f64,
+        steps: &mut Steps,
     ) -> Result<DVector<f64>, CutupError> {
         let Ends::Filled {
             descending,
@@ -460,7 +469,7 @@ impl ReturnRange {
         else {
             // The target is inside the range, so some portfolio reaches it.
             return Program::new(bounds, Some((mu, target)))
-                .vertex(mu.len(), &mut Steps::default())?
+                .vertex(mu.len(), steps)?
                 .ok_or(CutupError::NotConverged);
         };
         // Divided by the largest in magnitude, so that no sum below can overflow. The target

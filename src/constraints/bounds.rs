@@ -805,7 +805,7 @@ mod tests {
         // From 0 to 1. The top's portfolio earns 1, and the next asset 0, so its rounding is
         // 1e-12: a target exactly that far inside snaps to it. The bottom's earns exactly 0,
         // but a target just above it moves weight into the asset earning 1, so it's 1e-12 too.
-        let range = ReturnRange::new(&dvector![0.0, 1.0], &unit).unwrap();
+        let range = ReturnRange::new(&dvector![0.0, 1.0], &unit, &mut Steps::default()).unwrap();
         assert_eq!(range.reachable(1.0 - 1e-12), Ok(1.0));
         assert_eq!(range.reachable(1.0 - 2e-12), Ok(1.0 - 2e-12));
         assert_eq!(range.reachable(1.0 + 1e-12), Ok(1.0));
@@ -817,10 +817,15 @@ mod tests {
         // With no asset left to move into, as when the bounds hold every asset at its cap,
         // only the end's own terms count.
         let full = active_set::Bounds::new(dvector![0.0, 0.0], dvector![0.5, 0.5]);
-        let range = ReturnRange::new(&dvector![1.0, 3.0], &full).unwrap();
+        let range = ReturnRange::new(&dvector![1.0, 3.0], &full, &mut Steps::default()).unwrap();
         assert_eq!(range.tolerances, (2e-12, 2e-12));
         // In a range within rounding, a target goes to the nearer end, and halfway to the top.
-        let narrow = ReturnRange::new(&dvector![1.0, 1.0 + 4.0 * f64::EPSILON], &unit).unwrap();
+        let narrow = ReturnRange::new(
+            &dvector![1.0, 1.0 + 4.0 * f64::EPSILON],
+            &unit,
+            &mut Steps::default(),
+        )
+        .unwrap();
         assert_eq!(narrow.reachable(1.0 + f64::EPSILON), Ok(1.0));
         assert_eq!(
             narrow.reachable(1.0 + 3.0 * f64::EPSILON),
@@ -838,7 +843,7 @@ mod tests {
         // The top holds only the second asset, so the first's −1e6 doesn't widen its rounding,
         // 2e-14. The bottom holds the first, so its rounding is 1e-6.
         let mu = dvector![-1e6, 0.02, 0.02 - 5e-7];
-        let range = ReturnRange::new(&mu, &unit).unwrap();
+        let range = ReturnRange::new(&mu, &unit, &mut Steps::default()).unwrap();
         assert_eq!(range.reachable(0.02 - 1e-7), Ok(0.02 - 1e-7));
         assert_eq!(range.reachable(0.02 - 1e-14), Ok(0.02));
         assert_eq!(range.reachable(-1e6 + 5e-7), Ok(-1e6));
@@ -850,7 +855,8 @@ mod tests {
     /// The start [`ReturnRange::target_problem`] gives for `target`, checked to be within the
     /// bounds, sum to 1 and reach the target.
     fn start(mu: &DVector<f64>, bounds: &active_set::Bounds, target: f64) -> DVector<f64> {
-        let problem = ReturnRange::target_problem(mu, bounds.clone(), target).unwrap();
+        let problem =
+            ReturnRange::target_problem(mu, bounds.clone(), target, &mut Steps::default()).unwrap();
         let w = problem.start;
         assert!((w.sum() - 1.0).abs() <= 1e-15, "{w:?}");
         assert!((0..w.len()).all(|i| bounds.lower[i] <= w[i] && w[i] <= bounds.upper[i]));
@@ -1075,7 +1081,9 @@ mod tests {
         let budget = vec![Origin::Budget];
         let both = vec![Origin::Budget, Origin::TargetReturn];
         for (target, origins) in [(0.1, &budget), (0.3, &budget), (0.2, &both)] {
-            let problem = ReturnRange::target_problem(&mu, unit.clone(), target).unwrap();
+            let problem =
+                ReturnRange::target_problem(&mu, unit.clone(), target, &mut Steps::default())
+                    .unwrap();
             assert_eq!(&problem.equalities.origins, origins, "{target}");
             assert_eq!(problem.equalities.e.ncols(), origins.len(), "{target}");
         }
@@ -1618,7 +1626,7 @@ mod tests {
             .resolve(&three())
             .unwrap();
         let mu = dvector![1.0, 2.0, 3.0];
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         assert_eq!((range.lowest, range.highest), (1.0, 2.5));
         // 1e-12 of each end's Σ|μᵢwᵢ| and of the next asset a target inside moves into: A
         // from the top, and from the bottom B, whose reduced cost is the least.
@@ -1652,7 +1660,12 @@ mod tests {
         let mu = [0.0002, 0.0002, 0.0001];
         let grouped = WeightBounds::default().group([0], 0.0, 0.6);
         let bounds = grouped.resolve(allocator.labels()).unwrap();
-        let range = ReturnRange::new(&DVector::from_row_slice(&mu), &bounds).unwrap();
+        let range = ReturnRange::new(
+            &DVector::from_row_slice(&mu),
+            &bounds,
+            &mut Steps::default(),
+        )
+        .unwrap();
         let top = range.face(&DVector::from_row_slice(&mu), &bounds, true);
         assert_eq!(
             (top.rows.lower[0], top.rows.upper[0]),
@@ -1679,7 +1692,12 @@ mod tests {
             .group(["A", "B"], 0.3, 1.0)
             .resolve(&four)
             .unwrap();
-        let range = ReturnRange::new(&dvector![1.0, 2.0, 3.0, 3.5], &bounds).unwrap();
+        let range = ReturnRange::new(
+            &dvector![1.0, 2.0, 3.0, 3.5],
+            &bounds,
+            &mut Steps::default(),
+        )
+        .unwrap();
         assert!((range.highest - 2.9).abs() < 1e-15);
         assert!(
             (range.tolerances.1 - 3.9e-12).abs() < 1e-24,
@@ -1697,7 +1715,7 @@ mod tests {
             .resolve(&three())
             .unwrap();
         let mu = dvector![1.0, 2.0, 3.0];
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         assert!((range.highest - 2.4).abs() < 1e-15);
         assert!(
             (range.tolerances.1 - 3.4e-12).abs() < 1e-24,
@@ -1713,13 +1731,47 @@ mod tests {
             .resolve(&three())
             .unwrap();
         let mu = dvector![1.0, 2.0, 3.0];
-        let problem = ReturnRange::target_problem(&mu, bounds.clone(), 2.1).unwrap();
+        let problem =
+            ReturnRange::target_problem(&mu, bounds.clone(), 2.1, &mut Steps::default()).unwrap();
         assert_eq!(problem.equalities.e.ncols(), 2);
         assert!((mu.dot(&problem.start) - 2.1).abs() < 1e-15);
         assert!(meets(&bounds, &problem.start, 1e-15));
         // At the top, the face, with only the budget.
-        let top = ReturnRange::target_problem(&mu, bounds, 2.6).unwrap();
+        let top = ReturnRange::target_problem(&mu, bounds, 2.6, &mut Steps::default()).unwrap();
         assert_eq!(top.equalities.e.ncols(), 1);
+    }
+
+    #[test]
+    fn test_the_ranges_programs_count_their_pivots() {
+        // With a group, each end of the range comes from the simplex method, and so does a
+        // start inside it, or at an end the start on its face.
+        let bounds = WeightBounds::uniform(0.0, 0.6)
+            .group(["A", "B"], 0.0, 0.7)
+            .resolve(&three())
+            .unwrap();
+        let mu = dvector![1.0, 2.0, 3.0];
+        let mut steps = Steps::default();
+        let range = ReturnRange::new(&mu, &bounds, &mut steps).unwrap();
+        let ends = steps.simplex;
+        assert!(ends > 0, "{steps:?}");
+        range.problem(&mu, bounds.clone(), 2.1, &mut steps).unwrap();
+        let inside = steps.simplex;
+        assert!(inside > ends, "{steps:?}");
+        range.problem(&mu, bounds.clone(), 2.6, &mut steps).unwrap();
+        assert!(steps.simplex > inside, "{steps:?}");
+        assert_eq!((steps.active_set, steps.newton), (0, 0));
+        // A target's problem counts its range's ends and its own start.
+        let mut all = Steps::default();
+        ReturnRange::target_problem(&mu, bounds, 2.1, &mut all).unwrap();
+        assert_eq!(all.simplex, inside);
+        // Without groups the ends are filled in order of expected return, and a start is laid
+        // along them: no program is solved.
+        let plain = WeightBounds::uniform(0.0, 0.6).resolve(&three()).unwrap();
+        let mut steps = Steps::default();
+        ReturnRange::target_problem(&mu, plain.clone(), 2.1, &mut steps).unwrap();
+        let top = ReturnRange::target_problem(&mu, plain, 2.6, &mut steps).unwrap();
+        assert_eq!(top.equalities.e.ncols(), 1);
+        assert_eq!(steps, Steps::default());
     }
 
     #[test]
@@ -1739,7 +1791,7 @@ mod tests {
         );
         let mu = dvector![1.0, 2.0, 3.0, 4.0];
         assert_eq!(
-            ReturnRange::target_problem(&mu, bounds, 2.5).err(),
+            ReturnRange::target_problem(&mu, bounds, 2.5, &mut Steps::default()).err(),
             Some(infeasible)
         );
     }
@@ -1923,7 +1975,7 @@ mod tests {
         // target there, would then be a hair past the cap.
         let bounds = active_set::Bounds::new(dvector![0.195, 0.0], dvector![0.751, 1.0]);
         let mu = dvector![0.002, 0.001];
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         let Ends::Filled { weights, .. } = &range.ends else {
             panic!("no groups, so the ends are filled");
         };
@@ -1946,7 +1998,7 @@ mod tests {
         // above the bottom moves weight into.
         let bounds = active_set::Bounds::new(dvector![0.0, 0.011, 0.0], dvector![1.0, 0.056, 1.0]);
         let mu = dvector![616.5, -0.001, 0.0];
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         let Ends::Filled { weights, .. } = &range.ends else {
             panic!("no groups, so the ends are filled");
         };
@@ -1969,7 +2021,7 @@ mod tests {
                 0.02 - 0.001 * i as f64
             }
         });
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         let Ends::Filled {
             weights, margins, ..
         } = &range.ends
@@ -2003,7 +2055,7 @@ mod tests {
         let mu = dvector![0.03, 0.02, 0.01];
         let margin = |left: f64| {
             let bounds = active_set::Bounds::new(DVector::zeros(3), dvector![0.5, 0.5 - left, 1.0]);
-            let range = ReturnRange::new(&mu, &bounds).unwrap();
+            let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
             let Ends::Filled {
                 weights, margins, ..
             } = &range.ends

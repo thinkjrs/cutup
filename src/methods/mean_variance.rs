@@ -701,7 +701,7 @@ impl Returns {
             }
         };
         // An unreachable target is rejected before the covariance is built.
-        let problem = ReturnRange::target_problem(&mu, bounds, target)?;
+        let problem = ReturnRange::target_problem(&mu, bounds, target, steps)?;
         let cov = self.adjusted_covariance(covariance)?;
         let least = variance::least(&cov, problem.constraints());
         let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
@@ -808,7 +808,7 @@ impl Returns {
         let (minimum, range) = match &bounds {
             Some(bounds) => (
                 bounded_min_variance(&cov, bounds)?,
-                Some(ReturnRange::new(&mu, bounds)?),
+                Some(ReturnRange::new(&mu, bounds, &mut Steps::default())?),
             ),
             None => (min_variance(&cov)?, None),
         };
@@ -1134,9 +1134,9 @@ fn bounded_target_return(
     range: &ReturnRange,
     target: f64,
 ) -> Result<DVector<f64>, CutupError> {
-    let problem = range.problem(mu, bounds.clone(), target)?;
-    let least = variance::least(cov, problem.constraints());
     let steps = &mut Steps::default();
+    let problem = range.problem(mu, bounds.clone(), target, steps)?;
+    let least = variance::least(cov, problem.constraints());
     let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
     Ok(DVector::from_vec(weights))
 }
@@ -1279,7 +1279,7 @@ fn target_volatility_search(
     // From here, the target with that rounding.
     let target = (target_variance + rounding).sqrt();
     // Once, rather than at every target the search below solves at.
-    let range = ReturnRange::new(mu, bounds)?;
+    let range = ReturnRange::new(mu, bounds, &mut Steps::default())?;
     let solves = std::cell::Cell::new(0);
     let at = |rho: f64| {
         solves.set(solves.get() + 1);
@@ -2024,10 +2024,13 @@ mod tests {
                 .allocate(&MinVariance::default().bounds(bounds.clone()))
                 .unwrap(),
         );
-        let highest =
-            ReturnRange::new(&sample_mean(&data), &bounds.resolve(data.labels()).unwrap())
-                .unwrap()
-                .highest();
+        let highest = ReturnRange::new(
+            &sample_mean(&data),
+            &bounds.resolve(data.labels()).unwrap(),
+            &mut Steps::default(),
+        )
+        .unwrap()
+        .highest();
         let top = data
             .allocate(&MeanVariance::target_return(highest).bounds(bounds.clone()))
             .unwrap();
@@ -2246,7 +2249,7 @@ mod tests {
         let mu = sample_mean(&data);
         // The volatilities at the frontier's ends, in the covariance's own units.
         let risk = Risk::new(&cov).unwrap();
-        let range = ReturnRange::new(&mu, &bounds).unwrap();
+        let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
         let top = bounded_target_return(&cov, &mu, &bounds, &range, range.highest()).unwrap();
         let minimum = bounded_min_variance(&cov, &bounds).unwrap();
         let (floor, ceiling) = (
@@ -2473,9 +2476,13 @@ mod tests {
         let method = MeanVariance::risk_aversion(1.0).bounds(bounds.clone());
         let frontier = data.frontier(&method, 5).unwrap();
         assert_frontier(&data, &method, &frontier);
-        let highest = ReturnRange::new(&mu, &bounds.resolve(data.labels()).unwrap())
-            .unwrap()
-            .highest();
+        let highest = ReturnRange::new(
+            &mu,
+            &bounds.resolve(data.labels()).unwrap(),
+            &mut Steps::default(),
+        )
+        .unwrap()
+        .highest();
         assert!((frontier[4].expected_return() - highest).abs() <= 4.0 * f64::EPSILON * mu.amax());
         for point in &frontier {
             assert!(point.weights().iter().all(|&w| (0.05..=0.3).contains(&w)));
