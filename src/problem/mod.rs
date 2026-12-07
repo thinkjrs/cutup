@@ -13,8 +13,8 @@
 //! where every part but the linear term `cᵀx` and the bounds is optional: the [`Objective`] and
 //! the [`Constraints`]. Each constraint's coefficients are a column of its matrix, with a row
 //! per variable, and each equality and row says what it stands for, its [`Origin`], so that its
-//! multiplier can be reported. A convex function a solver builds from linear pieces comes from
-//! [`Cuts`] instead.
+//! multiplier can be reported: a solver hands those back as the problem's [`Multipliers`]. A
+//! convex function a solver builds from linear pieces comes from [`Cuts`] instead.
 //!
 //! The parts are for different solvers: the quadratic form, the kinks, the rows and the
 //! turnover cap for the active set; a linear objective with equalities and bounds for the
@@ -28,10 +28,12 @@
 
 mod constraints;
 mod cuts;
+mod multipliers;
 mod objective;
 
 pub(crate) use constraints::{Constraints, Equalities, Origin, Rows};
 pub(crate) use cuts::{Cut, Cuts};
+pub(crate) use multipliers::Multipliers;
 pub(crate) use objective::{Kinks, Objective};
 
 /// An objective, and the constraints its minimum is within.
