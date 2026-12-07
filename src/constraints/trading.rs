@@ -309,7 +309,7 @@ fn staying(problem: &Problem, x: &DVector<f64>) -> Multipliers {
 fn least_staying(problem: &Problem, x: &DVector<f64>) -> Option<Multipliers> {
     let (objective, constraints) = (&problem.objective, &problem.constraints);
     let (e, a) = (&constraints.equalities.e, &constraints.rows.a);
-    let (n, k, r) = (x.len(), e.ncols(), a.ncols());
+    let (k, r) = (e.ncols(), a.ncols());
     // Which bounds and rows hold, as the check of the conditions reads them.
     let none = Multipliers {
         equalities: DVector::zeros(k),
@@ -330,8 +330,8 @@ fn least_staying(problem: &Problem, x: &DVector<f64>) -> Option<Multipliers> {
     // Each condition: its weight, and 1 for "at least `gᵢ − κᵢ − θ`" or −1 for "at most
     // `gᵢ + κᵢ + θ`".
     let mut conditions = Vec::new();
-    for i in 0..n {
-        let side = standing.bounds[i].map(|(side, _)| side);
+    for (i, held) in standing.bounds.iter().enumerate() {
+        let side = held.map(|(side, _)| side);
         if !matches!(side, Some(Held::Lower | Held::Both)) {
             conditions.push((i, 1.0));
         }
