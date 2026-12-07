@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-06
+
+Every method builds its problem in the problem form and the solvers solve it directly, with
+the risk measures and the constraints in modules of their own, and the old paths to the
+solvers removed. No change to the public API and no change to any method's results.
+
 ### Changed
 
 - **The constraints move to `constraints/`,** inside the crate: `WeightBounds` and their
@@ -1447,7 +1453,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.4...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.5...HEAD
+[1.0.5]: https://github.com/thinkjrs/cutup/compare/1.0.4...1.0.5
 [1.0.4]: https://github.com/thinkjrs/cutup/compare/1.0.3...1.0.4
 [1.0.3]: https://github.com/thinkjrs/cutup/compare/1.0.2...1.0.3
 [1.0.2]: https://github.com/thinkjrs/cutup/compare/1.0.1...1.0.2
