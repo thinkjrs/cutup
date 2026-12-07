@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-03 · Current release: 1.0.4
+Status: agreed · Last updated: 2026-12-06 · Current release: 1.0.5
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -605,6 +605,41 @@ Tasks:
   with the golden corpus unchanged after each.
 - **Scenario methods on the core (M).** `MinCvar`, `MinMad` and `MinCdar` the same way.
 - **Release.**
+
+As built:
+
+- **The constraints (#118):** `constraints/`, with `bounds.rs`, `feasibility.rs` and
+  `trading.rs`. Resolved bounds give their part of the problem form, each group's row labeled
+  as that group.
+- **The measures (#119):** `measures/`, with the tail CVaR and CDaR share, CVaR, the MAD and
+  the mean shortfall, and the drawdowns with CDaR's cuts. Each gives its value, which the
+  statistics report, and the form a method minimizes it in. The variance's quadratic form came
+  with mean-variance (#121); its value stays with the statistics, which scale it to keep it in
+  range, and no measure gives its contributions yet, since nothing calls them before 1.1.0.
+- **The methods (#120 to #123):** min variance, mean-variance (its frontier and target
+  volatility too), long-only max Sharpe and max diversification build their problems, and the
+  active set solves them directly, long-short by its equality-constrained solve. Rebalancing
+  adds the trading terms: the costs as kinks at the current weights, and the turnover cap. Min
+  CVaR's and min MAD's dual program goes to the simplex method directly. Risk parity and min
+  CDaR had built their problems since 1.0.4, and long-short max Sharpe is a closed form.
+  - **Labels:** the budget, a target return, each group and the turnover cap are labeled as
+    such; a dual program's rows and other rows a formulation adds, as the formulation's.
+  - **The bits:** each problem's linear term is the exact negation of the one the old path
+    passed, since the active set negates it, so min variance's is `−0`. A test checks that sign,
+    which no result shows.
+- **The old paths (#124):** the feasibility and trading programs build their problems too,
+  `qp.rs` is gone, and `lp.rs` only states the tests' programs. `Problem::check` still has no
+  caller: each method checks its inputs before it builds its problem, as it did before.
+- **The release's checks:**
+  - the public API against 1.0.4, with every feature and with none: no change;
+  - the golden corpus on macOS, wasm, and x86_64 under Rosetta at every PR: no change;
+  - the properties three times at 50,000 cases: the first found the statistics' expected return
+    held to the means' rounding, too tight where two assets' means cancel, which 1.0.4 fails
+    the same way. #125 measures it against the returns', and all three runs pass;
+  - mutation: the same 41 missed of 3,354 viable as 1.0.4, each where its code moved, and the
+    32 new viable mutants all caught;
+  - fuzzing: four targets for 30 minutes each, 37.9 million inputs between them, and no
+    crash.
 
 ### 1.1.0: reports and shadow prices
 
