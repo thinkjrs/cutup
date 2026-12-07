@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn anything_but_a_kinds_own_object_is_rejected() {
+    fn a_constraint_reads_from_its_kinds_own_fields_alone() {
         let read = |json: serde_json::Value| serde_json::from_value::<Constraint>(json);
         // No kind, an unknown one, and a field no kind has.
         for json in [
