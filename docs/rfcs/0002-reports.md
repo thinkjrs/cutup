@@ -236,9 +236,14 @@ Settled with them, since the code can't leave them open:
   the report restates what it ends with as multipliers of the target's own problem: the least
   on the target that gives each bound the face held the sign of its own limit.
 - **A turnover cap of 0 is certified without a solve.** It leaves the current weights, where
-  `allocate` solves nothing, so a report finds the multipliers itself: the budget's, and the
-  least on the cap that holds every weight where it is, with a bound taking what's past it on
-  its own side. That's what a first unit of turnover would gain.
+  `allocate` solves nothing, so a report finds the multipliers itself, by a linear program of
+  its own: the least on the cap that holds every weight where it is, over what the budget, a
+  target and the groups that hold can each take, with a bound taking what's past it on its own
+  side. That's what a first unit of turnover would gain.
+- **A target on the return net of costs binds as the floor it is.** The problem form has no
+  row for it, so the solver has it in the objective, as its multiplier times the net return.
+  A report counts what the net return is short of the target by as a violation, lists the
+  target where the net return is at it, and prices it by that multiplier.
 
 ## Plan
 
