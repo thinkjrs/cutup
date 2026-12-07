@@ -21,6 +21,16 @@ All notable changes to this project are documented here. The format follows
   - **In JSON,** a group takes an optional `"name"`, written only for a named group, so every
     payload 1.0 writes reads and writes the same. A constraint is an object with its `kind`
     and its fields. The TypeScript types follow: `name?: string` on a group's limits.
+- **Reports** ([RFC 0002](docs/rfcs/0002-reports.md)).
+  - **`Returns::run(&method)`** starts a run, which ends in `.weights()`, the same as
+    `allocate`, or in `.report()`: a `Report` of the weights with their `Status`, and where a
+    method has them its `Objective`, its `Iterations` by solver, the `Kkt` residuals, the
+    `Binding` constraints with their shadow prices, and `Warning`s.
+  - **`Allocation::solve`** is what a run calls. It has a default, so a method of your own
+    needn't change: its report says `Status::Uncertified`. Equal weight, inverse volatility,
+    inverse variance, HRP and HERC say `Status::Rule`.
+  - **In JSON,** a report is an object of its getters, with what it doesn't have left out,
+    and the TypeScript types follow.
 
 ## [1.0.5] - 2026-12-06
 
