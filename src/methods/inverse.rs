@@ -1,6 +1,6 @@
 //! [`InverseVolatility`] and [`InverseVariance`]: weights by each asset's own risk.
 
-use crate::{Allocation, CutupError, Returns, Weights};
+use crate::{Allocation, Context, CutupError, Returns, Solution, Weights};
 
 /// Inverse volatility weights, `wᵢ ∝ 1 / σᵢ`.
 ///
@@ -47,6 +47,10 @@ impl Allocation for InverseVolatility {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         data.weight_by_variance(|variance| 1.0 / variance.sqrt())
     }
+
+    fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+        Ok(Solution::rule(self.allocate(data)?))
+    }
 }
 
 /// Inverse variance weights, `wᵢ ∝ 1 / σᵢ²`.
@@ -91,6 +95,10 @@ pub struct InverseVariance;
 impl Allocation for InverseVariance {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         data.weight_by_variance(|variance| 1.0 / variance)
+    }
+
+    fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+        Ok(Solution::rule(self.allocate(data)?))
     }
 }
 

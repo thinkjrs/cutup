@@ -181,6 +181,7 @@ mod mad;
 mod measures;
 mod methods;
 mod problem;
+mod report;
 mod returns;
 mod rolling;
 #[cfg(feature = "serde")]
@@ -206,6 +207,9 @@ pub use mad::MinMad;
 pub use methods::{
     EqualWeight, FrontierPoint, Herc, Hrp, InverseVariance, InverseVolatility, MaxDiversification,
     MaxSharpe, MeanVariance, MinVariance, RiskParity,
+};
+pub use report::{
+    Binding, Context, Iterations, Kkt, Objective, Report, Run, Solution, Status, Warning,
 };
 pub use returns::Returns;
 pub use rolling::{Rolling, RollingAllocation, Window};

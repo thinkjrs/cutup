@@ -23,9 +23,7 @@
 use crate::solver::active_set::Bounds;
 use nalgebra::{DMatrix, DVector};
 
-/// The tolerance policy: the largest residual, relative to the size of its terms, that still
-/// counts as rounding. The solvers' own tests of a step, a pivot or a release are within it.
-pub(crate) const TOLERANCE: f64 = 1e-9;
+pub(crate) use crate::report::TOLERANCE;
 
 /// The four residuals of a point, each relative to the size of its terms.
 #[derive(Debug, Clone, Copy, PartialEq)]

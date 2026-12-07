@@ -1,7 +1,9 @@
 //! [`Herc`]: Hierarchical Equal Risk Contribution.
 
 use super::{cluster_variance, inverse_variance_weights, summable};
-use crate::{Allocation, CovarianceConfig, CutupError, Linkage, Returns, Weights, cluster};
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, Linkage, Returns, Solution, Weights, cluster,
+};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -209,6 +211,10 @@ impl Allocation for Herc {
             self.max_clusters,
             &self.covariance,
         )
+    }
+
+    fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+        Ok(Solution::rule(self.allocate(data)?))
     }
 }
 

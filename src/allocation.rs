@@ -1,6 +1,6 @@
 //! The [`Allocation`] trait, which every allocation method implements.
 
-use crate::{CutupError, Returns, Weights};
+use crate::{Context, CutupError, Returns, Solution, Weights};
 
 /// An allocation method: anything that turns [`Returns`] into [`Weights`].
 ///
@@ -88,16 +88,71 @@ pub trait Allocation {
     /// # Ok::<(), cutup::CutupError>(())
     /// ```
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError>;
+
+    /// Computes the weights with what a [`Report`](crate::Report) says of them, for
+    /// [`Returns::run`].
+    ///
+    /// This crate's methods override it. A method of your own needn't: left as it is, it
+    /// returns [`allocate`](Allocation::allocate)'s weights with nothing to certify them, and
+    /// their report's status is [`Status::Uncertified`](crate::Status::Uncertified). Override
+    /// it to pass on the solution of a method you wrap, with `context` as it was handed over.
+    ///
+    /// # Errors
+    ///
+    /// As for [`allocate`](Allocation::allocate).
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cutup::{
+    ///     Allocation, Context, CutupError, InverseVolatility, Returns, Solution, Status, Weights,
+    /// };
+    ///
+    /// /// A method that wraps another: here, one that only passes it through.
+    /// struct Wrapped<A>(A);
+    ///
+    /// impl<A: Allocation> Allocation for Wrapped<A> {
+    ///     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+    ///         self.0.allocate(data)
+    ///     }
+    ///
+    ///     fn solve(
+    ///         &self,
+    ///         data: &Returns,
+    ///         context: &mut Context<'_>,
+    ///     ) -> Result<Solution, CutupError> {
+    ///         self.0.solve(data, context)
+    ///     }
+    /// }
+    ///
+    /// let data = Returns::new(&[[0.01, 0.03], [0.02, 0.01], [0.00, 0.02]])?;
+    /// // It reports as the method it wraps does, where without `solve` it would be uncertified.
+    /// assert_eq!(data.run(&Wrapped(InverseVolatility)).report()?.status(), Status::Rule);
+    /// # Ok::<(), cutup::CutupError>(())
+    /// ```
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A method of the caller's own has no use for the run's options.
+        let _ = context;
+        Ok(Solution::uncertified(self.allocate(data)?))
+    }
 }
 
 impl<A: Allocation + ?Sized> Allocation for &A {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         (**self).allocate(data)
     }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        (**self).solve(data, context)
+    }
 }
 
 impl<A: Allocation + ?Sized> Allocation for Box<A> {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         (**self).allocate(data)
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        (**self).solve(data, context)
     }
 }

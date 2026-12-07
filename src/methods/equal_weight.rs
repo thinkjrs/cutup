@@ -1,6 +1,6 @@
 //! [`EqualWeight`]: `1/n` each.
 
-use crate::{Allocation, CutupError, Returns, Weights};
+use crate::{Allocation, Context, CutupError, Returns, Solution, Weights};
 
 /// Equal weights, `1/n` each. Never fails.
 ///
@@ -29,6 +29,10 @@ impl Allocation for EqualWeight {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         let n = data.returns.ncols();
         Ok(data.weights(vec![1.0 / n as f64; n]))
+    }
+
+    fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+        Ok(Solution::rule(self.allocate(data)?))
     }
 }
 

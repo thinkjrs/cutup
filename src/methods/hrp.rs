@@ -1,7 +1,9 @@
 //! [`Hrp`]: Hierarchical Risk Parity.
 
 use super::{cluster_variance, summable};
-use crate::{Allocation, CovarianceConfig, CutupError, Linkage, Returns, Weights, cluster};
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, Linkage, Returns, Solution, Weights, cluster,
+};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -155,6 +157,10 @@ impl Hrp {
 impl Allocation for Hrp {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         data.hrp(self.linkage, &self.covariance)
+    }
+
+    fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+        Ok(Solution::rule(self.allocate(data)?))
     }
 }
 

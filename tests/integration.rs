@@ -1,7 +1,7 @@
 use cutup::{
-    Allocation, CovarianceConfig, CutupError, EqualWeight, Herc, Hrp, InverseVolatility,
-    MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Returns,
-    RiskParity, WeightBounds, Weights,
+    Allocation, CovarianceConfig, CutupError, EqualWeight, Herc, Hrp, InverseVariance,
+    InverseVolatility, MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad,
+    MinVariance, Returns, RiskParity, WeightBounds, Weights,
 };
 use cutup_testkit::random::SplitMix64;
 #[cfg(target_arch = "wasm32")]
@@ -711,4 +711,106 @@ fn a_target_that_leaves_out_the_one_asset_with_a_return_is_solved() {
         let frontier = data.frontier(&method, 5).unwrap();
         assert_eq!(frontier.len(), 5);
     }
+}
+
+/// A method of every kind, by name: the rules, and each solver's methods, long-only and
+/// long-short, within bounds and a group, and rebalancing from equal weights.
+fn every_kind_of_method(assets: usize) -> Vec<(&'static str, Box<dyn Allocation>)> {
+    let current = vec![1.0 / assets as f64; assets];
+    let within = WeightBounds::uniform(0.0, 0.6).group([0, 1], 0.1, 0.9);
+    vec![
+        ("equal weight", Box::new(EqualWeight)),
+        ("inverse volatility", Box::new(InverseVolatility)),
+        ("inverse variance", Box::new(InverseVariance)),
+        ("hrp", Box::new(Hrp::default())),
+        ("herc", Box::new(Herc::default())),
+        ("min variance", Box::new(MinVariance::default())),
+        (
+            "long-short min variance",
+            Box::new(MinVariance::default().allow_short()),
+        ),
+        (
+            "min variance within bounds",
+            Box::new(MinVariance::default().bounds(within.clone())),
+        ),
+        (
+            "min variance rebalanced",
+            Box::new(
+                MinVariance::default()
+                    .current_weights(current.clone())
+                    .max_turnover(0.2),
+            ),
+        ),
+        ("mean-variance", Box::new(MeanVariance::risk_aversion(50.0))),
+        (
+            "long-short mean-variance",
+            Box::new(MeanVariance::risk_aversion(50.0).allow_short()),
+        ),
+        (
+            "mean-variance at a target return",
+            Box::new(MeanVariance::target_return(0.0005)),
+        ),
+        (
+            "mean-variance at a target volatility",
+            Box::new(MeanVariance::target_volatility(0.05)),
+        ),
+        (
+            "mean-variance with costs",
+            Box::new(
+                MeanVariance::risk_aversion(50.0)
+                    .current_weights(current)
+                    .transaction_costs(0.001),
+            ),
+        ),
+        (
+            "max sharpe",
+            Box::new(MaxSharpe::default().risk_free_rate(-1.0)),
+        ),
+        (
+            "long-short max sharpe",
+            Box::new(MaxSharpe::default().risk_free_rate(-1.0).allow_short()),
+        ),
+        (
+            "max diversification",
+            Box::new(MaxDiversification::default()),
+        ),
+        ("risk parity", Box::new(RiskParity::default())),
+        ("min cvar", Box::new(MinCvar::default())),
+        (
+            "min cvar within bounds",
+            Box::new(MinCvar::default().bounds(within)),
+        ),
+        ("min mad", Box::new(MinMad::default())),
+        ("min cdar", Box::new(MinCdar::default())),
+    ]
+}
+
+#[test]
+fn a_reports_weights_are_allocates_for_every_kind_of_method() {
+    // On returns with a common factor, of a few sizes: to the bit, and where a method fails,
+    // as a target out of reach does, with the same error.
+    let mut solved = 0;
+    for (assets, periods, seed) in [(3, 30, 1), (5, 40, 2), (6, 12, 3), (4, 60, 4)] {
+        let mut rng = SplitMix64::new(seed);
+        let load: Vec<f64> = (0..assets).map(|_| 0.5 + rng.uniform()).collect();
+        let rows: Vec<Vec<f64>> = (0..periods)
+            .map(|_| {
+                let factor = 0.04 * rng.uniform() - 0.02;
+                (0..assets)
+                    .map(|i| load[i] * factor + 0.03 * (rng.uniform() - 0.5))
+                    .collect()
+            })
+            .collect();
+        let data = Returns::new(&rows).unwrap();
+        for (name, method) in every_kind_of_method(assets) {
+            let weights = data.allocate(&method);
+            assert_eq!(data.run(&method).weights(), weights, "{name} at {seed}");
+            let report = data.run(&method).report();
+            let reported = report.map(|report| report.weights().clone());
+            assert_eq!(reported, weights, "{name} at {seed}");
+            solved += usize::from(weights.is_ok());
+        }
+    }
+    // Most solve: the check isn't of errors alone.
+    assert!(solved >= 80, "{solved}");
 }
