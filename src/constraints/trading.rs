@@ -214,8 +214,6 @@ impl Rebalanced {
     /// The problem with the weights and the multipliers that certify them, and the constant
     /// its objective leaves out of the caller's. The multipliers are the solver's, or under a
     /// cap of 0 the ones [`staying`] finds.
-    // Nothing outside the tests calls it until a method reports its rebalancing.
-    #[allow(dead_code)]
     pub(crate) fn solve(self) -> (Solve, f64) {
         let weights = DVector::from_vec(self.weights);
         let multipliers = match self.multipliers {
@@ -242,8 +240,6 @@ impl Rebalanced {
 /// first is above the smallest of the second by, or 0, and `λ` is halfway between them.
 /// That `θ` is what a unit of turnover is worth with nothing else in its way: a group's row
 /// or a second equality could take some of it, and gets none.
-// Nothing outside the tests calls it until a method reports its rebalancing.
-#[allow(dead_code)]
 fn staying(problem: &Problem, x: &DVector<f64>) -> Multipliers {
     let (objective, constraints) = (&problem.objective, &problem.constraints);
     let slope = match &objective.quadratic {

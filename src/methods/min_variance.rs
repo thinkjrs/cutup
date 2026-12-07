@@ -4,7 +4,7 @@ use super::long_only_weights;
 use crate::certificate::{self, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
-use crate::constraints::trading::{self, Trading};
+use crate::constraints::trading::{self, Rebalanced, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Problem};
 use crate::report::{Certificate, Objective};
@@ -248,15 +248,7 @@ impl MinVariance {
 impl Allocation for MinVariance {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         if self.trading.first_setting().is_some() {
-            let rebalanced = trading::rebalance(
-                data,
-                || data.adjusted_covariance(&self.covariance),
-                DVector::zeros(data.labels().len()),
-                self.bounds.as_ref(),
-                &self.trading,
-                1.0,
-                &mut Steps::default(),
-            )?;
+            let rebalanced = self.rebalanced(data, &mut Steps::default())?;
             return Ok(data.weights(rebalanced.weights));
         }
         let solve = self.solved(data, &mut Steps::default())?;
@@ -266,12 +258,14 @@ impl Allocation for MinVariance {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        // Rebalancing reports once the trading terms do: until then, its weights alone.
-        if self.trading.first_setting().is_some() {
-            return Ok(Solution::uncertified(self.allocate(data)?));
-        }
         let mut steps = Steps::default();
-        let solve = self.solved(data, &mut steps)?;
+        // The problem, solved, and what its objective leaves out of the one reported: a
+        // turnover penalty's constant, and nothing without one.
+        let (solve, constant) = if self.trading.first_setting().is_some() {
+            self.rebalanced(data, &mut steps)?.solve()
+        } else {
+            (self.solved(data, &mut steps)?, 0.0)
+        };
         let labels = data.labels();
         let names = match &self.bounds {
             Some(bounds) => Some(bounds.names(labels)?),
@@ -281,10 +275,10 @@ impl Allocation for MinVariance {
             labels,
             bounds: names.as_ref(),
         };
-        // The problem minimizes half the variance, so the variance is twice its objective,
-        // and each price twice its multiplier.
+        // The problem minimizes half the variance, with half of any turnover penalty, so the
+        // objective reported is twice its own, and each price twice its multiplier.
         let (kkt, binding) = certify(&solve, named, 2.0);
-        let variance = 2.0 * solve.problem.objective.value(&solve.weights);
+        let variance = 2.0 * (solve.problem.objective.value(&solve.weights) + constant);
         let certificate = Certificate {
             objective: Objective::Variance(variance),
             steps,
@@ -298,6 +292,21 @@ impl Allocation for MinVariance {
 }
 
 impl MinVariance {
+    /// The rebalance these settings ask for from their current weights, with every solve's
+    /// steps counted in `steps`: the variance with any turnover penalty, as half of both,
+    /// under any turnover cap.
+    fn rebalanced(&self, data: &Returns, steps: &mut Steps) -> Result<Rebalanced, CutupError> {
+        trading::rebalance(
+            data,
+            || data.adjusted_covariance(&self.covariance),
+            DVector::zeros(data.labels().len()),
+            self.bounds.as_ref(),
+            &self.trading,
+            1.0,
+            steps,
+        )
+    }
+
     /// The problem these settings pose on `data` without trading terms, solved: its weights
     /// are the ones [`allocate`](Allocation::allocate) returns, and the rest is what a report
     /// certifies them by. The solvers' steps count in `steps`.
@@ -1053,5 +1062,92 @@ mod tests {
         }
         // Several limits bind on each draw.
         assert!(checked >= 12, "{checked}");
+    }
+
+    /// A report's weights, its variance and the constraints it says bind with their prices,
+    /// each to 1e-9, the variance and the prices in units of [`UNIT`], once it's found
+    /// optimal with the weights `allocate` returns.
+    fn rebalanced(data: &Returns, method: &MinVariance) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
+        let report = data.run(method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(method).unwrap());
+        assert_eq!(report.status(), Status::Optimal, "{report:?}");
+        let rounded = |value: f64| (value * 1e9).round() / 1e9;
+        let Some(crate::Objective::Variance(variance)) = report.objective() else {
+            panic!("{:?}", report.objective());
+        };
+        let priced = |binding: &Binding| {
+            let price = rounded(binding.shadow_price() / UNIT);
+            (binding.constraint().clone(), price)
+        };
+        (
+            report.weights().iter().map(|&w| rounded(w)).collect(),
+            rounded(variance / UNIT),
+            report.binding().iter().map(priced).collect(),
+        )
+    }
+
+    #[test]
+    fn test_a_turnover_penalty_counts_in_the_variance_reported() {
+        // From a half each in A and B, with a penalty of A's variance. Each slope, the weight
+        // times its variance plus what it's moved, is the budget's multiplier, 5/12, at
+        // (11/24, 11/24, 1/12). The variance there is 258/576 of A's and the penalty 6/576:
+        // 11/24 together, which is what's minimized, and reported.
+        let data = orthogonal();
+        let method = MinVariance::default()
+            .current_weights([0.5, 0.5, 0.0])
+            .turnover_penalty(UNIT);
+        assert_eq!(
+            rebalanced(&data, &method),
+            (
+                vec![0.458333333, 0.458333333, 0.083333333],
+                0.458333333,
+                vec![(Constraint::Budget, 0.833333333)]
+            )
+        );
+    }
+
+    #[test]
+    fn test_a_turnover_cap_is_priced_by_the_variance_a_unit_more_of_it_saves() {
+        // From (0.2, 0.2, 0.6), a turnover of 0.4 sells 0.2 of C for 0.1 each of A and B,
+        // where the slopes are 0.3, 0.3 and 1.6. Buying costs the cap's multiplier and selling
+        // saves it, so it's the 0.65 that brings both to the budget's 0.95: a unit more of
+        // turnover would save 1.3 of A's variance.
+        let data = orthogonal();
+        let capped = |cap: f64| {
+            MinVariance::default()
+                .current_weights([0.2, 0.2, 0.6])
+                .max_turnover(cap)
+        };
+        assert_eq!(
+            rebalanced(&data, &capped(0.4)),
+            (
+                vec![0.3, 0.3, 0.4],
+                0.82,
+                vec![(Constraint::Budget, 1.9), (Constraint::Turnover, 1.3)]
+            )
+        );
+        let steps = |cap: f64| data.run(&capped(cap)).report().unwrap().iterations();
+        assert!(steps(0.4).unwrap().active_set() > 0);
+        // A cap the least variance is within doesn't bind: it turns over 0.98.
+        assert_eq!(
+            rebalanced(&data, &capped(1.0)),
+            (
+                vec![0.444444444, 0.444444444, 0.111111111],
+                0.444444444,
+                vec![(Constraint::Budget, 0.888888889)]
+            )
+        );
+        // A cap of 0 leaves the current weights, with nothing to solve. The slopes there are
+        // 0.2, 0.2 and 2.4, so the budget's multiplier is halfway, at 1.3, and the cap's is
+        // the 1.1 that either is from it: a first unit of turnover would save 2.2.
+        assert_eq!(
+            rebalanced(&data, &capped(0.0)),
+            (
+                vec![0.2, 0.2, 0.6],
+                1.52,
+                vec![(Constraint::Budget, 2.6), (Constraint::Turnover, 2.2)]
+            )
+        );
+        assert_eq!(steps(0.0).unwrap().total(), 0);
     }
 }
