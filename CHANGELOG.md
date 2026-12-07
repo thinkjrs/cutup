@@ -32,6 +32,15 @@ All notable changes to this project are documented here. The format follows
   - **In JSON,** a report is an object of its getters, with what it doesn't have left out,
     and the TypeScript types follow.
 
+### Changed
+
+- **The solvers return what they end with,** inside the crate, for reports to read. The active
+  set returns its multipliers beside its optimum, in the signs of the optimality conditions,
+  and its search for a turnover cap's or a net target's multiplier returns the one it stops
+  at. The cutting planes return their last program's multipliers, and Newton's method the
+  decrement it stops at. Each solver counts its steps as it goes: the active set's iterations,
+  the simplex method's pivots and Newton's iterations. No result changes.
+
 ## [1.0.5] - 2026-12-06
 
 Every method builds its problem in the problem form and the solvers solve it directly, with
