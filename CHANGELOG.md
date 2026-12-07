@@ -31,6 +31,13 @@ All notable changes to this project are documented here. The format follows
     inverse variance, HRP and HERC say `Status::Rule`.
   - **In JSON,** a report is an object of its getters, with what it doesn't have left out,
     and the TypeScript types follow.
+  - **`MinVariance` certifies its weights** where it isn't rebalancing: `Status::Optimal`, or
+    `Inexact` with residuals past the tolerance, the variance as its `Objective`, the active
+    set's and the simplex method's steps, and each constraint that binds with its shadow
+    price, in variance per unit of weight. A constraint binds where it holds within the
+    tolerance, an inequality's price is never negative, and a cap the bounds didn't give an
+    asset isn't listed: what the solver left on it is the budget's and the other floors' to
+    carry. No more periods than assets is `Warning::TooFewPeriods`.
 
 ### Changed
 

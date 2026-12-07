@@ -144,7 +144,7 @@ relative to its problem's scale under the tolerance policy:
   weight for bounds, groups, the budget and turnover, return for a target return, volatility
   for a target volatility.
   - **For an inequality,** the improvement in the objective per unit the limit is relaxed:
-    zero or more, up to rounding.
+    zero or more.
   - **For an equality,** the budget or a target, the change in the objective per unit the
     target rises, with its sign.
 
@@ -219,6 +219,16 @@ Settled with them, since the code can't leave them open:
   direction of zero curvature. An LP's other optima are 1.1.2's.
 - **`run` takes whatever `allocate` takes,** an unsized method included, so `Run` carries the
   method's type.
+- **A constraint binds where it holds within the tolerance policy,** whether or not the solver
+  ended with it active, so one that holds without pushing binds at a price of zero.
+- **An inequality's shadow price is never negative,** where the draft said zero or more, up to
+  rounding. Rounding leaves a multiplier of either sign on a constraint that holds without
+  pushing, and one of the wrong sign prices its limit at zero. Its size still shows in
+  `kkt().dual()`.
+- **A cap the bounds didn't give an asset isn't listed.** Resolved bounds cap each asset at
+  what the other assets' floors leave of the budget, which is no limit of its own to relax.
+  What the solver left on such a cap goes to the budget and, through it, the other floors:
+  the same optimum, by multipliers of constraints the caller did set.
 
 ## Plan
 
