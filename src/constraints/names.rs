@@ -22,8 +22,9 @@ pub enum Side {
 ///
 /// An asset's bounds go by its label, and a group's limits by its name: the one
 /// [`WeightBounds::named_group`](crate::WeightBounds::named_group) gave it, or for a
-/// [`group`](crate::WeightBounds::group) its members' labels joined with `" + "`. There's only
-/// one of each of the others.
+/// [`group`](crate::WeightBounds::group) its members' labels joined with `" + "`, in the
+/// data's column order whatever order they were given in. There's only one of each of the
+/// others.
 ///
 /// With the `serde` feature, a constraint is an object with its `kind` in snake case and its
 /// fields: `{"kind": "group", "name": "paid", "side": "upper"}`, or `{"kind": "budget"}`.

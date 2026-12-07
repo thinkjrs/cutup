@@ -224,9 +224,9 @@ impl WeightBounds {
     /// * [`CutupError::InvalidConfig`] if `members` is empty, `lower` isn't finite and
     ///   nonnegative, or `upper` is NaN or below `lower`.
     /// * [`CutupError::UnknownAsset`] if a member isn't one of the assets.
-    /// * [`CutupError::InfeasibleGroups`] naming the group, by its members' labels joined with
-    ///   `" + "`, if no portfolio summing to 1 within the bounds meets it, or with no name if
-    ///   each group can be met but not all at once.
+    /// * [`CutupError::InfeasibleGroups`] naming the group, by its members' labels in column
+    ///   order, joined with `" + "`, if no portfolio summing to 1 within the bounds meets it, or
+    ///   with no name if each group can be met but not all at once.
     ///
     /// # Example
     ///

@@ -265,7 +265,7 @@ pub enum CutupError {
     InfeasibleGroups {
         /// The group that can't be met even on its own, by its
         /// [name](crate::WeightBounds::named_group) or, without one, by its members' labels
-        /// joined with `" + "`, or `None` if each can but not all at once.
+        /// in column order, joined with `" + "`, or `None` if each can but not all at once.
         group: Option<String>,
     },
     /// A name is given to more than one of a method's constraints: two
