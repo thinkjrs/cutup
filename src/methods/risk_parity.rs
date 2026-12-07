@@ -2,7 +2,7 @@
 
 use super::{correlation, in_null_space};
 use crate::problem::{Constraints, Objective, Problem};
-use crate::solver::newton;
+use crate::solver::{Steps, newton};
 use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, Weights, asset};
 use nalgebra::{DMatrix, DVector};
 
@@ -208,8 +208,8 @@ impl Returns {
             },
             Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY)),
         );
-        match newton::solve(&problem, y) {
-            Ok(y) => finish(&y),
+        match newton::solve(&problem, y, &mut Steps::default()) {
+            Ok(converged) => finish(&converged.y),
             Err(y) => Err(failed(&y)),
         }
     }

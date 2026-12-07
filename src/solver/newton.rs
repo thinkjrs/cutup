@@ -2,6 +2,7 @@
 //! `y > 0`, with no constraints: risk parity's problem.
 
 use crate::problem::{Constraints, Objective, Problem};
+use crate::solver::Steps;
 use nalgebra::DVector;
 
 // The Newton iterations the last solve on this thread ran, for the tests.
@@ -27,12 +28,32 @@ thread_local! {
 /// [`Repeats`]. A `β` spread far beyond `10¹⁴` can leave `y` standing still, or cycling among
 /// values an ulp apart.
 ///
+/// Each iteration counts in `steps`, the last included, which may only find that there's no
+/// further to go.
+///
 /// # Errors
 ///
 /// The `y` it stopped at, when it can't go on: when an iteration repeats, the Hessian has no
 /// Cholesky factor, the decrement isn't a nonnegative number, the line search shrinks the step
 /// below `1e-10`, or the cap is reached. The caller says why, from where it stopped.
-pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f64>, DVector<f64>> {
+pub(crate) fn solve(
+    problem: &Problem,
+    start: DVector<f64>,
+    steps: &mut Steps,
+) -> Result<Converged, DVector<f64>> {
+    // Measured by every iteration that gets as far as converging.
+    let mut decrement = f64::NAN;
+    let y = iterate(problem, start, steps, &mut decrement)?;
+    Ok(Converged { y, decrement })
+}
+
+/// [`solve`]'s iteration, which leaves in `last` the scaled decrement each iteration measures.
+fn iterate(
+    problem: &Problem,
+    start: DVector<f64>,
+    steps: &mut Steps,
+    last: &mut f64,
+) -> Result<DVector<f64>, DVector<f64>> {
     let Objective {
         quadratic,
         linear,
@@ -75,6 +96,7 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
     for _ in 0..500 {
         #[cfg(test)]
         ITERATIONS.set(ITERATIONS.get() + 1);
+        steps.newton += 1;
         if repeats.check(&y, previous) {
             return Err(y);
         }
@@ -94,6 +116,7 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
             return Err(y);
         }
         let scaled = decrement / smallest_budget;
+        *last = scaled;
 
         if scaled < 1e-2 {
             // Close enough for full steps, which stay positive and converge quadratically.
@@ -128,6 +151,20 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
         }
     }
     Err(y)
+}
+
+/// Where Newton's method converged.
+#[derive(Debug)]
+pub(crate) struct Converged {
+    /// The minimizer, to the method's tolerance.
+    pub(crate) y: DVector<f64>,
+    /// The squared Newton decrement over the smallest `β`, as last measured: at `y` where the
+    /// decrement had stopped falling, and otherwise before the last full step to it, which
+    /// only lowers it. It bounds `(Δᵢ / yᵢ)²`, the square of how far a step would still move
+    /// each variable, relative to it.
+    // Nothing reads it until risk parity's report does, in 1.1.0.
+    #[allow(dead_code)]
+    pub(crate) decrement: f64,
 }
 
 /// Catches the Newton iteration coming back to a state it was in, after which it would repeat
@@ -171,9 +208,48 @@ impl Repeats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nalgebra::dvector;
+    use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn it_returns_the_decrement_it_stopped_at_and_counts_its_iterations() {
+        // ½(y₀² + 2y₁²) − ln y₀ − ln y₁ is least where each term's slope is its barrier's,
+        // y₀ = 1 / y₀ and 2y₁ = 1 / y₁: at (1, 1/√2).
+        let problem = Problem::new(
+            Objective {
+                barrier: Some(dvector![1.0, 1.0]),
+                ..Objective::quadratic(dmatrix![1.0, 0.0; 0.0, 2.0], dvector![0.0, 0.0])
+            },
+            Constraints::bounds(dvector![0.0, 0.0], dvector![f64::INFINITY, f64::INFINITY]),
+        );
+        let mut steps = Steps::default();
+        let converged = solve(&problem, dvector![3.0, 3.0], &mut steps).unwrap();
+        assert!((converged.y[0] - 1.0).abs() < 1e-15, "{converged:?}");
+        assert!(
+            (converged.y[1] - 0.5_f64.sqrt()).abs() < 1e-15,
+            "{converged:?}"
+        );
+        // The decrement last measured is the one it stopped for, below 1e-20: full steps square
+        // it on the way down, so it never stalls among rounding first. It's never negative.
+        assert!((0.0..1e-20).contains(&converged.decrement), "{converged:?}");
+
+        // Every iteration counted, and nothing else did.
+        let iterations = ITERATIONS.get() as u64;
+        assert!((4..20).contains(&iterations), "{iterations}");
+        assert_eq!(
+            steps,
+            Steps {
+                newton: iterations,
+                ..Steps::default()
+            }
+        );
+        // A count is added to, so that a method that solves more than once counts them all.
+        let again = solve(&problem, dvector![3.0, 3.0], &mut steps).unwrap();
+        assert_eq!(again.y, converged.y);
+        assert_eq!(again.decrement, converged.decrement);
+        assert_eq!(steps.newton, 2 * iterations);
+    }
 
     #[test]
     fn a_cycle_is_caught_within_a_few_times_its_length_and_the_iterations_before_it() {
