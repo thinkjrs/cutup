@@ -128,6 +128,7 @@ pub(crate) fn rebalance(
     bounds: Option<&WeightBounds>,
     trading: &Trading,
     curvature: f64,
+    steps: &mut Steps,
 ) -> Result<Weights, CutupError> {
     let (n, labels) = (c.len(), data.labels());
     let checked = trading.check(labels)?;
@@ -135,12 +136,12 @@ pub(crate) fn rebalance(
     let bounds = resolve_bounds(bounds, labels)?;
     // First, so that groups that can't all be met say so before the cap is checked.
     let inside = if bounds.lower.iter().all(|l| l.is_finite()) {
-        Some(feasible_start(&bounds, &mut Steps::default())?)
+        Some(feasible_start(&bounds, steps)?)
     } else {
         None
     };
     if let Some(cap) = trading.max_turnover {
-        check_cap(&current, &bounds, cap)?;
+        check_cap(&current, &bounds, cap, steps)?;
     }
     // Twice a penalty above half of f64::MAX is infinite, and no covariance plus it is finite,
     // where the largest finite one already holds every weight where it is.
@@ -174,7 +175,7 @@ pub(crate) fn rebalance(
             Err(error) => return Err(error),
         },
     };
-    let weights = active_set::solve(&problem, start, &mut Steps::default())?.x;
+    let weights = active_set::solve(&problem, start, steps)?.x;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -295,9 +296,9 @@ pub(crate) fn rebalance_to_target(
     let minimum = if cap.is_infinite() {
         0.0
     } else if equalities.e.ncols() == 1 {
-        minimum_turnover(&current, &bounds)?
+        minimum_turnover(&current, &bounds, &mut Steps::default())?
     } else {
-        least_turnover(&current, &equalities, &bounds)?
+        least_turnover(&current, &equalities, &bounds, &mut Steps::default())?
     };
     // A cap at the least turnover leaves only the portfolios that reach it, which the solver
     // finds only to the rounding of the target's constraint, a little worse than the linear
@@ -377,8 +378,9 @@ pub(crate) fn rebalance_to_net_target(
     };
     // A cap of 0 leaves no portfolio but the current weights, if they're within the bounds.
     let stay = cap == 0.0 && within(&current, &bounds);
-    let cap = cap.max(check_cap(&current, &bounds, cap)?);
-    let (highest, rounding) = highest_net_return(&current, (&mu, &costs), &bounds, cap)?;
+    let cap = cap.max(check_cap(&current, &bounds, cap, &mut Steps::default())?);
+    let (highest, rounding) =
+        highest_net_return(&current, (&mu, &costs), &bounds, cap, &mut Steps::default())?;
     if target > highest + rounding {
         return Err(CutupError::TargetReturnOutOfRange {
             target_return: target,
@@ -449,6 +451,7 @@ fn least_turnover(
     current: &DVector<f64>,
     equalities: &Equalities,
     bounds: &active_set::Bounds,
+    steps: &mut Steps,
 ) -> Result<f64, CutupError> {
     let n = current.len();
     let trades = Trades::new(current, equalities, bounds, None);
@@ -457,7 +460,7 @@ fn least_turnover(
         if (n..3 * n).contains(&j) { 1.0 } else { 0.0 }
     });
     // A feasible portfolio exists, and turnover is bounded below by 0.
-    match trades.solve(&cost)? {
+    match trades.solve(&cost, steps)? {
         Outcome::Optimal(solution) => Ok(solution.objective),
         _ => Err(CutupError::NotConverged),
     }
@@ -471,6 +474,7 @@ fn highest_net_return(
     (mu, costs): (&DVector<f64>, &DVector<f64>),
     bounds: &active_set::Bounds,
     cap: f64,
+    steps: &mut Steps,
 ) -> Result<(f64, f64), CutupError> {
     let n = current.len();
     let trades = Trades::new(
@@ -484,7 +488,7 @@ fn highest_net_return(
         _ if j < 3 * n => costs[j % n],
         _ => 0.0,
     });
-    match trades.solve(&cost)? {
+    match trades.solve(&cost, steps)? {
         Outcome::Optimal(solution) => {
             let w = solution.x.rows(0, n).into_owned();
             // The net return rounds with its terms. And the program meets the budget exactly
@@ -588,8 +592,8 @@ impl Trades {
         self.a.ncols()
     }
 
-    /// The program at `cost`, from scratch.
-    fn solve(&self, cost: &DVector<f64>) -> Result<Outcome, CutupError> {
+    /// The program at `cost`, from scratch, its pivots counted in `steps`.
+    fn solve(&self, cost: &DVector<f64>, steps: &mut Steps) -> Result<Outcome, CutupError> {
         let constraints = Constraints {
             equalities: Equalities {
                 e: self.a.transpose(),
@@ -599,7 +603,7 @@ impl Trades {
             ..Constraints::bounds(self.lower.clone(), self.upper.clone())
         };
         let problem = Problem::new(Objective::linear(cost.clone()), constraints);
-        Ok(simplex::solve(&problem, Start::Cold(&[]), &mut Steps::default())?.0)
+        Ok(simplex::solve(&problem, Start::Cold(&[]), steps)?.0)
     }
 }
 
@@ -630,8 +634,9 @@ fn check_cap(
     current: &DVector<f64>,
     bounds: &active_set::Bounds,
     cap: f64,
+    steps: &mut Steps,
 ) -> Result<f64, CutupError> {
-    let minimum = minimum_turnover(current, bounds)?;
+    let minimum = minimum_turnover(current, bounds, steps)?;
     if minimum > cap + active_set::sum_rounding(current.len(), current.amax().max(1.0)) {
         return Err(CutupError::InfeasibleTurnover { minimum, cap });
     }
@@ -645,10 +650,11 @@ fn check_cap(
 fn minimum_turnover(
     current: &DVector<f64>,
     bounds: &active_set::Bounds,
+    steps: &mut Steps,
 ) -> Result<f64, CutupError> {
     let n = current.len();
     if bounds.rows.a.ncols() != 0 {
-        return least_turnover(current, &Equalities::budget(n), bounds);
+        return least_turnover(current, &Equalities::budget(n), bounds, steps);
     }
     let clipped = DVector::from_fn(n, |i, _| current[i].clamp(bounds.lower[i], bounds.upper[i]));
     Ok((&clipped - current).abs().sum() + (1.0 - clipped.sum()).abs())
@@ -1419,13 +1425,25 @@ mod tests {
             floor(cap(WeightBounds::default())),
         ] {
             let bounds = bounds.resolve(&labels).unwrap();
-            let minimum = minimum_turnover(&current, &bounds).unwrap();
+            // The program's pivots count, and the check of a cap solves it again.
+            let mut steps = Steps::default();
+            let minimum = minimum_turnover(&current, &bounds, &mut steps).unwrap();
             assert!((minimum - 1.0).abs() < 1e-15, "{minimum}");
+            let once = steps.simplex;
+            assert!(once > 0, "{steps:?}");
             assert!(matches!(
-                check_cap(&current, &bounds, 0.9),
+                check_cap(&current, &bounds, 0.9, &mut steps),
                 Err(CutupError::InfeasibleTurnover { cap: 0.9, .. })
             ));
+            assert_eq!(steps.simplex, 2 * once);
+            assert_eq!((steps.active_set, steps.newton), (0, 0));
         }
+        // Without groups, the least turnover is clipped into the bounds, with no program.
+        let plain = WeightBounds::uniform(0.0, 0.5).resolve(&labels).unwrap();
+        let mut steps = Steps::default();
+        let least = check_cap(&current, &plain, 0.5, &mut steps).unwrap();
+        assert!((least - 0.2).abs() < 1e-15, "{least}");
+        assert_eq!(steps, Steps::default());
     }
 
     #[test]
@@ -1465,8 +1483,17 @@ mod tests {
         // Moving into the bounds sells 0.2 of the first asset and buys 0.1 of the third, 0.3 in
         // all, and leaves the weights summing to 0.9, so 0.1 more is bought.
         let current = DVector::from_vec(vec![0.7, 0.3, 0.0]);
-        assert!((minimum_turnover(&current, &bounds).unwrap() - 0.4).abs() < 1e-15);
-        let least = least_turnover(&current, &Equalities::budget(3), &bounds).unwrap();
+        assert!(
+            (minimum_turnover(&current, &bounds, &mut Steps::default()).unwrap() - 0.4).abs()
+                < 1e-15
+        );
+        let least = least_turnover(
+            &current,
+            &Equalities::budget(3),
+            &bounds,
+            &mut Steps::default(),
+        )
+        .unwrap();
         assert!((least - 0.4).abs() < 1e-15, "{least}");
     }
 
@@ -1488,9 +1515,17 @@ mod tests {
         let current = DVector::from_vec(vec![1.0, 0.0, 0.0]);
         let bounds = active_set::Bounds::new(DVector::zeros(3), DVector::from_element(3, 0.5));
         let rounding = active_set::sum_rounding(3, 1.0);
-        assert_eq!(check_cap(&current, &bounds, 1.0 - rounding), Ok(1.0));
         assert_eq!(
-            check_cap(&current, &bounds, 1.0 - 2.0 * rounding),
+            check_cap(&current, &bounds, 1.0 - rounding, &mut Steps::default()),
+            Ok(1.0)
+        );
+        assert_eq!(
+            check_cap(
+                &current,
+                &bounds,
+                1.0 - 2.0 * rounding,
+                &mut Steps::default()
+            ),
             Err(CutupError::InfeasibleTurnover {
                 minimum: 1.0,
                 cap: 1.0 - 2.0 * rounding
@@ -1533,8 +1568,14 @@ mod tests {
         let mu = allocator().expected_returns(None).unwrap();
         let costs = DVector::from_element(3, 0.0004);
         let bounds = active_set::Bounds::new(DVector::zeros(3), DVector::from_element(3, 1.0));
-        let (highest, rounding) =
-            highest_net_return(&current, (&mu, &costs), &bounds, f64::INFINITY).unwrap();
+        let (highest, rounding) = highest_net_return(
+            &current,
+            (&mu, &costs),
+            &bounds,
+            f64::INFINITY,
+            &mut Steps::default(),
+        )
+        .unwrap();
         assert!((highest - 0.00176).abs() < 1e-15, "{highest}");
         // With the cost of trading what rounding leaves of the budget.
         let budget = 0.0004 * active_set::sum_rounding(3, 1.0);

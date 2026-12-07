@@ -255,6 +255,7 @@ impl Allocation for MinVariance {
                 self.bounds.as_ref(),
                 &self.trading,
                 1.0,
+                &mut Steps::default(),
             );
         }
         let solve = self.solved(data, &mut Steps::default())?;
