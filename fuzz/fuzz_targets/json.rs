@@ -1,16 +1,16 @@
 //! Arbitrary text read as JSON for every type that deserializes: weights, assets, values per
 //! asset, bounds, constraints, covariance configs, every method, Black-Litterman models and
-//! their views, and frontier points. Reading may return an error, but mustn't panic, whatever
-//! the text. What's read must serialize, since JSON carries no number that isn't finite, and
-//! must read back from that JSON equal to itself.
+//! their views, frontier points, and reports with their parts. Reading may return an error,
+//! but mustn't panic, whatever the text. What's read must serialize, since JSON carries no
+//! number that isn't finite, and must read back from that JSON equal to itself.
 
 #![no_main]
 
 use cutup::{
-    Asset, BlackLitterman, Constraint, CovarianceConfig, EqualWeight, FrontierPoint, Herc, Hrp,
-    InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe, MeanVariance,
-    MinCdar, MinCvar, MinMad, MinVariance, PerAsset, RiskParity, ShrinkageTarget, Side, View,
-    WeightBounds, Weights,
+    Asset, Binding, BlackLitterman, Constraint, CovarianceConfig, EqualWeight, FrontierPoint, Herc,
+    Hrp, InverseVariance, InverseVolatility, Iterations, Kkt, Linkage, MaxDiversification,
+    MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Objective, PerAsset, Report,
+    RiskParity, ShrinkageTarget, Side, Status, View, Warning, WeightBounds, Weights,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::Serialize;
@@ -56,4 +56,11 @@ fuzz_target!(|data: &[u8]| {
     read::<View>(text);
     read::<BlackLitterman>(text);
     read::<FrontierPoint>(text);
+    read::<Report>(text);
+    read::<Status>(text);
+    read::<Objective>(text);
+    read::<Iterations>(text);
+    read::<Kkt>(text);
+    read::<Binding>(text);
+    read::<Warning>(text);
 });
