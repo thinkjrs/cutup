@@ -468,7 +468,7 @@ impl fmt::Display for CutupError {
 impl std::error::Error for CutupError {}
 
 /// An asset in an error message: by label and column, or by column alone when its label is
-/// its column, as without [`Returns::labeled`].
+/// its column, as without [`Returns::labeled`](crate::Returns::labeled).
 struct AssetName<'a>(usize, &'a str);
 
 impl fmt::Display for AssetName<'_> {
