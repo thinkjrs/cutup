@@ -174,7 +174,7 @@ pub(crate) fn rebalance(
             Err(error) => return Err(error),
         },
     };
-    let weights = active_set::solve(&problem, start)?;
+    let weights = active_set::solve(&problem, start, &mut Steps::default())?;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -318,7 +318,7 @@ pub(crate) fn rebalance_to_target(
         kinks,
         cap,
     );
-    let weights = active_set::solve(&problem, start)?;
+    let weights = active_set::solve(&problem, start, &mut Steps::default())?;
     Ok(data.weights(fully_invested(weights, &bounds, &current)))
 }
 
@@ -398,7 +398,7 @@ pub(crate) fn rebalance_to_net_target(
         let objective = Objective::quadratic(q.clone(), -c);
         let budget = (&bounds, Equalities::budget(n));
         let problem = problem(objective, budget, kinks, cap.is_finite().then_some(cap));
-        let w = active_set::solve(&problem, start)?;
+        let w = active_set::solve(&problem, start, &mut Steps::default())?;
         Ok((-net(&w), Some(w)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.

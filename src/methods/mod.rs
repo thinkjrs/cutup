@@ -24,7 +24,7 @@ pub use risk_parity::RiskParity;
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Origin, Problem};
-use crate::solver::active_set;
+use crate::solver::{Steps, active_set};
 use crate::{CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
 
@@ -57,7 +57,7 @@ pub(crate) fn long_only_weights(
     bounds: &active_set::Bounds,
     start: DVector<f64>,
 ) -> Result<Vec<f64>, CutupError> {
-    let x = active_set::solve(problem, start)?;
+    let x = active_set::solve(problem, start, &mut Steps::default())?;
     Ok(within_bounds(x.as_slice(), bounds))
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn long_only_max_ratio(
         ..Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY))
     };
     let problem = variance::least(cov, constraints);
-    let weights = normalized(active_set::solve(&problem, start)?);
+    let weights = normalized(active_set::solve(&problem, start, &mut Steps::default())?);
 
     let u = DVector::from_column_slice(weights.as_slice()).component_mul(&volatilities);
     if in_null_space(&correlation, &u)? {

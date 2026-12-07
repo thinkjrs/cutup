@@ -2,12 +2,14 @@
 
 use super::{Bounds, Kinks, solve_piecewise, sum_rounding};
 use crate::CutupError;
+use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
 
 /// Solves [`solve_piecewise`]'s problem with the turnover `Σᵢ|xᵢ − aᵢ|` capped at `cap`, `a`
 /// being the kinks' points. A multiplier `λ ≥ 0` on the cap adds `λ` to every slope, and the
 /// turnover of the optimum with slopes `κ + λ` falls as `λ` grows, so [`search_multiplier`]
 /// finds the `λ` that reaches the cap, each solve starting from the last solution within it.
+/// Every solve's iterations count in `steps`.
 ///
 /// The caller checks that some feasible `x` turns over at most `cap`. Then a large enough `λ`
 /// reaches one: at the slopes `|Qa − c|` every variable that can stay at its kink does.
@@ -18,13 +20,11 @@ use nalgebra::{DMatrix, DVector};
 /// small `λ` only means is too small, or [`CutupError::NotConverged`] if no `λ` the solver can
 /// handle, up to 2¹⁰⁰⁰ times that, reaches the cap.
 pub(super) fn solve_turnover_capped(
-    q: &DMatrix<f64>,
-    c: &DVector<f64>,
-    e: &DMatrix<f64>,
-    b: &DVector<f64>,
+    (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
     bounds: &Bounds,
     (kinks, cap): (&Kinks, f64),
     start: DVector<f64>,
+    steps: &mut Steps,
 ) -> Result<DVector<f64>, CutupError> {
     let turnover = |x: &DVector<f64>| (x - &kinks.at).abs().sum();
     // The optimum with every slope raised by `extra`, and its turnover. An objective with no
@@ -34,7 +34,7 @@ pub(super) fn solve_turnover_capped(
             at: kinks.at.clone(),
             slopes: kinks.slopes.add_scalar(extra),
         };
-        match solve_piecewise(q, c, e, b, bounds, &raised, start) {
+        match solve_piecewise((q, c, e, b), bounds, &raised, start, steps) {
             Ok(x) => Ok((turnover(&x), Some(x))),
             Err(CutupError::Unbounded) => Ok((f64::INFINITY, None)),
             Err(error) => Err(error),

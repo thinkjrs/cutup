@@ -15,6 +15,7 @@ mod turnover;
 
 use crate::CutupError;
 use crate::problem::{Constraints, Objective, Problem};
+use crate::solver::Steps;
 use factor::{Factoring, solve_factored};
 use kkt::{Solution, Units, checked, solve_noisy_kkt, step_noise};
 use nalgebra::{DMatrix, DVector};
@@ -89,10 +90,16 @@ enum Side {
 /// A cap measures from the kinks' points, so it comes with kinks, and the caller checks that
 /// some feasible `x` turns over at most it.
 ///
+/// Each iteration counts in `steps`, over every solve a cap's search makes.
+///
 /// # Errors
 ///
 /// As for [`solve_piecewise`], or with a cap, [`solve_turnover_capped`].
-pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f64>, CutupError> {
+pub(crate) fn solve(
+    problem: &Problem,
+    start: DVector<f64>,
+    steps: &mut Steps,
+) -> Result<DVector<f64>, CutupError> {
     let Objective {
         quadratic,
         linear,
@@ -138,10 +145,10 @@ pub(crate) fn solve(problem: &Problem, start: DVector<f64>) -> Result<DVector<f6
             upper: rows.upper.clone(),
         },
     };
-    let (e, b) = (&equalities.e, &equalities.b);
+    let terms = (q, &c, &equalities.e, &equalities.b);
     match *turnover {
-        Some(cap) => solve_turnover_capped(q, &c, e, b, &bounds, (kinks, cap), start),
-        None => solve_piecewise(q, &c, e, b, &bounds, kinks, start),
+        Some(cap) => solve_turnover_capped(terms, &bounds, (kinks, cap), start, steps),
+        None => solve_piecewise(terms, &bounds, kinks, start, steps),
     }
 }
 
@@ -203,6 +210,10 @@ pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, Cu
 /// The returned `x` is clamped to the bounds, so rounding never leaves an entry outside them,
 /// and a variable held at a bound or at its kink is exactly there.
 ///
+/// Each iteration counts in `steps`: a solve in the free variables with the step toward it, a
+/// move along a direction of zero curvature, or a pass at a vertex, where no variable is free
+/// to solve for.
+///
 /// # Errors
 ///
 /// * [`CutupError::Unbounded`] if the objective decreases without limit.
@@ -213,13 +224,11 @@ pub(crate) fn solve_equalities(problem: &Problem) -> Result<Option<Solution>, Cu
 ///   lower the objective can't enter without the solver cycling. Only rounding trouble on
 ///   extreme inputs should cause either.
 fn solve_piecewise(
-    q: &DMatrix<f64>,
-    c: &DVector<f64>,
-    e: &DMatrix<f64>,
-    b: &DVector<f64>,
+    (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
     bounds: &Bounds,
     kinks: &Kinks,
     start: DVector<f64>,
+    steps: &mut Steps,
 ) -> Result<DVector<f64>, CutupError> {
     let n = q.nrows();
     let rows = &bounds.rows;
@@ -255,6 +264,7 @@ fn solve_piecewise(
         &segments,
         start,
         n,
+        steps,
     )?;
     // A variable held at a bound or at its kink is exactly that point in units, the point
     // times its scale, and dividing by the scale again can round to either side of the point:
@@ -293,6 +303,7 @@ fn solve_piecewise_in_units(
     segments: &[Segments],
     start: DVector<f64>,
     originals: usize,
+    steps: &mut Steps,
 ) -> Result<DVector<f64>, CutupError> {
     let n = q.nrows();
     let first_slack_column = e.ncols() - (n - originals);
@@ -372,6 +383,7 @@ fn solve_piecewise_in_units(
     let constraints = (e.abs(), b.abs());
 
     for _ in 0..100 + 20 * n {
+        steps.active_set += 1;
         let indices: Vec<usize> = (0..n)
             .filter(|&i| matches!(state[i], State::Free(_)))
             .collect();
@@ -672,7 +684,20 @@ mod tests {
             origins: vec![Origin::Formulation; e.ncols()],
         };
         let problem = Problem::new(Objective::quadratic(q.clone(), -c), constraints);
-        solve(&problem, start)
+        solve(&problem, start, &mut Steps::default())
+    }
+
+    /// [`solve_piecewise`], with a count of its own.
+    fn piecewise(
+        q: &DMatrix<f64>,
+        c: &DVector<f64>,
+        e: &DMatrix<f64>,
+        b: &DVector<f64>,
+        bounds: &Bounds,
+        kinks: &Kinks,
+        start: DVector<f64>,
+    ) -> Result<DVector<f64>, CutupError> {
+        solve_piecewise((q, c, e, b), bounds, kinks, start, &mut Steps::default())
     }
 
     fn budget(n: usize) -> (DMatrix<f64>, DVector<f64>) {
@@ -1108,7 +1133,7 @@ mod tests {
             };
             let expected = two_kinked([2.0, 1.0], c, a, kappa);
             for start in [dvector![0.5, 0.5], dvector![0.9, 0.1], dvector![a, 1.0 - a]] {
-                let x = solve_piecewise(
+                let x = piecewise(
                     &q,
                     &DVector::from_row_slice(&c),
                     &e,
@@ -1135,7 +1160,7 @@ mod tests {
             slopes: DVector::zeros(3),
         };
         assert_eq!(
-            solve_piecewise(&q, &c, &e, &b, &bounds, &kinks, start.clone()).unwrap(),
+            piecewise(&q, &c, &e, &b, &bounds, &kinks, start.clone()).unwrap(),
             solve_bounded(&q, &c, &e, &b, &bounds, start).unwrap()
         );
     }
@@ -1151,8 +1176,7 @@ mod tests {
             slopes: DVector::from_element(3, 10.0),
         };
         for start in [DVector::from_element(3, 1.0 / 3.0), at.clone()] {
-            let x =
-                solve_piecewise(&q, &c, &e, &b, &Bounds::nonnegative(3), &kinks, start).unwrap();
+            let x = piecewise(&q, &c, &e, &b, &Bounds::nonnegative(3), &kinks, start).unwrap();
             assert_close(&x, &at, 1e-15);
         }
     }
@@ -1171,7 +1195,7 @@ mod tests {
             at: dvector![0.5, 0.5],
             slopes: dvector![0.25, 0.25],
         };
-        let x = solve_piecewise(&q, &c, &e, &b, &free, &kinks, dvector![0.5, 0.5]).unwrap();
+        let x = piecewise(&q, &c, &e, &b, &free, &kinks, dvector![0.5, 0.5]).unwrap();
         let expected = two_kinked([1.0, 1.0], [-2.0, 1.0], 0.5, [0.25, 0.25]);
         assert!(expected < 0.0);
         assert_close(&x, &dvector![expected, 1.0 - expected], 1e-14);
@@ -1188,7 +1212,7 @@ mod tests {
             at: dvector![0.8, 0.2],
             slopes: dvector![0.1, 0.0],
         };
-        let x = solve_piecewise(
+        let x = piecewise(
             &q,
             &DVector::zeros(2),
             &e,
@@ -1213,15 +1237,24 @@ mod tests {
             slopes: DVector::zeros(3),
         };
         let start = DVector::from_element(3, 1.0 / 3.0);
-        let free = solve_bounded(&q, &c, &e, &b, &bounds, start.clone()).unwrap();
+        let terms = (&q, &c, &e, &b);
+        let mut alone = Steps::default();
+        let free = solve_piecewise(terms, &bounds, &kinks, start.clone(), &mut alone).unwrap();
         let unconstrained = (&free - &at).abs().sum();
         let cap = unconstrained / 2.0;
-        let x =
-            solve_turnover_capped(&q, &c, &e, &b, &bounds, (&kinks, cap), start.clone()).unwrap();
+        let mut steps = Steps::default();
+        let x = solve_turnover_capped(terms, &bounds, (&kinks, cap), start.clone(), &mut steps)
+            .unwrap();
         assert!(((&x - &at).abs().sum() - cap).abs() < 1e-14);
-        // A loose cap changes nothing.
-        let loose = solve_turnover_capped(&q, &c, &e, &b, &bounds, (&kinks, 2.0), start).unwrap();
+        // The search's first solve is the one without the cap, and each one after it counts
+        // with it.
+        assert!(steps.active_set > alone.active_set, "{steps:?}");
+        // A loose cap changes nothing, and takes that one solve.
+        let mut steps = Steps::default();
+        let loose =
+            solve_turnover_capped(terms, &bounds, (&kinks, 2.0), start, &mut steps).unwrap();
         assert_eq!(loose, free);
+        assert_eq!(steps, alone);
     }
 
     #[test]
@@ -1236,13 +1269,11 @@ mod tests {
             slopes: dvector![0.0, 0.0],
         };
         let x = solve_turnover_capped(
-            &q,
-            &c,
-            &e,
-            &b,
+            (&q, &c, &e, &b),
             &Bounds::nonnegative(2),
             (&kinks, 0.2),
             dvector![0.5, 0.5],
+            &mut Steps::default(),
         )
         .unwrap();
         assert!(two_kinked([2.0, 1.0], [0.9, 0.1], 0.3, [0.0, 0.0]) > 0.4);
@@ -1891,7 +1922,7 @@ mod tests {
             at: dvector![0.45, 0.3, 0.25],
             slopes: dvector![10.0, 10.0, 10.0],
         };
-        let x = solve_piecewise(
+        let x = piecewise(
             &q,
             &c,
             &e,
@@ -2229,7 +2260,7 @@ mod tests {
         };
         let problem = Problem::new(Objective::linear(dvector![-1.0, -2.0]), constraints);
         let start = dvector![0.5, 0.5];
-        let x = solve(&problem, start.clone());
+        let x = solve(&problem, start.clone(), &mut Steps::default());
         assert_eq!(x, Ok(dvector![0.0, 1.0]));
         let bounds = Bounds::new(DVector::zeros(2), DVector::from_element(2, 1.0));
         let zeros = DMatrix::zeros(2, 2);
@@ -2256,17 +2287,24 @@ mod tests {
             at: DVector::from_element(n, 0.5),
             slopes: but_first(0.0, 0.25),
         };
+        let mut steps = Steps::default();
         let x = solve_piecewise(
-            &q,
-            &but_first(0.0, 2.0),
-            &e,
-            &dvector![0.5],
+            (&q, &but_first(0.0, 2.0), &e, &dvector![0.5]),
             &capped(DVector::from_element(n, 1.0)),
             &kinks,
             but_first(0.5, 0.0),
+            &mut steps,
         )
         .unwrap();
         assert_close(&x, &but_first(0.5, 1.0), 1e-15);
+        // Each of them counted, and nothing else did.
+        assert_eq!(
+            steps,
+            Steps {
+                active_set: 201,
+                ..Steps::default()
+            }
+        );
     }
 
     #[test]
