@@ -320,7 +320,7 @@ Beyond these five:
 
 | What | Release |
 | --- | --- |
-| Exact optima for every QP and LP, with KKT certificates and shadow prices by name | 1.1.0 |
+| Exact optima for every QP and LP, with KKT certificates and shadow prices by name | 1.1.0, and the two ratio methods' prices in 1.1.1 |
 | Infeasibility explained: the smallest set of constraints that conflict | 1.2.0 |
 | Limits, deadlines and cancellation, for services | 1.3.0 |
 | The same bits on x86_64, arm64 and wasm | 1.4.0 |
@@ -389,8 +389,9 @@ let frontier = data.frontier(&MeanRisk::minimize(Risk::Mad), 50)?;
 let report = data.run(&MinVariance::default().bounds(bounds)).report()?;
 let cost_of_cap = report.shadow_price(&Constraint::group_upper("A"));
 
-// Limits for input you don't control.
-let w = data.allocate_with(&method, &Limits::default().max_iterations(10_000).cancel_on(&flag))?;
+// Limits for input you don't control, on the same builder.
+let limits = Limits::default().max_iterations(10_000).cancel_on(&flag);
+let w = data.run(&method).limits(&limits).weights()?;
 ```
 
 ## Releases
@@ -663,8 +664,8 @@ Tasks:
   TypeScript types, carried into reports and errors. Linear rows take theirs in 1.8.0.
 - **Reports (M).** The run builder and `Report`: status, objective, iterations by solver, KKT
   residuals, binding constraints, shadow prices by name and warnings, with serde and
-  TypeScript types. `MaxSharpe` and `MaxDiversification` report KKT only, and timings wait for
-  1.3.0's clock.
+  TypeScript types. `MaxSharpe` and `MaxDiversification` report KKT only until 1.1.1, and
+  timings wait for 1.3.0's clock.
 - **Shadow prices verified (S).** Against HiGHS's duals for LPs and finite differences for QPs,
   in the reference suite.
 - **Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev, getting
@@ -684,6 +685,9 @@ Tasks:
   constraint named.
 - **A report's cost (S).** Its overhead over `allocate`, timed at each benchmark size, and
   anything past a few percent taken off the default path.
+- **The ratios' shadow prices (S).** `MaxSharpe` and `MaxDiversification` report the price of
+  each binding constraint, mapped from the transformed problem's multipliers and checked
+  against finite differences. 1.1.0 reports their KKT residuals alone.
 - **The site (S).** Search, the changelog, this roadmap and the policies as pages, and the
   README and docs.rs pointing to it.
 - **Release.**
@@ -696,6 +700,9 @@ Tasks:
   per-solver code 1.1.0 left goes, with the golden corpus and every report unchanged.
 - **Degenerate duals (S).** Where a vertex has more than one valid set of shadow prices, the
   one reported follows a documented rule, with tests.
+- **An LP's other optima (M).** `Warning::NotUnique` for `MinCvar`, `MinMad` and `MinCdar`,
+  where another portfolio reaches the same objective, with tests. 1.1.0 reports it for the QP
+  methods alone.
 - **Release.**
 
 ### 1.2.0: infeasibility explained
@@ -735,9 +742,10 @@ Tasks:
 
 Tasks:
 
-- **Limits and cancellation (M).** `allocate_with` and `Limits`: iteration budgets, a
-  cancellation flag and a clock the caller passes in for deadlines, checked in every solver's
-  loop, with an error for each, and tests on wasm.
+- **Limits and cancellation (M).** `Limits` on the run builder,
+  `data.run(&method).limits(&limits)`: iteration budgets, a cancellation flag and a clock the
+  caller passes in for deadlines, checked in every solver's loop, with an error for each, a
+  report's timings from the same clock, and tests on wasm.
 - **Docs (S).** Pages for limits and cancellation, and for running cutup in a service.
 - **Examples (M).** The CLI's first version (Track D): `allocate`, `frontier` and `stats` on
   CSV, with the limits as flags.
@@ -968,8 +976,8 @@ neutral).
 
 Tasks:
 
-- **RFC (S).** Linear constraints, as a builder and as text with its grammar, and
-  neutrality.
+- **RFC (S).** Linear constraints, as a builder and as text with its grammar, their names,
+  as RFC 0001's `Constraint::Row`, and neutrality.
 - **Linear constraints by label (M).** `Linear`, as rows of the problem form, on every QP and
   LP method, and in the infeasibility explanations.
 - **Constraints as text (M).** A parser for `"A + B <= 0.3"`, `"A >= 2 * B"` and group names,
