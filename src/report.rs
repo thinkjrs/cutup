@@ -224,7 +224,42 @@ impl Solution {
 /// With the `serde` feature, a report is an object of its getters, `shadow_price` aside, with
 /// what's `None` left out.
 ///
-/// # Example
+/// # Examples
+///
+/// A method that solves a program certifies its weights:
+///
+/// ```
+/// use cutup::{Constraint, MinVariance, Returns, Status, WeightBounds};
+///
+/// // Three uncorrelated assets: A and B vary alike, and C twice as far.
+/// let data = Returns::new(&[
+///      [ 0.01,  0.01,  0.02],
+///      [-0.01,  0.01, -0.02],
+///      [ 0.01, -0.01, -0.02],
+///      [-0.01, -0.01,  0.02],
+/// ])?
+/// .labeled(["A", "B", "C"])?;
+/// let method = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.4));
+/// let report = data.run(&method).report()?;
+///
+/// // The weights `allocate` returns, and that they're an optimum: A and B at their caps.
+/// assert_eq!(report.weights(), &data.allocate(&method)?);
+/// assert_eq!(report.status(), Status::Optimal);
+/// assert!(report.kkt().is_some_and(|kkt| kkt.within_tolerance()));
+/// for binding in report.binding() {
+///     // "budget: 2.1e-4", "A's cap: 1.1e-4" and "B's cap: 1.1e-4".
+///     println!("{}: {:.1e}", binding.constraint(), binding.shadow_price());
+/// }
+///
+/// // A cap's shadow price is the variance saved per unit of weight the cap is raised.
+/// let price = report.shadow_price(&Constraint::upper("A")).unwrap();
+/// assert!((price - 0.8 * 0.0004 / 3.0).abs() < 1e-15);
+/// // C is below its cap, which costs nothing.
+/// assert_eq!(report.shadow_price(&Constraint::upper("C")), None);
+/// # Ok::<(), cutup::CutupError>(())
+/// ```
+///
+/// A rule has nothing to certify:
 ///
 /// ```
 /// use cutup::{EqualWeight, Returns, Status};
@@ -237,7 +272,7 @@ impl Solution {
 /// .labeled(["A", "B"])?;
 /// let report = data.run(&EqualWeight).report()?;
 ///
-/// // Equal weights are a rule: there's no objective, and nothing to certify.
+/// // There's no objective, and no residuals.
 /// assert_eq!(report.weights()["B"], 0.5);
 /// assert_eq!(report.status(), Status::Rule);
 /// assert!(!report.status().is_optimal());
@@ -291,7 +326,15 @@ impl Report {
         self.kkt
     }
 
-    /// The constraints that bind at the weights, each with its shadow price.
+    /// The constraints that bind at the weights, each with its shadow price, in a fixed
+    /// order: the budget, a target, a turnover cap, each group in the order it was added, and
+    /// each asset's floor and cap in the assets' order.
+    ///
+    /// A constraint binds where it holds within the tolerance the [residuals](Report::kkt)
+    /// are held to. So one that holds without pushing on the weights binds at a price of
+    /// zero, and one whose two limits are equal binds at both. An asset's cap is listed only
+    /// where the bounds give it one: what the other assets' floors leave it of the budget is
+    /// no limit of its own to relax.
     ///
     /// It's empty for [`MaxSharpe`](crate::MaxSharpe) and
     /// [`MaxDiversification`](crate::MaxDiversification), whatever binds: their shadow prices
