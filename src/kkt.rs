@@ -261,6 +261,30 @@ fn bound_sides(
         .collect()
 }
 
+/// `kkt` with a floor the problem form has no row for, `value ≥ floor`, each measured against
+/// `size`, the terms `value` sums. What the value is short of the floor by is a constraint's
+/// violation. And where the floor has a multiplier above 0, as `pushed` says, what the value
+/// is past it by is that multiplier's slack, counted in full: the multiplier's terms are
+/// among the problem's own, which nothing here measures it against.
+pub(crate) fn with_floor(kkt: Kkt, (value, floor): (f64, f64), size: f64, pushed: bool) -> Kkt {
+    let short = relative(above(floor - value), size);
+    let slack = if pushed {
+        relative(value - floor, size)
+    } else {
+        0.0
+    };
+    Kkt {
+        primal: worst(kkt.primal, short),
+        complementarity: worst(kkt.complementarity, slack),
+        ..kkt
+    }
+}
+
+/// Whether `value` is at `limit`, within [`TOLERANCE`] of `size`.
+pub(crate) fn at_limit(value: f64, limit: f64, size: f64) -> bool {
+    held(value, (limit, limit), size).is_some()
+}
+
 /// Whether `x` is at the point `at`, within the tolerance of the larger of it and the largest
 /// variable.
 fn is_at(x: f64, at: f64, x_size: f64) -> bool {
@@ -935,6 +959,40 @@ mod tests {
         assert_eq!(held(1.0 + 5e-9, (1.0, INF), 0.1), None);
         // An infinite limit holds nothing, whatever the size.
         assert_eq!(held(1.0, (-INF, INF), INF), None);
+    }
+
+    #[test]
+    fn a_floor_outside_the_problem_counts_in_the_residuals() {
+        let none = Kkt {
+            primal: 0.0,
+            stationarity: 0.0,
+            dual: 0.0,
+            complementarity: 0.0,
+        };
+        // A value of 3 against a floor of 3.5, among terms of 4: an eighth short. Its
+        // multiplier's slack is that eighth too, where it has one.
+        let short = with_floor(none, (3.0, 3.5), 4.0, true);
+        assert_eq!((short.primal, short.complementarity), (0.125, 0.125));
+        assert_eq!(
+            with_floor(none, (3.0, 3.5), 4.0, false).complementarity,
+            0.0
+        );
+        // A value of 4.5 is past the floor by a quarter, which is no violation, and slack
+        // only for a multiplier above 0.
+        let past = with_floor(none, (4.5, 3.5), 4.0, true);
+        assert_eq!((past.primal, past.complementarity), (0.0, 0.25));
+        assert_eq!(with_floor(none, (4.5, 3.5), 4.0, false), none);
+        // Whatever is worse already stays, and the other two are left as they are.
+        let worse = Kkt {
+            primal: 0.5,
+            stationarity: 0.1,
+            dual: 0.2,
+            complementarity: 0.5,
+        };
+        assert_eq!(with_floor(worse, (3.0, 3.5), 4.0, true), worse);
+        // At its limit within the tolerance of the size.
+        assert!(at_limit(3.5 + 4e-9, 3.5, 4.0));
+        assert!(!at_limit(3.5 + 4.1e-9, 3.5, 4.0));
     }
 
     #[test]

@@ -511,15 +511,14 @@ impl MeanVariance {
 
 impl Allocation for MeanVariance {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
-        Ok(
-            data.weights(match self.ended(data, &mut Steps::default())? {
-                Solved::Utility(solve) | Solved::Variance(solve, _) => {
-                    solve.weights.iter().copied().collect()
-                }
-                Solved::Rebalanced(rebalanced) => rebalanced.weights,
-                Solved::Weights(weights) => weights,
-            }),
-        )
+        let weights = match self.ended(data, &mut Steps::default())? {
+            Solved::Utility(solve) | Solved::Variance(solve, _) => {
+                solve.weights.iter().copied().collect()
+            }
+            Solved::Rebalanced(rebalanced) | Solved::Retargeted(rebalanced) => rebalanced.weights,
+            Solved::Weights(weights) => weights,
+        };
+        Ok(data.weights(weights))
     }
 
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
@@ -527,31 +526,6 @@ impl Allocation for MeanVariance {
         let _ = context;
         let mut steps = Steps::default();
         let ended = self.ended(data, &mut steps)?;
-        // The solve, what its problem's objective leaves out of the one reported, how many
-        // of that the report's is, and what the report calls it. Each price is that many of
-        // its multiplier, with that sign for an equality's: what a unit more of its target
-        // adds to the objective.
-        type Reports = (Solve, f64, f64, fn(f64) -> Reported);
-        let (solve, constant, scale, objective): Reports = match ended {
-            // The problem minimizes the utility negated.
-            Solved::Utility(solve) => (*solve, 0.0, -1.0, Reported::Utility),
-            // And with trading terms, the utility less its costs and its turnover penalty,
-            // which the problem has but for a constant.
-            Solved::Rebalanced(rebalanced) => {
-                let (solve, constant) = rebalanced.solve();
-                (solve, constant, -1.0, Reported::Utility)
-            }
-            // The problem minimizes half the variance. A target at an end of its range was
-            // solved on the end's face, and is certified as the target's own problem.
-            Solved::Variance(solve, end) => {
-                let solve = match end {
-                    Some(end) => end.restated(*solve),
-                    None => *solve,
-                };
-                (solve, 0.0, 2.0, Reported::Variance)
-            }
-            Solved::Weights(weights) => return Ok(Solution::uncertified(data.weights(weights))),
-        };
         let labels = data.labels();
         let names = match &self.bounds {
             Some(bounds) => Some(bounds.names(labels)?),
@@ -561,8 +535,40 @@ impl Allocation for MeanVariance {
             labels,
             bounds: names.as_ref(),
         };
-        let (kkt, binding) = certify(&solve, named, scale);
-        let value = scale * (solve.problem.objective.value(&solve.weights) + constant);
+        // Each of these is the weights, the objective's value, the residuals and what binds,
+        // for an objective `scale` times its problem's. Each price is that many of its
+        // multiplier, with that sign for an equality's: what a unit more of its target adds to
+        // the objective.
+        let solved = |solve: Solve, scale: f64| {
+            let (kkt, binding) = certify(&solve, named, scale);
+            let value = scale * solve.problem.objective.value(&solve.weights);
+            let weights: Vec<f64> = solve.weights.iter().copied().collect();
+            (weights, value, kkt, binding)
+        };
+        let rebalanced = |rebalanced: Rebalanced, scale: f64| {
+            let weights = rebalanced.weights.clone();
+            let (value, kkt, binding) = rebalanced.certify(named, scale);
+            (weights, value, kkt, binding)
+        };
+        let (certified, objective): (_, fn(f64) -> Reported) = match ended {
+            // The problem minimizes the utility negated, and with trading terms the utility
+            // less its costs and its turnover penalty.
+            Solved::Utility(solve) => (solved(*solve, -1.0), Reported::Utility),
+            Solved::Rebalanced(ended) => (rebalanced(*ended, -1.0), Reported::Utility),
+            // The problem minimizes half the variance, and with trading terms half of any
+            // turnover penalty too. A target at an end of its range was solved on the end's
+            // face, and is certified as the target's own problem.
+            Solved::Variance(solve, end) => {
+                let solve = match end {
+                    Some(end) => end.restated(*solve),
+                    None => *solve,
+                };
+                (solved(solve, 2.0), Reported::Variance)
+            }
+            Solved::Retargeted(ended) => (rebalanced(*ended, 2.0), Reported::Variance),
+            Solved::Weights(weights) => return Ok(Solution::uncertified(data.weights(weights))),
+        };
+        let (weights, value, kkt, binding) = certified;
         let certificate = Certificate {
             objective: objective(value),
             steps,
@@ -570,8 +576,7 @@ impl Allocation for MeanVariance {
             binding,
             warnings: certificate::warnings(data),
         };
-        let weights = data.weights(solve.weights.iter().copied().collect());
-        Ok(Solution::certified(weights, certificate))
+        Ok(Solution::certified(data.weights(weights), certificate))
     }
 }
 
@@ -587,8 +592,10 @@ enum Solved {
     /// variance. For a target at an end of its range that's the problem on the end's face,
     /// and this has the target's own.
     Variance(Box<Solve>, Option<Box<AtEnd>>),
-    /// The weights alone, until a report certifies those: at a target volatility, and at a
-    /// target return with trading terms.
+    /// At a target return with trading terms, the rebalance: its problem's objective is half
+    /// the variance with any turnover penalty, but for a constant.
+    Retargeted(Box<Rebalanced>),
+    /// At a target volatility, the weights alone, until a report certifies those.
     Weights(Vec<f64>),
 }
 
@@ -627,7 +634,7 @@ impl MeanVariance {
                     let cap = self.trading.max_turnover.unwrap_or(f64::INFINITY);
                     let bounds = self.bounds.as_ref();
                     let (target, trading) = ((mu, target), &self.trading);
-                    let weights = if self.trading.costs.is_some() {
+                    let rebalanced = if self.trading.costs.is_some() {
                         trading::rebalance_to_net_target(
                             data, covariance, target, bounds, trading, cap, steps,
                         )
@@ -636,7 +643,7 @@ impl MeanVariance {
                             data, covariance, target, bounds, trading, cap, steps,
                         )
                     }?;
-                    Ok(Solved::Weights(weights.iter().copied().collect()))
+                    Ok(Solved::Retargeted(Box::new(rebalanced)))
                 }
             };
         }
@@ -3249,5 +3256,214 @@ mod tests {
         // The cap binds on most draws, and other limits beside it, most of them exactly.
         assert!(capped >= 4 && checked >= 8, "{capped} of {checked}");
         assert!(2 * exact >= checked, "{exact} of {checked}");
+    }
+
+    /// The report of a rebalance of [`targeted`]'s assets to a target return, as
+    /// [`certified`] reads it in units of A's variance, once its weights are found to be the
+    /// ones `allocate` returns, and its objective a variance.
+    fn retargeted(method: &MeanVariance) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
+        let (data, _) = priced();
+        let report = data.run(method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(method).unwrap());
+        assert!(matches!(report.objective(), Some(Reported::Variance(_))));
+        certified(&report, UNIT)
+    }
+
+    #[test]
+    fn test_a_rebalance_to_a_target_prices_the_target_and_the_cap() {
+        // From (0.2, 0.6, 0.2), which returns the target of 1 already. The budget and the
+        // target leave one way to move, a unit into each of A and C for two out of B, and the
+        // least variance is 1/45 of that along. A turnover of 0.04 allows 0.01 of it: at
+        // (0.21, 0.58, 0.21) the slopes are 0.21, 0.58 and 0.84, and buying costs the cap's
+        // multiplier where selling saves it, so 0.0275 on the cap brings them to 0.2375 for
+        // the budget and 0.315 for the target.
+        let rebalance = targeted(1.0).1.current_weights([0.2, 0.6, 0.2]);
+        assert_eq!(
+            retargeted(&rebalance.clone().max_turnover(0.04)),
+            (
+                vec![0.21, 0.58, 0.21],
+                0.5569,
+                vec![
+                    (Constraint::Budget, 0.475),
+                    (Constraint::TargetReturn, 0.63),
+                    (Constraint::Turnover, 0.055),
+                ]
+            )
+        );
+        // With a penalty of A's variance instead, it moves 1/75: the variance is 3129/5625
+        // and the penalty 6/5625, and each slope has what it's moved in it.
+        assert_eq!(
+            retargeted(&rebalance.clone().turnover_penalty(UNIT)),
+            (
+                vec![0.213333333, 0.573333333, 0.213333333],
+                0.557333333,
+                vec![
+                    (Constraint::Budget, 0.453333333),
+                    (Constraint::TargetReturn, 0.64),
+                ]
+            )
+        );
+        // A cap of 0 leaves the weights where they are, at slopes of 0.2, 0.6 and 0.8. The
+        // budget's 0.25 and the target's 0.3 are 0.05 from each, which is the cap's: a first
+        // unit of turnover would save 0.1.
+        assert_eq!(
+            retargeted(&rebalance.max_turnover(0.0)),
+            (
+                vec![0.2, 0.6, 0.2],
+                0.56,
+                vec![
+                    (Constraint::Budget, 0.5),
+                    (Constraint::TargetReturn, 0.6),
+                    (Constraint::Turnover, 0.1),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn test_a_rebalance_to_a_target_at_an_end_of_its_range_is_priced_from_inside_it() {
+        // No asset above 0.6, and the most return they allow: (0, 0.4, 0.6), which is the
+        // only portfolio there, whatever the current weights and under a cap it's within. As
+        // without trading terms, the target's multiplier is the slope from just below it.
+        let top = targeted(1.6).1.bounds(WeightBounds::uniform(0.0, 0.6));
+        let rebalance = top.current_weights([0.3, 0.3, 0.4]);
+        let expected = (
+            vec![0.0, 0.4, 0.6],
+            1.6,
+            vec![
+                (Constraint::Budget, -3.2),
+                (Constraint::TargetReturn, 4.0),
+                (Constraint::lower("A"), 3.2),
+                (Constraint::upper("C"), 0.0),
+            ],
+        );
+        assert_eq!(retargeted(&rebalance.clone().max_turnover(2.0)), expected);
+        // A cap of exactly what it takes to get there binds too, at a price of its own.
+        let (weights, variance, binding) = retargeted(&rebalance.max_turnover(0.6));
+        assert_eq!((weights, variance), (expected.0, expected.1));
+        let named: Vec<&Constraint> = binding.iter().map(|(constraint, _)| constraint).collect();
+        assert!(named.contains(&&Constraint::TargetReturn), "{binding:?}");
+        assert!(named.contains(&&Constraint::Turnover), "{binding:?}");
+    }
+
+    #[test]
+    fn test_a_target_net_of_costs_is_priced_where_it_binds() {
+        // A half each in A and C, with none of B allowed, at a cost of a half a unit. Moving
+        // t from A to C adds 2t of return and costs t, so a net return of 1.1 takes 0.1. At
+        // (0.4, 0, 0.6) the slopes are 0.4 and 2.4, and the target's multiplier of 2 takes
+        // its cost off A's and what C nets off C's, which leaves both the budget's −0.6.
+        let within = WeightBounds::default().asset("B", 0.0, 0.0);
+        let rebalance = |target: f64| {
+            let method = targeted(target).1.bounds(within.clone());
+            method
+                .current_weights([0.5, 0.0, 0.5])
+                .transaction_costs(0.5)
+        };
+        // B's own cap is priced too: a unit of it would let A's weight into B at no net
+        // return, which saves 0.8.
+        assert_eq!(
+            retargeted(&rebalance(1.1)),
+            (
+                vec![0.4, 0.0, 0.6],
+                1.6,
+                vec![
+                    (Constraint::Budget, -1.2),
+                    (Constraint::TargetReturn, 4.0),
+                    (Constraint::lower("B"), 0.0),
+                    (Constraint::upper("B"), 0.8),
+                ]
+            )
+        );
+        // With a penalty of five of A's variance the weights are the same, the only ones that
+        // net the target, and what's reported has the penalty's 0.1 in it. The slopes have
+        // what each weight moved in them, −0.1 and 2.9, which takes 3 on the target, and
+        // leaves B's cap nothing.
+        assert_eq!(
+            retargeted(&rebalance(1.1).turnover_penalty(5.0 * UNIT)),
+            (
+                vec![0.4, 0.0, 0.6],
+                1.7,
+                vec![
+                    (Constraint::Budget, -3.2),
+                    (Constraint::TargetReturn, 6.0),
+                    (Constraint::lower("B"), 0.0),
+                    (Constraint::upper("B"), 0.0),
+                ]
+            )
+        );
+        // The least variance of all, (0.8, 0, 0.2), nets 0.1 after its costs. A target below
+        // that asks nothing of it, and isn't listed.
+        assert_eq!(
+            retargeted(&rebalance(0.05)),
+            (
+                vec![0.8, 0.0, 0.2],
+                0.8,
+                vec![
+                    (Constraint::Budget, 1.6),
+                    (Constraint::lower("B"), 0.0),
+                    (Constraint::upper("B"), 1.6),
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn test_a_net_target_with_nothing_to_net_is_still_certified() {
+        // No asset is expected to return anything, so the return net of costs is the costs
+        // alone, negated, and a target of 0 leaves the current weights untraded. The net
+        // return has no terms there, and it's still at its target, with a price.
+        let data = priced().0;
+        let method = MeanVariance::target_return(0.0)
+            .current_weights([0.2, 0.3, 0.5])
+            .transaction_costs(0.001);
+        for method in [method.clone(), method.allow_short()] {
+            let report = data.run(&method).report().unwrap();
+            assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+            assert_eq!(report.weights().as_slice(), [0.2, 0.3, 0.5]);
+            assert_eq!(report.status(), Status::Optimal, "{report:?}");
+            let price = report.shadow_price(&Constraint::TargetReturn);
+            assert!(price.is_some_and(|price| price > 0.0), "{report:?}");
+        }
+    }
+
+    #[test]
+    fn test_a_net_targets_price_is_between_what_a_unit_of_it_adds_and_saves() {
+        // Five assets below a half each, from equal weights, at a cost and under a turnover
+        // cap, on a few draws of returns. The target is a net return a third of the way from
+        // the current weights' to the highest the bounds allow, which takes trading. Its
+        // price is no more than the variance a unit more of target adds, and no less than
+        // what a unit less saves.
+        let mut exact = 0;
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(5, 60, seed)).unwrap();
+            let bounds = WeightBounds::uniform(0.0, 0.5);
+            let held = sample_mean(&data).mean();
+            let highest = range(&data, &bounds).1;
+            let target = held + (highest - held) / 3.0;
+            let at = |target: f64| {
+                let method = MeanVariance::target_return(target)
+                    .bounds(bounds.clone())
+                    .current_weights([0.2; 5])
+                    .transaction_costs(0.0002)
+                    .max_turnover(0.8);
+                let report = data.run(&method).report().unwrap();
+                assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+                assert_eq!(report.status(), Status::Optimal, "{seed}: {report:?}");
+                let price = report.shadow_price(&Constraint::TargetReturn);
+                (report.objective().unwrap().value(), price)
+            };
+            let step = 1e-6 * (highest - held);
+            let (variance, price) = at(target);
+            let price = price.expect("the target binds");
+            let added = (at(target + step).0 - variance) / step;
+            let saved = (variance - at(target - step).0) / step;
+            let rounding = 1e-3 * price;
+            assert!(
+                0.0 < price && saved <= price + rounding && price <= added + rounding,
+                "{seed}: {price} between {saved} and {added}"
+            );
+            exact += usize::from(added - saved <= 2.0 * rounding);
+        }
+        assert!(exact >= 3, "{exact}");
     }
 }

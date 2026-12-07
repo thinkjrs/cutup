@@ -2,15 +2,16 @@
 //! mean-variance.
 
 use crate::asset::check_values;
-use crate::certificate::Solve;
-use crate::constraints::feasibility::{ReturnRange, TargetProblem, feasible_start};
+use crate::certificate::{self, Named, Solve};
+use crate::constraints::feasibility::{AtEnd, ReturnRange, TargetProblem, feasible_start};
 use crate::kkt::{self, Held};
 use crate::methods::{normalized, target_return, within_bounds};
 use crate::problem::{Constraints, Equalities, Kinks, Multipliers, Objective, Origin, Problem};
+use crate::report::{Binding, Kkt};
 use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
-use crate::{CutupError, PerAsset, Returns, WeightBounds, Weights};
+use crate::{Constraint, CutupError, PerAsset, Returns, WeightBounds};
 use nalgebra::{DMatrix, DVector};
 
 /// The trading settings of [`MinVariance`](crate::MinVariance) and
@@ -170,6 +171,8 @@ pub(crate) fn rebalance(
             problem,
             multipliers: None,
             constant,
+            end: None,
+            net: None,
         });
     }
     // Long-short, the optimum without the kinks is a feasible start that, unlike the current
@@ -191,6 +194,8 @@ pub(crate) fn rebalance(
         problem,
         multipliers: Some(solved.multipliers),
         constant,
+        end: None,
+        net: None,
     })
 }
 
@@ -209,24 +214,75 @@ pub(crate) struct Rebalanced {
     /// What the caller's objective has that the problem's leaves out: the penalty's constant,
     /// `(h/2)κ‖w₀‖²`.
     constant: f64,
+    /// For a target return at an end of its range, the target's own problem, which this one
+    /// stands in for on the end's face.
+    end: Option<AtEnd>,
+    /// For a target on the return net of costs, what the problem has of it.
+    net: Option<NetTarget>,
+}
+
+/// A floor on the return net of costs, `μᵀw − Σᵢ cᵢ|wᵢ − w₀ᵢ| ≥ target`, which the problem
+/// form has no row for. The problem solved has it in its objective instead, as its multiplier
+/// `λ` times the net return: `λμ` in the linear term and `λc` on the kinks.
+#[derive(Debug)]
+struct NetTarget {
+    /// The expected returns `μ`.
+    mu: DVector<f64>,
+    /// The costs `c`.
+    costs: DVector<f64>,
+    /// The current weights `w₀`.
+    current: DVector<f64>,
+    /// The target.
+    target: f64,
+    /// The multiplier `λ` the search for it ended at: 0 where the least variance already
+    /// nets the target.
+    multiplier: f64,
+    /// The objective without the target's terms: the caller's own, but for the penalty's
+    /// constant.
+    own: Objective,
 }
 
 impl Rebalanced {
-    /// The problem with the weights and the multipliers that certify them, and the constant
-    /// its objective leaves out of the caller's. The multipliers are the solver's, or under a
-    /// cap of 0 the ones [`staying`] finds.
-    pub(crate) fn solve(self) -> (Solve, f64) {
+    /// What a report says of this rebalance, for an objective `scale` times its problem's:
+    /// the objective's value at the weights, the residuals of the optimality conditions
+    /// there, and each constraint that binds with its shadow price.
+    ///
+    /// The multipliers are the solver's, or under a cap of 0 the ones [`staying`] finds. A
+    /// target at an end of its range is [restated](AtEnd::restated) as its own problem. And a
+    /// target on the net return, which the problem has no row for, counts in the residuals
+    /// as the floor it is, and binds, after the budget, where the net return is at it, at
+    /// `scale` times its multiplier.
+    pub(crate) fn certify(self, named: Named<'_>, scale: f64) -> (f64, Kkt, Vec<Binding>) {
         let weights = DVector::from_vec(self.weights);
         let multipliers = match self.multipliers {
             Some(multipliers) => multipliers,
             None => staying(&self.problem, &weights),
         };
-        let solve = Solve {
+        let mut solve = Solve {
             problem: self.problem,
             weights,
             multipliers,
         };
-        (solve, self.constant)
+        if let Some(end) = self.end {
+            solve = end.restated(solve);
+        }
+        let (mut kkt, mut binding) = certificate::certify(&solve, named, scale);
+        let w = &solve.weights;
+        let value = match self.net {
+            None => solve.problem.objective.value(w),
+            Some(net) => {
+                let netted = net.mu.dot(w) - net.costs.dot(&(w - &net.current).abs());
+                let size = net_size(&net.mu, &net.costs, &net.current, w);
+                kkt = kkt::with_floor(kkt, (netted, net.target), size, net.multiplier > 0.0);
+                if kkt::at_limit(netted, net.target, size) {
+                    let price = scale * net.multiplier;
+                    let target = Binding::new(Constraint::TargetReturn, price);
+                    binding.insert(binding.len().min(1), target);
+                }
+                net.own.value(w)
+            }
+        };
+        (scale * (value + self.constant), kkt, binding)
     }
 }
 
@@ -452,7 +508,7 @@ pub(crate) fn rebalance_to_target(
     trading: &Trading,
     cap: f64,
     steps: &mut Steps,
-) -> Result<Weights, CutupError> {
+) -> Result<Rebalanced, CutupError> {
     let (n, labels) = (mu.len(), data.labels());
     let current = trading
         .check(labels)?
@@ -465,8 +521,7 @@ pub(crate) fn rebalance_to_target(
             equalities,
             bounds,
             start,
-            // Until rebalancing reports: the target's own problem at an end of the range.
-            end: _,
+            end,
         },
     ) = match bounds {
         Some(bounds) => {
@@ -509,12 +564,11 @@ pub(crate) fn rebalance_to_target(
     // They're at the target, or within the rounding above of it, or the least turnover to it
     // would be above the cap: no trade is what a cap of 0 asks for, rather than one of that
     // rounding to meet the target to the last place.
-    if cap == 0.0 && within(&current, &bounds) {
-        return Ok(data.weights(kept(&current)));
-    }
+    let stay = cap == 0.0 && within(&current, &bounds);
     // Half of wᵀΣw + κ‖w − w₀‖², less a constant: ½wᵀ(Σ + κI)w − κw₀ᵀw. Its linear term in
     // the problem form is `κw₀` negated, which the active set negates back. With no costs, the
     // kinks only give the cap its points.
+    let constant = 0.5 * penalty * current.norm_squared();
     let q = cov + DMatrix::identity(n, n) * penalty;
     let c = &current * penalty;
     let kinks = Kinks::free(current.clone());
@@ -525,8 +579,25 @@ pub(crate) fn rebalance_to_target(
         kinks,
         cap,
     );
-    let weights = active_set::solve(&problem, start, steps)?.x;
-    Ok(data.weights(fully_invested(weights, &bounds, &current)))
+    if stay {
+        return Ok(Rebalanced {
+            weights: kept(&current),
+            problem,
+            multipliers: None,
+            constant,
+            end,
+            net: None,
+        });
+    }
+    let solved = active_set::solve(&problem, start, steps)?;
+    Ok(Rebalanced {
+        weights: fully_invested(solved.x, &bounds, &current),
+        problem,
+        multipliers: Some(solved.multipliers),
+        constant,
+        end,
+        net: None,
+    })
 }
 
 /// Minimizes `wᵀΣw + κ‖w − w₀‖²` over portfolios summing to 1 with a net return
@@ -557,7 +628,7 @@ pub(crate) fn rebalance_to_net_target(
     trading: &Trading,
     cap: f64,
     steps: &mut Steps,
-) -> Result<Weights, CutupError> {
+) -> Result<Rebalanced, CutupError> {
     let (n, labels) = (mu.len(), data.labels());
     let checked = trading.check(labels)?;
     // Costs of 0 charge nothing, so they change nothing: the target is the expected return,
@@ -590,12 +661,10 @@ pub(crate) fn rebalance_to_net_target(
 
     let penalty = trading.penalty.unwrap_or(0.0);
     let q = cov()? + DMatrix::identity(n, n) * penalty;
-    if stay {
-        return Ok(data.weights(kept(&current)));
-    }
     let anchor = &current * penalty;
-    let net = |w: &DVector<f64>| mu.dot(w) - costs.dot(&(w - &current).abs());
-    let mut solve = |lambda: f64, start: DVector<f64>| {
+    let constant = 0.5 * penalty * current.norm_squared();
+    // The problem at a multiplier `lambda` on the target.
+    let posed = |lambda: f64| {
         let c = &anchor + &mu * lambda;
         let kinks = Kinks {
             at: current.clone(),
@@ -604,8 +673,34 @@ pub(crate) fn rebalance_to_net_target(
         // The problem form's linear term is `c` negated, which the active set negates back.
         let objective = Objective::quadratic(q.clone(), -c);
         let budget = (&bounds, Equalities::budget(n));
-        let problem = problem(objective, budget, kinks, cap.is_finite().then_some(cap));
-        let solved = active_set::solve(&problem, start, steps)?;
+        problem(objective, budget, kinks, cap.is_finite().then_some(cap))
+    };
+    // What a report certifies the weights by: the problem at the multiplier they were found
+    // at, and the target that multiplier is of.
+    let ended = |weights: Vec<f64>, multiplier: f64, multipliers: Option<Multipliers>| {
+        let net = NetTarget {
+            mu: mu.clone(),
+            costs: costs.clone(),
+            current: current.clone(),
+            target,
+            multiplier,
+            own: Objective::quadratic(q.clone(), -&anchor),
+        };
+        Rebalanced {
+            weights,
+            problem: posed(multiplier),
+            multipliers,
+            constant,
+            end: None,
+            net: Some(net),
+        }
+    };
+    if stay {
+        return Ok(ended(kept(&current), 0.0, None));
+    }
+    let net = |w: &DVector<f64>| mu.dot(w) - costs.dot(&(w - &current).abs());
+    let mut solve = |lambda: f64, start: DVector<f64>| {
+        let solved = active_set::solve(&posed(lambda), start, steps)?;
         Ok((-net(&solved.x), Some(solved)))
     };
     // The net return is a sum over the assets, which rounds by a few ulps of its terms.
@@ -619,11 +714,12 @@ pub(crate) fn rebalance_to_net_target(
     let mut search = |first: f64| {
         active_set::search_multiplier(&mut solve, (-target, &slack), first, start.clone())
     };
-    let (solved, _) = match search(first_multiplier(&q, &mu, &costs)) {
+    let (solved, multiplier) = match search(first_multiplier(&q, &mu, &costs)) {
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
     };
-    Ok(data.weights(fully_invested(solved.x, &bounds, &current)))
+    let weights = fully_invested(solved.x, &bounds, &current);
+    Ok(ended(weights, multiplier, Some(solved.multipliers)))
 }
 
 /// Where [`rebalance_to_net_target`]'s search for the target's multiplier `λ` starts. `λ` is
@@ -713,6 +809,19 @@ fn net_terms(
     w: &DVector<f64>,
 ) -> f64 {
     mu.component_mul(w).abs().sum() + costs.dot(&(w - current).abs())
+}
+
+/// What `w`'s net return from `current` is measured against in a report: its
+/// [terms](net_terms), and the largest return and the largest cost times the largest weight,
+/// since every weight carries rounding of that size. With no return expected of any asset
+/// and nothing traded, the terms alone are 0.
+fn net_size(
+    mu: &DVector<f64>,
+    costs: &DVector<f64>,
+    current: &DVector<f64>,
+    w: &DVector<f64>,
+) -> f64 {
+    net_terms(mu, costs, current, w) + (mu.amax() + costs.amax()) * w.amax()
 }
 
 /// The linear program over the weights `w` and the trades to them from `current`,
@@ -862,7 +971,7 @@ fn minimum_turnover(
 mod tests {
     use super::*;
     use crate::kkt;
-    use crate::{Allocation, MeanVariance, MinVariance, Returns, WeightBounds};
+    use crate::{Allocation, MeanVariance, MinVariance, Returns, WeightBounds, Weights};
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -1694,6 +1803,93 @@ mod tests {
         )
         .unwrap();
         assert!((least - 0.4).abs() < 1e-15, "{least}");
+    }
+
+    #[test]
+    fn a_net_target_counts_in_a_rebalances_residuals_as_the_floor_it_is() {
+        // Variances of 1 and 4, as ½(a² + 4b²), with returns of 0 and 2, from a half each at
+        // a cost of a half. At a multiplier of 2 on the net return the problem has 4 of
+        // return in B's linear term and slopes of 1 on both kinks, and (0.4, 0.6) is its
+        // optimum by a budget's multiplier of −0.6: 0.4 − 1 for A, sold, and 2.4 − 4 + 1 for
+        // B, bought. It nets 1.2 less 0.1 of costs.
+        let (mu, costs) = (dvector![0.0, 2.0], dvector![0.5, 0.5]);
+        let current = dvector![0.5, 0.5];
+        let q = DMatrix::from_diagonal(&dvector![1.0, 4.0]);
+        let rebalanced = |target: f64, multiplier: f64| {
+            let mut objective = Objective::quadratic(q.clone(), dvector![0.0, -4.0]);
+            objective.kinks = Some(Kinks {
+                at: current.clone(),
+                slopes: dvector![1.0, 1.0],
+            });
+            let mut constraints = Constraints::bounds(DVector::zeros(2), dvector![1.0, 1.0]);
+            constraints.equalities = Equalities::budget(2);
+            let net = NetTarget {
+                mu: mu.clone(),
+                costs: costs.clone(),
+                current: current.clone(),
+                target,
+                multiplier,
+                own: Objective::quadratic(q.clone(), DVector::zeros(2)),
+            };
+            Rebalanced {
+                weights: vec![0.4, 0.6],
+                problem: Problem::new(objective, constraints),
+                multipliers: Some(Multipliers {
+                    equalities: dvector![-0.6],
+                    rows: DVector::zeros(0),
+                    turnover: None,
+                }),
+                constant: 0.25,
+                end: None,
+                net: Some(net),
+            }
+        };
+        let labels = ["A", "B"].map(String::from);
+        let certify = |target: f64, multiplier: f64| {
+            let named = Named {
+                labels: &labels,
+                bounds: None,
+            };
+            rebalanced(target, multiplier).certify(named, 2.0)
+        };
+        // At its target, it binds after the budget, at twice its multiplier, and the value is
+        // twice the objective without the target's terms, 0.8, and the constant.
+        let (value, kkt, binding) = certify(1.1, 2.0);
+        assert!(kkt.within_tolerance(), "{kkt:?}");
+        assert!((value - 2.1).abs() < 1e-15, "{value}");
+        assert_eq!(
+            binding,
+            [
+                Binding::new(Constraint::Budget, -1.2),
+                Binding::new(Constraint::TargetReturn, 4.0)
+            ]
+        );
+        // The net return is measured against its terms, 1.2 and 0.1, and the 2.5 of return
+        // and cost on the largest weight's rounding: 2.8. A tenth past the target is that
+        // much slack for a multiplier above 0, and none for one of 0, and it doesn't bind.
+        let (_, kkt, binding) = certify(1.0, 2.0);
+        assert!((kkt.complementarity - 0.1 / 2.8).abs() < 1e-15, "{kkt:?}");
+        assert_eq!(kkt.primal, 0.0);
+        assert_eq!(binding, [Binding::new(Constraint::Budget, -1.2)]);
+        let (_, kkt, binding) = certify(1.0, 0.0);
+        assert_eq!((kkt.primal, kkt.complementarity), (0.0, 0.0));
+        assert_eq!(binding.len(), 1);
+        // And a tenth short of it is a constraint's violation.
+        let (_, kkt, _) = certify(1.2, 2.0);
+        assert!((kkt.primal - 0.1 / 2.8).abs() < 1e-15, "{kkt:?}");
+    }
+
+    #[test]
+    fn the_net_returns_size_is_its_terms_and_every_weights_rounding() {
+        // Returns of 1 and −2 on (0.75, 0.25), from a half each at costs of 0.5 and 0.25: the
+        // terms are 0.75 + 0.5 of return and 0.125 + 0.0625 of cost, and the largest weight
+        // has 2 of return and 0.5 of cost for each unit of its rounding.
+        let (mu, costs) = (dvector![1.0, -2.0], dvector![0.5, 0.25]);
+        let (current, w) = (dvector![0.5, 0.5], dvector![0.75, 0.25]);
+        assert_eq!(net_size(&mu, &costs, &current, &w), 1.4375 + 2.5 * 0.75);
+        // With nothing expected of either and nothing traded, the costs' part is all of it.
+        let none = DVector::zeros(2);
+        assert_eq!(net_size(&none, &costs, &current, &current), 0.25);
     }
 
     #[test]

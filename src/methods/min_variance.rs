@@ -259,26 +259,29 @@ impl Allocation for MinVariance {
         // A run has no options for a method to read yet.
         let _ = context;
         let mut steps = Steps::default();
-        // The problem, solved, and what its objective leaves out of the one reported: a
-        // turnover penalty's constant, and nothing without one.
-        let (solve, constant) = if self.trading.first_setting().is_some() {
-            self.rebalanced(data, &mut steps)?.solve()
-        } else {
-            (self.solved(data, &mut steps)?, 0.0)
-        };
         let labels = data.labels();
-        let names = match &self.bounds {
-            Some(bounds) => Some(bounds.names(labels)?),
-            None => None,
-        };
-        let named = Named {
-            labels,
-            bounds: names.as_ref(),
+        // After the solve, which finds whatever is wrong with the bounds first.
+        let names = || match &self.bounds {
+            Some(bounds) => bounds.names(labels).map(Some),
+            None => Ok(None),
         };
         // The problem minimizes half the variance, with half of any turnover penalty, so the
         // objective reported is twice its own, and each price twice its multiplier.
-        let (kkt, binding) = certify(&solve, named, 2.0);
-        let variance = 2.0 * (solve.problem.objective.value(&solve.weights) + constant);
+        let (weights, variance, kkt, binding) = if self.trading.first_setting().is_some() {
+            let rebalanced = self.rebalanced(data, &mut steps)?;
+            let (weights, names) = (rebalanced.weights.clone(), names()?);
+            let bounds = names.as_ref();
+            let (variance, kkt, binding) = rebalanced.certify(Named { labels, bounds }, 2.0);
+            (weights, variance, kkt, binding)
+        } else {
+            let solve = self.solved(data, &mut steps)?;
+            let names = names()?;
+            let bounds = names.as_ref();
+            let (kkt, binding) = certify(&solve, Named { labels, bounds }, 2.0);
+            let variance = 2.0 * solve.problem.objective.value(&solve.weights);
+            let weights = solve.weights.iter().copied().collect();
+            (weights, variance, kkt, binding)
+        };
         let certificate = Certificate {
             objective: Objective::Variance(variance),
             steps,
@@ -286,8 +289,7 @@ impl Allocation for MinVariance {
             binding,
             warnings: certificate::warnings(data),
         };
-        let weights = data.weights(solve.weights.iter().copied().collect());
-        Ok(Solution::certified(weights, certificate))
+        Ok(Solution::certified(data.weights(weights), certificate))
     }
 }
 
