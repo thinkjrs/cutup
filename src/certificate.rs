@@ -43,7 +43,8 @@ pub(crate) struct Solve {
     /// The problem.
     pub(crate) problem: Problem,
     /// The weights the method returns: the solver's, with the rounding it left of the budget
-    /// moved within the bounds.
+    /// moved within the bounds. For a ratio's scaled problem, which has no budget, they're
+    /// that problem's own point `y`, and the method returns them scaled to sum to 1.
     pub(crate) weights: DVector<f64>,
     /// The multipliers the solver ended with.
     pub(crate) multipliers: Multipliers,

@@ -321,6 +321,11 @@ impl Report {
 
     /// How nearly the optimality conditions hold at the weights, or `None` where there are
     /// none to check.
+    ///
+    /// For [`MaxSharpe`](crate::MaxSharpe) and
+    /// [`MaxDiversification`](crate::MaxDiversification) they're the conditions of the problem
+    /// each solves once it's scaled, the least variance at a numerator of 1, at the weights
+    /// before they're scaled to sum to 1.
     #[must_use]
     pub fn kkt(&self) -> Option<Kkt> {
         self.kkt
