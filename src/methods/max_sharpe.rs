@@ -1051,4 +1051,33 @@ mod tests {
             assert!(report.binding().is_empty() && report.warnings().is_empty());
         }
     }
+
+    #[test]
+    fn test_max_sharpe_reports_warn_of_several_optima_and_of_too_few_periods() {
+        // Two assets with the same returns, expected to return the same: long one and short
+        // the other changes nothing, so the weights, a half each, are one of several.
+        let rows = [0.01, -0.02, 0.015, -0.005].map(|r| [r, r]);
+        let data = Returns::new(&rows).unwrap();
+        let method = MaxSharpe::default()
+            .expected_returns([0.002, 0.002])
+            .allow_short();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert_eq!(report.warnings(), [crate::Warning::NotUnique]);
+
+        // Two periods of three assets are too few, with the shrinkage that leaves a maximum:
+        // long-only and long-short.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let shrunk = MaxSharpe::default()
+            .risk_free_rate(-0.01)
+            .covariance(CovarianceConfig::default().shrinkage(0.5));
+        for method in [shrunk.clone(), shrunk.allow_short()] {
+            let report = data.run(&method).report().unwrap();
+            let too_few = crate::Warning::TooFewPeriods {
+                periods: 2,
+                assets: 3,
+            };
+            assert_eq!(report.warnings(), [too_few], "{report:?}");
+        }
+    }
 }

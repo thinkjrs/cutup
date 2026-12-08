@@ -330,4 +330,18 @@ mod tests {
         assert!(iterations.active_set() > 0, "{iterations:?}");
         assert!(report.binding().is_empty() && report.warnings().is_empty());
     }
+
+    #[test]
+    fn test_max_diversification_reports_warn_of_too_few_periods() {
+        // Two periods of three assets, with the shrinkage that leaves every long-only
+        // portfolio some variance.
+        let data = Returns::new(&[[0.01, -0.02, 0.03], [-0.01, 0.02, -0.03]]).unwrap();
+        let method = MaxDiversification::default().shrinkage(0.3);
+        let report = data.run(&method).report().unwrap();
+        let too_few = crate::Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        assert_eq!(report.warnings(), [too_few], "{report:?}");
+    }
 }
