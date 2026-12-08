@@ -56,6 +56,12 @@ All notable changes to this project are documented here. The format follows
       direction of no variance among the weights nothing holds where they are, which keeps
       the budget, a target, each group at a limit and a turnover cap that has a price. A
       step along it reaches the same objective.
+  - **`MaxSharpe` and `MaxDiversification` certify their weights:** `Status::Optimal`, or
+    `Inexact`, with the ratio as the `Objective`, in the data's own units, and the residuals
+    of the problem each solves once it's scaled, the least variance at a numerator of 1.
+    Long-only that's the active set's, with its steps, and long-short max Sharpe is a closed
+    form, in none. Their `binding()` is empty: the scaled problem's multipliers aren't prices
+    in the ratio.
 
 ### Changed
 
