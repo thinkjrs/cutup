@@ -63,6 +63,30 @@ All notable changes to this project are documented here. The format follows
   and their turnover cap, and for the simplex method's. It's compiled with the crate, where
   it was the tests' alone, for reports to take their residuals from. No result changes.
 
+### Fixed
+
+- **A turnover cap on a covariance that some trade adds no variance to,** as with more assets
+  than periods. Long-short at a risk aversion with transaction costs, such a trade is worth
+  making without limit until the cap's multiplier holds it back. The solver could end a
+  solve below that multiplier far off, at weights that only rounding makes a minimum, and the
+  search for the multiplier then closed on the wrong one and ended short of the cap: at the
+  current weights, untraded, for 22 of 32 settings tried on 200 assets over 100 periods. A
+  search that ends short of its cap is now run again with every weight within twice the cap
+  of where it stands, which rules out nothing the cap allows and leaves every multiplier a
+  minimum. It ends where the turnover meets the cap between its last two solutions, solved
+  for once more with the turnover held there. Those weights change: they trade up to the
+  cap, for more utility. A search that reached its cap ends as it did.
+- **A target return net of costs on such a covariance.** Where more portfolios than one have
+  the least variance, the net return jumps between no multiplier on the target and the least
+  there is, and the search ended past the target: at the one of those portfolios that nets
+  the most, or, long-short where that most has no limit and the solver didn't say so, at
+  weights of 1e8 and more. It now ends where the net return meets the target between the two
+  solutions, as a target gross of costs does: at the least variance, with a price of 0 for
+  the target. Those weights change, the golden corpus's
+  `rank_deficient6/mean_variance/target_return_costs` among them, to the same numbers on
+  every target. An objective the solver finds no minimum for is still
+  `CutupError::Unbounded`.
+
 ## [1.0.5] - 2026-12-06
 
 Every method builds its problem in the problem form and the solvers solve it directly, with
