@@ -278,7 +278,11 @@ impl Allocation for MinVariance {
             let names = names()?;
             let bounds = names.as_ref();
             let certified = certify(&solve, Named { labels, bounds }, 2.0);
-            let variance = 2.0 * solve.problem.objective.value(&solve.weights);
+            // Without trading terms the objective is the variance alone, which a hedge's
+            // terms cancel in: summed in doubled precision.
+            let covariance = solve.problem.objective.quadratic.as_ref();
+            let covariance = covariance.expect("the problem is a least variance");
+            let variance = variance::at(covariance, &solve.weights);
             let weights = solve.weights.iter().copied().collect();
             (weights, variance, certified)
         };
@@ -901,6 +905,33 @@ mod tests {
         assert_eq!(report.status(), Status::Optimal);
         assert_eq!(prices(&report), [(Constraint::Budget, 0.888888888889)]);
         assert_eq!(report.iterations().unwrap().total(), 0);
+    }
+
+    #[test]
+    fn test_min_variance_reports_the_variance_of_a_hedge_with_almost_none() {
+        // Two assets of volatilities 1 and 2, correlated at ρ = 1 − δ for δ = 2⁻³⁰. The least
+        // variance is 1 / 1ᵀΣ⁻¹1, the determinant 4(1 − ρ²) over 1 + 4 − 4ρ, which is
+        // 4δ(2 − δ) / (1 + 4δ): about 7.45e-9, and no term of that cancels.
+        let delta = 2f64.powi(-30);
+        let rho = 1.0 - delta;
+        let least = 4.0 * delta * (2.0 - delta) / (1.0 + 4.0 * delta);
+        let data = Returns::new(&[[0.0; 2]; 2]).unwrap();
+        let covariance = CovarianceConfig::matrix(&[[1.0, 2.0 * rho], [2.0 * rho, 4.0]]).unwrap();
+        let method = MinVariance::default().covariance(covariance).allow_short();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), Status::Optimal, "{report:?}");
+        let Some(crate::Objective::Variance(variance)) = report.objective() else {
+            panic!("{:?}", report.objective());
+        };
+        // The weights are near 2 and −1, and the terms of their variance, each near 4, are
+        // 5e8 times their sum: summed plainly, it's off in the ninth digit.
+        let w = DVector::from_column_slice(report.weights().as_slice());
+        let plain = w.dot(&(dmatrix![1.0, 2.0 * rho; 2.0 * rho, 4.0] * &w));
+        assert!((plain - least).abs() > 1e-9 * least, "{plain} {least}");
+        assert!(
+            (variance - least).abs() < 1e-12 * least,
+            "{variance} {least}"
+        );
     }
 
     #[test]
