@@ -41,7 +41,11 @@ pub(super) fn solve_turnover_capped(
             Err(error) => Err(error),
         }
     };
-    let (mut solved, multiplier) = search_multiplier(
+    let Found {
+        mut solved,
+        multiplier,
+        ..
+    } = search_multiplier(
         solve,
         // Summing the turnover rounds by a few ulps of the largest weight, so within that of
         // the cap counts as at it.
@@ -62,6 +66,19 @@ pub(super) fn kink_multiplier(q: &DMatrix<f64>, c: &DVector<f64>, kinks: &Kinks)
     if pull > 0.0 { pull } else { 1.0 }
 }
 
+/// What [`search_multiplier`] ends with.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Found {
+    /// The solution, within the limit.
+    pub(crate) solved: Solved,
+    /// Its multiplier.
+    pub(crate) multiplier: f64,
+    /// Where the search ended short of the limit with no multiplier left to try, the solution
+    /// past the limit at the multiplier next below, with that multiplier, if the objective
+    /// has a minimum there.
+    pub(crate) past: Option<(Solved, f64)>,
+}
+
 /// Finds the multiplier `λ ≥ 0` of a constraint `g(x) ≤ limit` on a convex problem whose
 /// other constraints `solve(λ, start)` handles, returning the solution there and that `λ`.
 /// `solve` returns the optimum of the objective plus `λg`, starting from `start`, with its
@@ -74,6 +91,11 @@ pub(super) fn kink_multiplier(q: &DMatrix<f64>, c: &DVector<f64>, kinks: &Kinks)
 /// is piecewise linear in `λ`, as it is with the active set fixed, once both ends of the
 /// bracket share an active set the secant step lands on the limit, and the search stops there.
 ///
+/// The search can end with no `λ` left to try between a solution short of the limit and one
+/// past it: `g` jumps there, as it does where the objective has no curvature along the way
+/// from one to the other. It then returns the one short of the limit, and the one
+/// [past](Found::past) it too, for the caller to judge by.
+///
 /// # Errors
 ///
 /// Any error from `solve` at `λ = 0`. At a larger `λ`, [`CutupError::Unbounded`] from `solve`,
@@ -84,13 +106,17 @@ pub(crate) fn search_multiplier(
     (limit, slack): (f64, impl Fn(&DVector<f64>) -> f64),
     first: f64,
     start: DVector<f64>,
-) -> Result<(Solved, f64), CutupError> {
+) -> Result<Found, CutupError> {
     let (mut low_value, unconstrained) = solve(0.0, start.clone())?;
     if let Some(solved) = unconstrained
         .as_ref()
         .filter(|solved| low_value <= limit + slack(&solved.x))
     {
-        return Ok((solved.clone(), 0.0));
+        return Ok(Found {
+            solved: solved.clone(),
+            multiplier: 0.0,
+            past: None,
+        });
     }
     // The problem itself solved at λ = 0, so a failure only at a larger λ, while bracketing it
     // or narrowing it down, is its arithmetic breaking down short of the limit: no λ the solver
@@ -100,7 +126,9 @@ pub(crate) fn search_multiplier(
         _ => CutupError::NotConverged,
     };
     let mut low = 0.0;
-    let mut warm = unconstrained.map_or(start, |solved| solved.x);
+    // The solution at `low`, the last one past the limit, if the objective has a minimum there.
+    let mut past = unconstrained;
+    let mut warm = past.as_ref().map_or(start, |solved| solved.x.clone());
     let mut high = first;
     // The best is the last solution within the limit, which is always the one at `high`.
     let (mut high_value, mut best) = loop {
@@ -109,7 +137,10 @@ pub(crate) fn search_multiplier(
             (value, Some(solved)) if value <= limit + slack(&solved.x) => break (value, solved),
             (value, solved) => {
                 (low, low_value) = (high, value);
-                warm = solved.map_or(warm, |solved| solved.x);
+                if let Some(solved) = &solved {
+                    warm = solved.x.clone();
+                }
+                past = solved;
             }
         }
         if high > f64::MAX / 2.0 {
@@ -120,7 +151,8 @@ pub(crate) fn search_multiplier(
 
     for step in 0.. {
         if high_value >= limit - slack(&best.x) {
-            return Ok((best, high));
+            past = None;
+            break;
         }
         let secant = low + (low_value - limit) / (low_value - high_value) * (high - low);
         let middle = if step % 2 == 0 && secant > low && secant < high {
@@ -129,14 +161,19 @@ pub(crate) fn search_multiplier(
             low + (high - low) / 2.0
         };
         if middle <= low || middle >= high {
-            return Ok((best, high));
+            // No multiplier is left between a solution short of the limit and one past it.
+            break;
         }
         match solve(middle, best.x.clone()).map_err(past_zero)? {
             (value, Some(solved)) if value <= limit + slack(&solved.x) => {
                 (high, high_value, best) = (middle, value, solved);
             }
-            (value, _) => (low, low_value) = (middle, value),
+            (value, solved) => (low, low_value, past) = (middle, value, solved),
         }
     }
-    unreachable!("the loop returns once the bracket can't be split")
+    Ok(Found {
+        solved: best,
+        multiplier: high,
+        past: past.map(|past| (past, low)),
+    })
 }

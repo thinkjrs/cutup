@@ -695,7 +695,7 @@ mod tests {
     use super::factor::PIVOT_FLOOR;
     use super::kkt::{NullSpace, kkt_residual, reduced_hessian, within_rounding};
     use super::slacks::slack_scale;
-    use super::turnover::kink_multiplier;
+    use super::turnover::{Found, kink_multiplier};
     use super::*;
     use crate::problem::{Equalities, Origin};
     use crate::test_support::SplitMix64;
@@ -752,6 +752,16 @@ mod tests {
         start: DVector<f64>,
     ) -> Result<DVector<f64>, CutupError> {
         Ok(solve_piecewise((q, c, e, b), bounds, kinks, start, &mut Steps::default())?.x)
+    }
+
+    /// What a search hands back where it ended at its limit, or at `λ = 0`: the solution and
+    /// its multiplier, with no solution past the limit beside them.
+    fn ended(solved: Solved, multiplier: f64) -> Result<Found, CutupError> {
+        Ok(Found {
+            solved,
+            multiplier,
+            past: None,
+        })
     }
 
     /// A solution at `x` alone, with no constraints to have multipliers.
@@ -1416,6 +1426,44 @@ mod tests {
     }
 
     #[test]
+    fn the_multiplier_search_hands_back_the_solution_past_a_limit_it_jumps() {
+        // g is 10 below λ = 7 and 1 from there up, with a limit of 3 between them. No λ
+        // reaches it, and the bracket closes on 7 with a solution of 1 there and one of 10 at
+        // the multiplier next below, which comes back beside it.
+        let stepped = |from: f64, below: Option<f64>| {
+            move |lambda: f64, _: DVector<f64>| {
+                Ok(match (lambda < from, below) {
+                    (true, Some(below)) => (below, Some(at(below))),
+                    (true, None) => (f64::INFINITY, None),
+                    (false, _) => (1.0, Some(at(1.0))),
+                })
+            }
+        };
+        let limit = || (3.0, |_: &DVector<f64>| 0.0);
+        let found = search_multiplier(stepped(7.0, Some(10.0)), limit(), 1.0, dvector![0.0]);
+        let next_below = f64::from_bits(7.0_f64.to_bits() - 1);
+        let closed = Found {
+            solved: at(1.0),
+            multiplier: 7.0,
+            past: Some((at(10.0), next_below)),
+        };
+        assert_eq!(found, Ok(closed));
+        // Where the objective has no minimum below 7, there's no solution past the limit.
+        let found = search_multiplier(stepped(7.0, None), limit(), 1.0, dvector![0.0]);
+        assert_eq!(found, ended(at(1.0), 7.0));
+        // A jump at 0 itself closes the bracket on 0 and the least multiplier there is, with
+        // the solution at 0 the one past the limit.
+        let least = f64::from_bits(1);
+        let found = search_multiplier(stepped(least, Some(10.0)), limit(), 1.0, dvector![0.0]);
+        let closed = Found {
+            solved: at(1.0),
+            multiplier: least,
+            past: Some((at(10.0), 0.0)),
+        };
+        assert_eq!(found, Ok(closed));
+    }
+
+    #[test]
     fn the_multiplier_search_lands_on_a_linear_limit() {
         // g(λ) = 10 − λ, limit 3: doubling from 1 brackets λ = 7 between 4 and 8, where g is
         // 6 and 2, and the secant step lands on it: the solution there, and the multiplier.
@@ -1425,7 +1473,7 @@ mod tests {
             Ok((10.0 - lambda, Some(at(lambda))))
         };
         let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-        assert_eq!(found, Ok((at(7.0), 7.0)));
+        assert_eq!(found, ended(at(7.0), 7.0));
         assert_eq!(tried, [0.0, 1.0, 2.0, 4.0, 8.0, 7.0]);
     }
 
@@ -1435,7 +1483,7 @@ mod tests {
         // with a multiplier of 0.
         let solve = |lambda: f64, _: DVector<f64>| Ok((3.0005 - lambda, Some(at(lambda))));
         let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 1e-3), 1.0, dvector![0.0]);
-        assert_eq!(found, Ok((at(0.0), 0.0)));
+        assert_eq!(found, ended(at(0.0), 0.0));
     }
 
     #[test]
@@ -1486,7 +1534,7 @@ mod tests {
                 Ok((g, Some(at(lambda))))
             };
             let found = search_multiplier(solve, (3.0, |_: &DVector<f64>| 0.0), 1.0, dvector![0.0]);
-            assert_eq!(found, Ok((at(6.0), 6.0)), "{before:e}");
+            assert_eq!(found, ended(at(6.0), 6.0), "{before:e}");
             assert_eq!(tried, [0.0, 1.0, 2.0, 4.0, 8.0, 6.0], "{before:e}");
         }
     }

@@ -714,10 +714,11 @@ pub(crate) fn rebalance_to_net_target(
     let mut search = |first: f64| {
         active_set::search_multiplier(&mut solve, (-target, &slack), first, start.clone())
     };
-    let (solved, multiplier) = match search(first_multiplier(&q, &mu, &costs)) {
+    let found = match search(first_multiplier(&q, &mu, &costs)) {
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
     };
+    let (solved, multiplier) = (found.solved, found.multiplier);
     let weights = fully_invested(solved.x, &bounds, &current);
     Ok(ended(weights, multiplier, Some(solved.multipliers)))
 }
