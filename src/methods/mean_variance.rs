@@ -3824,6 +3824,22 @@ mod tests {
         assert_eq!(weights, [0.0, 0.5, 0.5]);
         assert!((reached / 1.5e12 - 1.0).abs() < 1e-12, "{reached}");
         assert_eq!(binding[1].0, Constraint::TargetVolatility);
+        // On the data's returns at a millionth of their size, a variance is 1e-16, and it's
+        // still at its target within the rounding of the terms it sums, and no nearer: the
+        // same portfolio, held by the volatility.
+        let rows = [
+            [0.01, 0.01, 0.02],
+            [-0.01, 0.01, -0.02],
+            [0.01, -0.01, -0.02],
+            [-0.01, -0.01, 0.02],
+        ];
+        let small = Returns::new(&rows.map(|row| row.map(|r| r * 1e-6))).unwrap();
+        let small = small.labeled(["A", "B", "C"]).unwrap();
+        let method = MeanVariance::target_volatility((1.25 * UNIT).sqrt() * 1e-6)
+            .expected_returns([0.0, 1.0, 2.0]);
+        let (weights, reached, binding) = certified(&small.run(&method).report().unwrap(), 1.0);
+        assert_eq!((weights, reached), (vec![0.0, 0.5, 0.5], 1.5));
+        assert_eq!(binding[1].0, Constraint::TargetVolatility);
     }
 
     #[test]
@@ -3840,6 +3856,21 @@ mod tests {
                     (Constraint::Budget, 2.0),
                     (Constraint::lower("A"), 2.0),
                     (Constraint::lower("B"), 1.0),
+                ]
+            )
+        );
+        // With B returning 1.8, more than the three do on average, the prices are still the
+        // program's own: C's 2 for the budget, and the 0.2 between them for B's floor.
+        let near = |method: MeanVariance| method.expected_returns([0.0, 1.8, 2.0]);
+        assert_eq!(
+            at_volatility(0.05, near),
+            (
+                vec![0.0, 0.0, 1.0],
+                2.0,
+                vec![
+                    (Constraint::Budget, 2.0),
+                    (Constraint::lower("A"), 2.0),
+                    (Constraint::lower("B"), 0.2),
                 ]
             )
         );
