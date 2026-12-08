@@ -1,6 +1,6 @@
 //! A turnover cap, met by searching for the multiplier that adds to every kink's slope.
 
-use super::{Bounds, Kinks, Solved, solve_piecewise, sum_rounding};
+use super::{Bounds, Kinks, Multipliers, Solved, solve_piecewise, sum_rounding};
 use crate::CutupError;
 use crate::kkt::TOLERANCE;
 use crate::solver::Steps;
@@ -24,7 +24,8 @@ use nalgebra::{DMatrix, DVector};
 /// stalls is run again with every variable [within reach](within_reach) of its point, which
 /// leaves the optimum where it is and gives every `λ` a minimum. The turnover still jumps
 /// there, from short of the cap to past it between two `λ` with none between them, and the
-/// answer is where it [meets](meet) the cap between the two solutions.
+/// answer is where it [meets](meet) the cap between the two solutions, [solved for
+/// again](settled) with the turnover held there.
 ///
 /// # Errors
 ///
@@ -71,13 +72,70 @@ pub(super) fn solve_turnover_capped(
         // If that search fails, the solution short of the cap stands.
         if let Ok(found) = search(&near, solved.x.clone()) {
             (solved, multiplier) = match found.past {
-                Some((past, below)) => (meet(&found.solved.x, &past, cap, &turnover), below),
+                Some((past, below)) => {
+                    let met = meet(&found.solved.x, &past, cap, &turnover);
+                    // If the solve with the turnover held fails, or ends past the cap, the
+                    // point between the two stands.
+                    settled((q, c, e, b), bounds, (kinks, below), &met.x, steps)
+                        .filter(|(again, _)| turnover(&again.x) <= cap + slack(&again.x))
+                        .unwrap_or((met, below))
+                }
                 None => (found.solved, found.multiplier),
             };
         }
     }
     solved.multipliers.turnover = Some(multiplier);
     Ok(solved)
+}
+
+/// The optimum with the turnover held where it is at `met`, a point at the cap between two
+/// solutions, and the cap's multiplier there, or `None` if the solve for it fails.
+///
+/// Between two solutions the weights are right to the solver's tolerance for what's worth
+/// a step, and neither solution's multipliers are quite that point's: the `multiplier` the
+/// search ended at is off by as much. On each variable's [side](sides) of its point the
+/// turnover is a sum, `Σᵢ sᵢ(xᵢ − aᵢ)`, and held where it is by an equality beside the others
+/// it leaves a problem the solver solves outright from `met`: the same point to that
+/// tolerance, with its multipliers. The equality's own is what the cap's was off by.
+pub(super) fn settled(
+    (q, c, e, b): (&DMatrix<f64>, &DVector<f64>, &DMatrix<f64>, &DVector<f64>),
+    bounds: &Bounds,
+    (kinks, multiplier): (&Kinks, f64),
+    met: &DVector<f64>,
+    steps: &mut Steps,
+) -> Option<(Solved, f64)> {
+    let sides = sides(met, &kinks.at);
+    let held = e.ncols();
+    let mut with_turnover = e.clone().insert_column(held, 0.0);
+    with_turnover.set_column(held, &sides);
+    let levels = b.clone().insert_row(held, sides.dot(met));
+    let raised = Kinks {
+        at: kinks.at.clone(),
+        slopes: kinks.slopes.add_scalar(multiplier),
+    };
+    let problem = (q, c, &with_turnover, &levels);
+    let Solved { x, multipliers } =
+        solve_piecewise(problem, bounds, &raised, met.clone(), steps).ok()?;
+    let off = multipliers.equalities[held];
+    let multipliers = Multipliers {
+        equalities: multipliers.equalities.remove_row(held),
+        ..multipliers
+    };
+    Some((Solved { x, multipliers }, multiplier - off))
+}
+
+/// Which side of its point in `at` each variable of `x` is on: 1 above it, −1 below it, and
+/// 0 at it, where the variable adds nothing to the turnover.
+pub(super) fn sides(x: &DVector<f64>, at: &DVector<f64>) -> DVector<f64> {
+    x.zip_map(at, |x, at| {
+        if x > at {
+            1.0
+        } else if x < at {
+            -1.0
+        } else {
+            0.0
+        }
+    })
 }
 
 /// Whether a search ended with the `turnover` short of the `cap`, by more than the billionth

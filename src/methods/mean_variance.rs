@@ -3474,7 +3474,7 @@ mod tests {
         // percent, a multiplier on the turnover either holds such a trade back or leaves it
         // worth making without limit, and the turnover jumps past the cap of 1 between two
         // multipliers. The weights are the ones between that turn over 1. The search used to
-        // end at a turnover of 0.61.
+        // end at a turnover of 0.61, with a report that wasn't optimal.
         let data = Returns::returns_matrix(factor_returns(4, 3, 0)).unwrap();
         let method = MeanVariance::risk_aversion(50.0)
             .current_weights([0.25; 4])
@@ -3485,6 +3485,7 @@ mod tests {
         assert_eq!(report.weights(), &data.allocate(&method).unwrap());
         let turnover: f64 = report.weights().iter().map(|w| (w - 0.25).abs()).sum();
         assert!((turnover - 1.0).abs() < 1e-14, "{turnover}");
+        assert_eq!(report.status(), Status::Optimal, "{report:?}");
         // A penalty on the trades too small to matter gives every multiplier's objective a
         // minimum, and the search nothing to stall on. It ends at the same utility, less
         // what the penalty takes of it, and at the same price for the cap.

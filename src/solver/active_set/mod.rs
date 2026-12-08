@@ -695,7 +695,7 @@ mod tests {
     use super::factor::PIVOT_FLOOR;
     use super::kkt::{NullSpace, kkt_residual, reduced_hessian, within_rounding};
     use super::slacks::slack_scale;
-    use super::turnover::{Found, between, kink_multiplier, stalled, within_reach};
+    use super::turnover::{Found, between, kink_multiplier, settled, sides, stalled, within_reach};
     use super::*;
     use crate::problem::{Equalities, Origin};
     use crate::test_support::SplitMix64;
@@ -1577,13 +1577,55 @@ mod tests {
             assert_close(&x, &dvector![0.4, 0.6], 1e-15);
             // The multiplier is the half at which the turnover jumps, and the budget's is
             // what x₁ gives up beside it: nothing of its own, and that half. The search
-            // closes on the half to the solver's tolerance for what's worth a step, about
-            // 1e-8 of it.
+            // only closes on the half to the solver's tolerance for what's worth a step,
+            // about 1e-8 of it, and the solve with the turnover held gives both outright.
             let cap = multipliers.turnover.unwrap();
-            assert!((cap - 0.5).abs() < 1e-7, "{cap}");
-            assert_close(&multipliers.equalities, &dvector![-0.5], 1e-7);
+            assert!((cap - 0.5).abs() < 1e-15, "{cap}");
+            assert_close(&multipliers.equalities, &dvector![-0.5], 1e-15);
             assert_eq!(multipliers.rows.len(), 0);
         }
+    }
+
+    #[test]
+    fn a_point_at_the_cap_is_solved_for_again_with_its_turnover_held() {
+        // The objective above, at the point its cap of 0.4 is met at, with a multiplier of
+        // 0.3 where the cap's is a half. Held at 0.4, as x₀ above its point less x₁ below
+        // its own, the turnover's equality takes the 0.2 between them, with its sign: the
+        // multiplier is 0.3 less −0.2. The budget's is beside it, as it was.
+        let (e, b) = budget(2);
+        let q = DMatrix::zeros(2, 2);
+        let c = dvector![1.0, 0.0];
+        let kinks = Kinks {
+            at: dvector![0.2, 0.8],
+            slopes: dvector![0.0, 0.0],
+        };
+        let bounds = Bounds::new(dvector![0.0, 0.0], dvector![1.0, 1.0]);
+        let met = dvector![0.4, 0.6];
+        let mut steps = Steps::default();
+        let (again, multiplier) =
+            settled((&q, &c, &e, &b), &bounds, (&kinks, 0.3), &met, &mut steps).unwrap();
+        assert_close(&again.x, &met, 1e-15);
+        assert!((multiplier - 0.5).abs() < 1e-15, "{multiplier}");
+        assert_close(&again.multipliers.equalities, &dvector![-0.5], 1e-15);
+        assert_eq!(again.multipliers.turnover, None);
+        assert!(steps.active_set > 0);
+        // A solve that fails settles nothing: the budget asks for more than the bounds hold.
+        let over = dvector![3.0];
+        let failed = settled(
+            (&q, &c, &e, &over),
+            &bounds,
+            (&kinks, 0.3),
+            &met,
+            &mut steps,
+        );
+        assert_eq!(failed, None);
+    }
+
+    #[test]
+    fn each_variable_is_on_a_side_of_its_point_or_at_it() {
+        let x = dvector![0.3, 0.1, 0.2, -0.0];
+        let at = dvector![0.2, 0.2, 0.2, 0.0];
+        assert_eq!(sides(&x, &at), dvector![1.0, -1.0, 0.0, 0.0]);
     }
 
     #[test]
