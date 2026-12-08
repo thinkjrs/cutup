@@ -2,12 +2,12 @@
 //! mean-variance.
 
 use crate::asset::check_values;
-use crate::certificate::{self, Named, Solve};
+use crate::certificate::{self, Certified, Named, Solve};
 use crate::constraints::feasibility::{AtEnd, ReturnRange, TargetProblem, feasible_start};
 use crate::kkt::{self, Held};
 use crate::methods::{normalized, target_return, within_bounds};
 use crate::problem::{Constraints, Equalities, Kinks, Multipliers, Objective, Origin, Problem};
-use crate::report::{Binding, Kkt};
+use crate::report::Binding;
 use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::simplex::{self, Outcome, Start};
@@ -252,7 +252,7 @@ impl Rebalanced {
     /// target on the net return, which the problem has no row for, counts in the residuals
     /// as the floor it is, and binds, after the budget, where the net return is at it, at
     /// `scale` times its multiplier.
-    pub(crate) fn certify(self, named: Named<'_>, scale: f64) -> (f64, Kkt, Vec<Binding>) {
+    pub(crate) fn certify(self, named: Named<'_>, scale: f64) -> (f64, Certified) {
         let weights = DVector::from_vec(self.weights);
         let multipliers = match self.multipliers {
             Some(multipliers) => multipliers,
@@ -266,7 +266,10 @@ impl Rebalanced {
         if let Some(end) = self.end {
             solve = end.restated(solve);
         }
-        let (mut kkt, mut binding) = certificate::certify(&solve, named, scale);
+        let Certified {
+            mut kkt,
+            mut binding,
+        } = certificate::certify(&solve, named, scale);
         let w = &solve.weights;
         let value = match self.net {
             None => solve.problem.objective.value(w),
@@ -282,7 +285,8 @@ impl Rebalanced {
                 net.own.value(w)
             }
         };
-        (scale * (value + self.constant), kkt, binding)
+        let certified = Certified { kkt, binding };
+        (scale * (value + self.constant), certified)
     }
 }
 
@@ -1875,7 +1879,8 @@ mod tests {
                 labels: &labels,
                 bounds: None,
             };
-            rebalanced(target, multiplier).certify(named, 2.0)
+            let (value, certified) = rebalanced(target, multiplier).certify(named, 2.0);
+            (value, certified.kkt, certified.binding)
         };
         // At its target, it binds after the budget, at twice its multiplier, and the value is
         // twice the objective without the target's terms, 0.8, and the constant.

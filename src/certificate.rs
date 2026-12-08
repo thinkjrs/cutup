@@ -57,6 +57,15 @@ pub(crate) struct Named<'a> {
     pub(crate) bounds: Option<&'a Names>,
 }
 
+/// What a solve's certificate comes to.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Certified {
+    /// The residuals of the optimality conditions at the weights.
+    pub(crate) kkt: Kkt,
+    /// Each constraint that binds there, with its shadow price.
+    pub(crate) binding: Vec<Binding>,
+}
+
 /// The residuals of `solve`'s optimality conditions at its weights, and each constraint that
 /// binds there with its shadow price, for a reported objective `scale` times the problem's:
 /// see [the module](self).
@@ -64,7 +73,7 @@ pub(crate) struct Named<'a> {
 /// The binding constraints come in the order of the problem's parts: its equalities, the
 /// budget and then a target, the turnover cap, the groups in the order they were added, and
 /// the assets' bounds in column order. A constraint whose two limits are equal binds at both.
-pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> (Kkt, Vec<Binding>) {
+pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> Certified {
     let Solve {
         problem,
         weights,
@@ -149,7 +158,10 @@ pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> (Kkt, Vec<
             size * (multiplier - shift),
         );
     }
-    (standing.kkt, binding)
+    Certified {
+        kkt: standing.kkt,
+        binding,
+    }
 }
 
 /// What a report warns of in `data` for a method that leans on its covariance: no more
@@ -242,7 +254,7 @@ mod tests {
         bounds: Option<&Names>,
         scale: f64,
     ) -> Vec<Binding> {
-        let (kkt, binding) = certify(solve, Named { labels, bounds }, scale);
+        let Certified { kkt, binding, .. } = certify(solve, Named { labels, bounds }, scale);
         assert!(kkt.within_tolerance(), "{kkt:?}");
         binding
     }
@@ -337,7 +349,7 @@ mod tests {
             let solve = portfolio((q.clone(), dvector![0.0, 0.0]), bounds, weights, lambda);
             let own = names(&caps, &[]);
             let bounds = Some(&own);
-            let (kkt, binding) = certify(&solve, Named { labels, bounds }, 2.0);
+            let Certified { kkt, binding, .. } = certify(&solve, Named { labels, bounds }, 2.0);
             assert!(kkt.dual() > 0.25, "{kkt:?}");
             assert_eq!(kkt.stationarity(), 0.0, "{kkt:?}");
             binding
@@ -524,7 +536,11 @@ mod tests {
                 },
             }
         };
-        let (kkt, prices) = certify(
+        let Certified {
+            kkt,
+            binding: prices,
+            ..
+        } = certify(
             &turned(0.5),
             Named {
                 labels,
@@ -536,7 +552,11 @@ mod tests {
         assert_eq!(prices, [Binding::new(Constraint::Turnover, 1.5)]);
         // Below the cap its multiplier counts for nothing, which leaves these weights short
         // of optimal, and the cap out of what binds.
-        let (kkt, prices) = certify(
+        let Certified {
+            kkt,
+            binding: prices,
+            ..
+        } = certify(
             &turned(1.0),
             Named {
                 labels,

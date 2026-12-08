@@ -267,27 +267,27 @@ impl Allocation for MinVariance {
         };
         // The problem minimizes half the variance, with half of any turnover penalty, so the
         // objective reported is twice its own, and each price twice its multiplier.
-        let (weights, variance, kkt, binding) = if self.trading.first_setting().is_some() {
+        let (weights, variance, certified) = if self.trading.first_setting().is_some() {
             let rebalanced = self.rebalanced(data, &mut steps)?;
             let (weights, names) = (rebalanced.weights.clone(), names()?);
             let bounds = names.as_ref();
-            let (variance, kkt, binding) = rebalanced.certify(Named { labels, bounds }, 2.0);
-            (weights, variance, kkt, binding)
+            let (variance, certified) = rebalanced.certify(Named { labels, bounds }, 2.0);
+            (weights, variance, certified)
         } else {
             let solve = self.solved(data, &mut steps)?;
             let names = names()?;
             let bounds = names.as_ref();
-            let (kkt, binding) = certify(&solve, Named { labels, bounds }, 2.0);
+            let certified = certify(&solve, Named { labels, bounds }, 2.0);
             let variance = 2.0 * solve.problem.objective.value(&solve.weights);
             let weights = solve.weights.iter().copied().collect();
-            (weights, variance, kkt, binding)
+            (weights, variance, certified)
         };
         let certificate = Certificate {
             objective: Objective::Variance(variance),
             steps,
-            kkt,
-            binding,
             warnings: certificate::warnings(data),
+            kkt: certified.kkt,
+            binding: certified.binding,
         };
         Ok(Solution::certified(data.weights(weights), certificate))
     }

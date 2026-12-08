@@ -126,7 +126,7 @@ pub(super) fn settled(
 
 /// Which side of its point in `at` each variable of `x` is on: 1 above it, −1 below it, and
 /// 0 at it, where the variable adds nothing to the turnover.
-pub(super) fn sides(x: &DVector<f64>, at: &DVector<f64>) -> DVector<f64> {
+pub(crate) fn sides(x: &DVector<f64>, at: &DVector<f64>) -> DVector<f64> {
     x.zip_map(at, |x, at| {
         if x > at {
             1.0

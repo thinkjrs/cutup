@@ -2,7 +2,7 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
-use crate::certificate::{self, Named, Solve, certify};
+use crate::certificate::{self, Certified, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::{AtEnd, ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Rebalanced, Trading};
@@ -536,20 +536,20 @@ impl Allocation for MeanVariance {
             labels,
             bounds: names.as_ref(),
         };
-        // Each of these is the weights, the objective's value, the residuals and what binds,
-        // for an objective `scale` times its problem's. Each price is that many of its
-        // multiplier, with that sign for an equality's: what a unit more of its target adds to
-        // the objective.
+        // Each of these is the weights, the objective's value and the certificate, for an
+        // objective `scale` times its problem's. Each price is that many of its multiplier,
+        // with that sign for an equality's: what a unit more of its target adds to the
+        // objective.
         let solved = |solve: Solve, scale: f64| {
-            let (kkt, binding) = certify(&solve, named, scale);
+            let certified = certify(&solve, named, scale);
             let value = scale * solve.problem.objective.value(&solve.weights);
             let weights: Vec<f64> = solve.weights.iter().copied().collect();
-            (weights, value, kkt, binding)
+            (weights, value, certified)
         };
         let rebalanced = |rebalanced: Rebalanced, scale: f64| {
             let weights = rebalanced.weights.clone();
-            let (value, kkt, binding) = rebalanced.certify(named, scale);
-            (weights, value, kkt, binding)
+            let (value, certified) = rebalanced.certify(named, scale);
+            (weights, value, certified)
         };
         let (certified, objective): (_, fn(f64) -> Reported) = match ended {
             // The problem minimizes the utility negated, and with trading terms the utility
@@ -571,13 +571,13 @@ impl Allocation for MeanVariance {
             // optimum of the utility, at the risk aversion that volatility is worth.
             Solved::Volatility(ended) => (ended.certify(named), Reported::ExpectedReturn),
         };
-        let (weights, value, kkt, binding) = certified;
+        let (weights, value, certified) = certified;
         let certificate = Certificate {
             objective: objective(value),
             steps,
-            kkt,
-            binding,
             warnings: certificate::warnings(data),
+            kkt: certified.kkt,
+            binding: certified.binding,
         };
         Ok(Solution::certified(data.weights(weights), certificate))
     }
@@ -637,7 +637,7 @@ impl Volatility {
     ///   certified as the least variance's.
     ///
     /// The frontier's solve is the report's own, so its steps aren't the method's.
-    fn certify(self, named: Named<'_>) -> (Vec<f64>, f64, Kkt, Vec<Binding>) {
+    fn certify(self, named: Named<'_>) -> (Vec<f64>, f64, Certified) {
         let Volatility {
             weights,
             cov,
@@ -665,11 +665,16 @@ impl Volatility {
             Some(bounds) => frontier_at(&cov, &mu, bounds, reached),
             None => least_at_target(&cov, &mu, reached).map(|solve| (solve, None)),
         };
-        let (kkt, binding) = match frontier {
-            Ok((_, Some(end))) if !binds => {
-                let (kkt, binding) = certify(&end.program(w), named, -1.0);
-                (capped(kkt, false), binding)
+        // Each certificate with the cap in its residuals: `pushed` where it has a multiplier.
+        let capped = |certified: Certified, pushed: bool| {
+            let Certified { kkt, binding } = certified;
+            Certified {
+                kkt: capped(kkt, pushed),
+                binding,
             }
+        };
+        let certified = match frontier {
+            Ok((_, Some(end))) if !binds => capped(certify(&end.program(w), named, -1.0), false),
             Ok((mut solve, end)) if binds => {
                 solve.weights.clone_from(&w);
                 let solve = match end {
@@ -684,8 +689,9 @@ impl Volatility {
                 // is none: the least volatility there is.
                 let pushes = target * mu.amax();
                 if pushes <= kkt::TOLERANCE * budget.abs().max(pushes) {
-                    let (kkt, _) = certify(&solve, named, 2.0);
-                    (capped(kkt, false), Vec::new())
+                    let mut certified = certify(&solve, named, 2.0);
+                    certified.binding.clear();
+                    capped(certified, false)
                 } else {
                     let aversion = 1.0 / target;
                     let multipliers = Multipliers {
@@ -698,14 +704,15 @@ impl Volatility {
                         weights: w,
                         multipliers,
                     };
-                    let (kkt, mut binding) = certify(&solve, named, -1.0);
+                    let mut certified = certify(&solve, named, -1.0);
                     if binds {
                         // After the budget, where a target goes.
                         let price = sigma * aversion;
                         let target = Binding::new(Constraint::TargetVolatility, price);
-                        binding.insert(binding.len().min(1), target);
+                        let after = certified.binding.len().min(1);
+                        certified.binding.insert(after, target);
                     }
-                    (capped(kkt, true), binding)
+                    capped(certified, true)
                 }
             }
             // Short of the target with no end of a range to be at, or with no frontier to
@@ -725,11 +732,10 @@ impl Volatility {
                     weights: w,
                     multipliers,
                 };
-                let (kkt, binding) = certify(&solve, named, -1.0);
-                (capped(kkt, false), binding)
+                capped(certify(&solve, named, -1.0), false)
             }
         };
-        (weights, reached, kkt, binding)
+        (weights, reached, certified)
     }
 }
 
