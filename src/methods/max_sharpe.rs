@@ -250,7 +250,7 @@ impl Allocation for MaxSharpe {
         let mut steps = Steps::default();
         let (ratio, unit) = self.tangency(data, &mut steps)?;
         let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
-        let certificate = ratio.certificate(data, steps, reported);
+        let certificate = ratio.certificate(data, &self.covariance, steps, reported);
         Ok(Solution::certified(
             data.weights(ratio.weights),
             certificate,
@@ -1116,6 +1116,24 @@ mod tests {
                 assets: 3,
             };
             assert_eq!(report.warnings(), [too_few], "{report:?}");
+        }
+    }
+
+    #[test]
+    fn test_max_sharpe_reports_no_warning_of_too_few_periods_with_a_given_covariance() {
+        // Two periods of three assets, and a covariance of full rank that isn't theirs:
+        // how few the periods are has no part in it, long-only or long-short.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let given =
+            CovarianceConfig::matrix(&[[0.0004, 0.0, 0.0], [0.0, 0.0009, 0.0], [0.0, 0.0, 0.0016]])
+                .unwrap();
+        let method = MaxSharpe::default()
+            .expected_returns([0.002, 0.003, 0.004])
+            .covariance(given);
+        for method in [method.clone(), method.allow_short()] {
+            let report = data.run(&method).report().unwrap();
+            assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+            assert_eq!(report.warnings(), [], "{report:?}");
         }
     }
 }

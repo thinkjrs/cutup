@@ -462,6 +462,12 @@ impl CovarianceConfig {
         }
     }
 
+    /// Whether the covariance is a matrix that was given, which the returns' periods have no
+    /// part in, rather than one estimated from them.
+    pub(crate) fn is_given(&self) -> bool {
+        matches!(self.estimate, Estimate::Given(_))
+    }
+
     /// Checks `matrix` is a covariance, made exactly symmetric, and uses it.
     fn given(matrix: DMatrix<f64>) -> Result<Self, CutupError> {
         let n = matrix.nrows();

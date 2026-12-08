@@ -575,7 +575,7 @@ impl Allocation for MeanVariance {
         let certificate = Certificate {
             objective: objective(value),
             steps,
-            warnings: certificate::warnings(data, certified.several),
+            warnings: certificate::warnings(data, &self.covariance, certified.several),
             kkt: certified.kkt,
             binding: certified.binding,
         };
@@ -3144,6 +3144,37 @@ mod tests {
         let (data, _) = priced();
         let method = MeanVariance::target_return(target).expected_returns([0.0, 1.0, 2.0]);
         (data, method)
+    }
+
+    #[test]
+    fn test_too_few_periods_are_a_warning_unless_the_covariance_is_given() {
+        // Two periods of three assets are too few for a covariance estimated from them,
+        // which shrinkage leaves with full rank.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let methods = [
+            MeanVariance::risk_aversion(2.5),
+            MeanVariance::risk_aversion(2.5).allow_short(),
+            MeanVariance::target_return(0.01),
+        ];
+        let too_few = || crate::Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        let given =
+            CovarianceConfig::matrix(&[[0.0004, 0.0, 0.0], [0.0, 0.0009, 0.0], [0.0, 0.0, 0.0016]])
+                .unwrap();
+        for method in methods {
+            let report = data.run(&method.clone().shrinkage(0.5)).report().unwrap();
+            assert_eq!(report.status(), Status::Optimal, "{report:?}");
+            assert_eq!(report.warnings(), [too_few()], "{report:?}");
+            // A covariance that's given isn't theirs, so there's nothing to warn of.
+            let report = data
+                .run(&method.covariance(given.clone()))
+                .report()
+                .unwrap();
+            assert_eq!(report.status(), Status::Optimal, "{report:?}");
+            assert_eq!(report.warnings(), [], "{report:?}");
+        }
     }
 
     #[test]

@@ -95,7 +95,7 @@ impl Allocation for MaxDiversification {
             Objective::DiversificationRatio as fn(f64) -> Objective,
             highest,
         );
-        let certificate = ratio.certificate(data, steps, reported);
+        let certificate = ratio.certificate(data, &self.covariance, steps, reported);
         Ok(Solution::certified(
             data.weights(ratio.weights),
             certificate,
@@ -343,5 +343,19 @@ mod tests {
             assets: 3,
         };
         assert_eq!(report.warnings(), [too_few], "{report:?}");
+    }
+
+    #[test]
+    fn test_max_diversification_reports_no_warning_of_too_few_periods_with_a_given_covariance() {
+        // The same two periods, and a covariance of full rank that isn't theirs: how few
+        // the periods are has no part in it.
+        let data = Returns::new(&[[0.01, -0.02, 0.03], [-0.01, 0.02, -0.03]]).unwrap();
+        let given =
+            CovarianceConfig::matrix(&[[0.0004, 0.0, 0.0], [0.0, 0.0009, 0.0], [0.0, 0.0, 0.0016]])
+                .unwrap();
+        let method = MaxDiversification::default().covariance(given);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert_eq!(report.warnings(), [], "{report:?}");
     }
 }

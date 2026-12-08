@@ -289,7 +289,7 @@ impl Allocation for MinVariance {
         let certificate = Certificate {
             objective: Objective::Variance(variance),
             steps,
-            warnings: certificate::warnings(data, certified.several),
+            warnings: certificate::warnings(data, &self.covariance, certified.several),
             kkt: certified.kkt,
             binding: certified.binding,
         };
@@ -1043,6 +1043,33 @@ mod tests {
         );
         // One more is enough.
         assert!(report(4).warnings().is_empty());
+    }
+
+    #[test]
+    fn test_too_few_periods_are_no_warning_with_a_given_covariance() {
+        // Two periods of three assets, and a covariance of full rank that isn't theirs: the
+        // weights are the only optimum, and how few the periods are has no part in them.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let given =
+            CovarianceConfig::matrix(&[[0.0004, 0.0, 0.0], [0.0, 0.0009, 0.0], [0.0, 0.0, 0.0016]])
+                .unwrap();
+        for method in [MinVariance::default(), MinVariance::default().allow_short()] {
+            let report = data
+                .run(&method.covariance(given.clone()))
+                .report()
+                .unwrap();
+            assert_eq!(report.status(), Status::Optimal);
+            assert_eq!(report.warnings(), [], "{report:?}");
+        }
+        // Shrunk, the sample covariance has full rank too, and is still an estimate from
+        // two periods.
+        let shrunk = MinVariance::default().shrinkage(0.5);
+        let report = data.run(&shrunk).report().unwrap();
+        let too_few = Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        assert_eq!(report.warnings(), [too_few], "{report:?}");
     }
 
     #[test]

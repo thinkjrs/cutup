@@ -27,7 +27,7 @@ use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
 use crate::report::{Certificate, Objective};
 use crate::solver::{Steps, active_set};
-use crate::{CutupError, Returns};
+use crate::{CovarianceConfig, CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
 
 /// Splits a covariance into the correlation matrix `C` and the volatilities `σ`, with
@@ -217,9 +217,11 @@ impl Ratio {
     ///
     /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
     /// for each unit of `y`, and what a limit on `w` is worth in the ratio isn't one of them.
+    /// The `covariance` is the method's, for what the report warns of.
     pub(crate) fn certificate(
         &self,
         data: &Returns,
+        covariance: &CovarianceConfig,
         steps: Steps,
         (objective, unit): (fn(f64) -> Objective, f64),
     ) -> Certificate {
@@ -228,15 +230,15 @@ impl Ratio {
             bounds: None,
         };
         let certified = certify(&self.solve, named, 2.0);
-        let covariance = self.solve.problem.objective.quadratic.as_ref();
-        let covariance = covariance.expect("the scaled problem is a least variance");
-        let variance = variance::at(covariance, &self.solve.weights);
+        let form = self.solve.problem.objective.quadratic.as_ref();
+        let form = form.expect("the scaled problem is a least variance");
+        let variance = variance::at(form, &self.solve.weights);
         Certificate {
             objective: objective(unit / variance.sqrt()),
             steps,
             kkt: certified.kkt,
             binding: Vec::new(),
-            warnings: certificate::warnings(data, certified.several),
+            warnings: certificate::warnings(data, covariance, certified.several),
         }
     }
 }

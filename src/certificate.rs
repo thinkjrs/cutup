@@ -34,7 +34,7 @@ use crate::kkt::{self, Held, Standing};
 use crate::problem::{Multipliers, Origin, Problem};
 use crate::report::{Binding, Kkt, Warning};
 use crate::solver::active_set;
-use crate::{Constraint, Returns, Side};
+use crate::{Constraint, CovarianceConfig, Returns, Side};
 use nalgebra::{DMatrix, DVector};
 
 /// A problem a method solved for its weights, with what the solver ended with.
@@ -213,11 +213,16 @@ fn one_of_several(solve: &Solve, standing: &Standing) -> bool {
 
 /// What a report warns of: in `data`, for a method that leans on its covariance, no more
 /// periods than assets, which leave the sample covariance singular, and in the weights, that
-/// they're one of `several` that reach the same objective.
-pub(crate) fn warnings(data: &Returns, several: bool) -> Vec<Warning> {
+/// they're one of `several` that reach the same objective. A `covariance` that was given as a
+/// matrix isn't estimated from the periods, so however few they are isn't warned of.
+pub(crate) fn warnings(
+    data: &Returns,
+    covariance: &CovarianceConfig,
+    several: bool,
+) -> Vec<Warning> {
     let (periods, assets) = (data.period_count(), data.labels().len());
     let mut warnings = Vec::new();
-    if periods <= assets {
+    if periods <= assets && !covariance.is_given() {
         warnings.push(Warning::TooFewPeriods { periods, assets });
     }
     if several {
@@ -405,14 +410,46 @@ mod tests {
             periods: 2,
             assets: 3,
         };
-        assert_eq!(warnings(&few, false), [too_few()]);
-        assert_eq!(warnings(&few, true), [too_few(), Warning::NotUnique]);
+        let sample = CovarianceConfig::default();
+        assert_eq!(warnings(&few, &sample, false), [too_few()]);
+        assert_eq!(
+            warnings(&few, &sample, true),
+            [too_few(), Warning::NotUnique]
+        );
         // One period more than assets is enough for the first, and the second is the
         // weights' own.
         let rows = [rows[0], rows[1], rows[2], [0.01, 0.0, -0.01]];
         let enough = Returns::new(&rows).unwrap();
-        assert_eq!(warnings(&enough, false), []);
-        assert_eq!(warnings(&enough, true), [Warning::NotUnique]);
+        assert_eq!(warnings(&enough, &sample, false), []);
+        assert_eq!(warnings(&enough, &sample, true), [Warning::NotUnique]);
+    }
+
+    #[test]
+    fn a_report_warns_of_too_few_periods_only_for_a_covariance_estimated_from_them() {
+        let few = Returns::new(&[[0.01, 0.02, -0.01], [-0.02, 0.01, 0.03]]).unwrap();
+        let too_few = || Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        // A given matrix is what it is however few the periods, adjusted or not, and what's
+        // left to warn of is the weights' own.
+        let given = CovarianceConfig::matrix(&[[4.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]]);
+        let given = given.unwrap();
+        for covariance in [given.clone(), given.shrinkage(0.5).regularization(1e-6)] {
+            assert_eq!(warnings(&few, &covariance, false), []);
+            assert_eq!(warnings(&few, &covariance, true), [Warning::NotUnique]);
+        }
+        // Every other estimate is of the periods, with whatever adjusts it.
+        for covariance in [
+            CovarianceConfig::default().shrinkage(0.5),
+            CovarianceConfig::default().regularization(1e-6),
+            CovarianceConfig::default().ledoit_wolf(crate::ShrinkageTarget::ConstantVariance),
+            CovarianceConfig::exponentially_weighted(10.0),
+            CovarianceConfig::semicovariance(),
+            CovarianceConfig::semicovariance_below(0.0),
+        ] {
+            assert_eq!(warnings(&few, &covariance, false), [too_few()]);
+        }
     }
 
     #[test]
