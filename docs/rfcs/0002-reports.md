@@ -157,7 +157,8 @@ A `#[non_exhaustive]` enum, to start with:
   singular matrix.
 - `NotUnique`: other portfolios reach the same objective, so these weights are one of several.
   It's reported where the solver can tell. In 1.1.0 that's a QP with a direction of zero
-  curvature among the weights it leaves free. An LP's other optima are another condition
+  curvature among the weights it leaves free, one that keeps every equality, every group at
+  a limit and a turnover cap that has a price. An LP's other optima are another condition
   than a vertex with several sets of shadow prices, and 1.1.2 has a task of their own.
 
 ### What each method reports
@@ -216,7 +217,11 @@ Settled with them, since the code can't leave them open:
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's
-  direction of zero curvature. An LP's other optima are 1.1.2's.
+  direction of zero curvature. An LP's other optima are 1.1.2's. A report makes the check
+  itself, on the problem it certifies and by the solver's own measure of zero curvature, with
+  the weights no bound holds as the free ones. The solver's last solve can't say: under a
+  turnover cap it's flat along a trade the cap itself pins, which is no other optimum. A
+  weight at a bound that could leave it at no cost is a degenerate vertex, 1.1.2's too.
 - **`run` takes whatever `allocate` takes,** an unsized method included, so `Run` carries the
   method's type.
 - **A constraint binds where it holds within the tolerance policy,** whether or not the solver

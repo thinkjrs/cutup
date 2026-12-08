@@ -52,6 +52,10 @@ All notable changes to this project are documented here. The format follows
     - A target return at the highest or the lowest its bounds allow is priced from inside
       that range.
     - No more periods than assets is `Warning::TooFewPeriods`.
+    - Weights that are one of several are `Warning::NotUnique`: where the covariance has a
+      direction of no variance among the weights nothing holds where they are, which keeps
+      the budget, a target, each group at a limit and a turnover cap that has a price. A
+      step along it reaches the same objective.
 
 ### Changed
 
