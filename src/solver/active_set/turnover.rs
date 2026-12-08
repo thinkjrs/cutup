@@ -94,7 +94,10 @@ pub(crate) struct Found {
 /// The search can end with no `λ` left to try between a solution short of the limit and one
 /// past it: `g` jumps there, as it does where the objective has no curvature along the way
 /// from one to the other. It then returns the one short of the limit, and the one
-/// [past](Found::past) it too, for the caller to judge by.
+/// [past](Found::past) it too, for the caller to [meet] the limit between them if the
+/// first is too far short. The point between two optima at one `λ` is an optimum at it. A
+/// solve that an objective with no minimum ends far off isn't one, and the caller knows
+/// whether its problem has those.
 ///
 /// # Errors
 ///
@@ -176,4 +179,49 @@ pub(crate) fn search_multiplier(
         multiplier: high,
         past: past.map(|past| (past, low)),
     })
+}
+
+/// The point where `measure` meets `limit` between two solutions a multiplier apart: on the
+/// way from `past`, where it's beyond the limit, to `within`, where it's short of it. The two
+/// are optima at what is, to rounding, one multiplier, so every point between them is one too,
+/// by the same multipliers, and the first of those points within the limit is the constrained
+/// optimum. It's returned with `past`'s multipliers.
+///
+/// `measure` is convex along the way, so it's past the limit up to one point and within it
+/// from there on. That point is bisected for, down to two neighbouring steps, in steps from
+/// `past`. Where rounding has ended a solve with no minimum far off, `within` is that one,
+/// the point is by `past`, and steps from `within` would be too coarse to place it. That's
+/// also why the multipliers are `past`'s: a solution far off has them as coarse as it is.
+pub(crate) fn meet(
+    within: &DVector<f64>,
+    past: &Solved,
+    limit: f64,
+    measure: &dyn Fn(&DVector<f64>) -> f64,
+) -> Solved {
+    let at = |step: f64| past.x.zip_map(within, |from, to| between(from, to, step));
+    // Past the limit at `out`, and within it at `reached`.
+    let (mut out, mut reached) = (0.0, 1.0);
+    loop {
+        let middle = out + (reached - out) / 2.0;
+        if middle <= out || middle >= reached {
+            break;
+        }
+        if measure(&at(middle)) <= limit {
+            reached = middle;
+        } else {
+            out = middle;
+        }
+    }
+    Solved {
+        x: at(reached),
+        multipliers: past.multipliers.clone(),
+    }
+}
+
+/// The value `step` of the way from `from` to `to`: `from` at 0 and `to` at 1, exactly, and
+/// never outside the two. Rounding alone could leave it an ulp outside them, which for two
+/// weights at the same bound, or at the same point, is off it.
+pub(super) fn between(from: f64, to: f64, step: f64) -> f64 {
+    let value = from * (1.0 - step) + to * step;
+    value.max(from.min(to)).min(from.max(to))
 }

@@ -611,6 +611,14 @@ pub(crate) fn rebalance_to_target(
 /// target. If the optimum at `λ = 0`, the least variance within the bounds and the cap,
 /// already nets the target, that's the answer.
 ///
+/// Where some trade adds no variance, the net return doesn't grow steadily: it jumps past the
+/// target between two `λ` with none between them, which are 0 and the least `λ` there is
+/// where the least variance is reached by more portfolios than one. The two solutions are
+/// optima at what is, to rounding, one `λ`, and so is every point between them, so the answer
+/// is the one that [nets the target](active_set::meet), by the lower `λ` and its
+/// multipliers: at no variance more than the least, a target gross of costs is met the same
+/// way.
+///
 /// # Errors
 ///
 /// [`CutupError::Unbounded`], long-short, if `Σ + κI` is singular and some fully invested
@@ -718,7 +726,23 @@ pub(crate) fn rebalance_to_net_target(
         Err(CutupError::NotConverged) => search(1.0)?,
         found => found?,
     };
-    let (solved, multiplier) = (found.solved, found.multiplier);
+    // The search can end with the net return past the target, by more than a report reads as
+    // at it, and no multiplier left to try before one that nets too little: where some trade
+    // adds no variance, the net return jumps. Then the answer is where it meets the target
+    // between the two solutions.
+    let size = net_size(&mu, &costs, &current, &found.solved.x);
+    let too_little = found
+        .past
+        .filter(|_| !kkt::at_limit(net(&found.solved.x), target, size));
+    let (solved, multiplier) = match too_little {
+        Some((past, below)) => {
+            // What the search holds to its limit: the net return, negated.
+            let short = |w: &DVector<f64>| -net(w);
+            let met = active_set::meet(&found.solved.x, &past, -target, &short);
+            (met, below)
+        }
+        None => (found.solved, found.multiplier),
+    };
     let weights = fully_invested(solved.x, &bounds, &current);
     Ok(ended(weights, multiplier, Some(solved.multipliers)))
 }

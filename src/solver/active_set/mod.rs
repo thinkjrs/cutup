@@ -26,8 +26,8 @@ use steps::{FAR, Segments, block, descent_ray, end_tolerances, ratio_test, withi
 
 pub(crate) use crate::problem::Kinks;
 pub(crate) use kkt::{norm, solve_kkt};
-pub(crate) use turnover::search_multiplier;
 use turnover::solve_turnover_capped;
+pub(crate) use turnover::{meet, search_multiplier};
 
 /// Lower and upper bounds `l ≤ x ≤ u` on each variable, and on linear combinations of them,
 /// [`Rows`]. Any bound may be infinite.
@@ -695,7 +695,7 @@ mod tests {
     use super::factor::PIVOT_FLOOR;
     use super::kkt::{NullSpace, kkt_residual, reduced_hessian, within_rounding};
     use super::slacks::slack_scale;
-    use super::turnover::{Found, kink_multiplier};
+    use super::turnover::{Found, between, kink_multiplier};
     use super::*;
     use crate::problem::{Equalities, Origin};
     use crate::test_support::SplitMix64;
@@ -1461,6 +1461,54 @@ mod tests {
             past: Some((at(10.0), 0.0)),
         };
         assert_eq!(found, Ok(closed));
+    }
+
+    #[test]
+    fn two_solutions_meet_a_limit_at_the_first_point_between_them_within_it() {
+        // From (1, 0.5) to (0, 0.5), the first entry is 0.25 three quarters of the way, and
+        // the second stays where both have it. The multipliers are those of the solution
+        // past the limit.
+        let past = Solved {
+            x: dvector![1.0, 0.5],
+            multipliers: Multipliers {
+                equalities: dvector![4.0],
+                rows: dvector![-2.0],
+                turnover: Some(3.0),
+            },
+        };
+        let first = |x: &DVector<f64>| x[0];
+        let met = meet(&dvector![0.0, 0.5], &past, 0.25, &first);
+        assert_eq!(met.x, dvector![0.25, 0.5]);
+        assert_eq!(met.multipliers, past.multipliers);
+        // A limit only the solution within it meets is met there, exactly.
+        let met = meet(&dvector![0.1, 0.5], &past, 0.1, &first);
+        assert_eq!(met.x, dvector![0.1, 0.5]);
+        // With the solution within the limit far off, the point is still placed to an ulp:
+        // from 0.3, the first point at or below −0.34 on the way to −1e11.
+        let near = Solved {
+            x: dvector![0.3],
+            ..at(0.0)
+        };
+        let met = meet(&dvector![-1e11], &near, -0.34, &first);
+        assert!(
+            met.x[0] <= -0.34 && met.x[0] > -0.34 - 1e-15,
+            "{:e}",
+            met.x[0]
+        );
+    }
+
+    #[test]
+    fn a_point_between_two_values_is_never_outside_them() {
+        assert_eq!(between(2.0, 6.0, 0.25), 3.0);
+        assert_eq!(between(6.0, 2.0, 0.25), 5.0);
+        // Each end exactly, where a step from one by their difference rounds off it.
+        assert_eq!(between(0.3, 0.9, 0.0), 0.3);
+        assert_eq!(between(0.3, 0.9, 1.0), 0.9);
+        assert_ne!(0.3 + (0.9 - 0.3), 0.9);
+        // Two equal values stay what they are, where the two shares of one don't sum to it.
+        let (value, step) = (0.1, 0.3);
+        assert_ne!(value * (1.0 - step) + value * step, value);
+        assert_eq!(between(value, value, step), value);
     }
 
     #[test]

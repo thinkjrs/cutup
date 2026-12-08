@@ -3466,4 +3466,84 @@ mod tests {
         }
         assert!(exact >= 3, "{exact}");
     }
+
+    #[test]
+    fn test_a_net_target_is_met_among_the_portfolios_of_no_variance() {
+        // Six assets over four periods: long-only, a whole range of portfolios has no
+        // variance. The one the solver finds without a target nets less than 0.42 percent
+        // of costs, and the most any of them nets is 0.61 percent, so the target is met
+        // among them, at no variance and no price, as a target gross of costs is. With any
+        // multiplier on the target the search used to end at the one that nets the most,
+        // with a report that wasn't optimal.
+        let data = Returns::new(&[
+            [0.01701, 0.005741, 0.028088, 0.009946, 0.021949, -0.011226],
+            [
+                -0.000132, -0.010053, -0.001366, 0.001184, 0.016273, 0.004599,
+            ],
+            [
+                -0.028527, 0.010738, -0.034984, 0.023445, -0.002454, 0.012013,
+            ],
+            [0.00926, 0.014941, -0.009145, -0.00841, 0.015688, -0.005414],
+        ])
+        .unwrap();
+        let (target, cost) = (0.0042, 0.0005);
+        let method = MeanVariance::target_return(target)
+            .current_weights([1.0 / 6.0; 6])
+            .transaction_costs(cost);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert_eq!(report.status(), Status::Optimal, "{report:?}");
+        let w = DVector::from_column_slice(report.weights().as_slice());
+        let net = sample_mean(&data).dot(&w) - cost * w.add_scalar(-1.0 / 6.0).abs().sum();
+        assert!((net - target).abs() < 1e-16, "{net}");
+        assert!(
+            report.objective().unwrap().value().abs() < 1e-18,
+            "{report:?}"
+        );
+        assert_eq!(report.shadow_price(&Constraint::TargetReturn), Some(0.0));
+        // Gross of costs, the same target is met the same way.
+        let gross = data
+            .run(&MeanVariance::target_return(target))
+            .report()
+            .unwrap();
+        let w = DVector::from_column_slice(gross.weights().as_slice());
+        assert!((sample_mean(&data).dot(&w) - target).abs() < 1e-16);
+        assert!(
+            gross.objective().unwrap().value().abs() < 1e-18,
+            "{gross:?}"
+        );
+    }
+
+    #[test]
+    fn test_a_net_target_never_ends_at_weights_that_ran_off() {
+        // Sixteen assets over ten periods, long-short: some trade adds return net of its
+        // cost and no variance, so with any multiplier on the target the objective has no
+        // minimum. Where the solver says so, that's the error. Where its rounding ends such
+        // a solve instead, it's at weights of 1e8, which the search used to return. The
+        // least variance without the target nets less than it, and the weights are the
+        // ones on the way from those to the far ones that net it: no variance, and the
+        // largest of them 2.
+        let data = Returns::returns_matrix(factor_returns(16, 10, 6)).unwrap();
+        let (target, cost) = (0.002, 0.001);
+        let method = MeanVariance::target_return(target)
+            .current_weights([0.0625; 16])
+            .allow_short()
+            .transaction_costs(cost);
+        match data.run(&method).report() {
+            Err(error) => assert_eq!(error, CutupError::Unbounded),
+            Ok(report) => {
+                assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+                assert_eq!(report.status(), Status::Optimal, "{report:?}");
+                let w = DVector::from_column_slice(report.weights().as_slice());
+                assert!(w.amax() < 3.0, "{w:?}");
+                let net = sample_mean(&data).dot(&w) - cost * w.add_scalar(-0.0625).abs().sum();
+                assert!((net - target).abs() < 1e-15, "{net}");
+                assert!(
+                    report.objective().unwrap().value().abs() < 1e-15,
+                    "{report:?}"
+                );
+                assert_eq!(report.shadow_price(&Constraint::TargetReturn), Some(0.0));
+            }
+        }
+    }
 }
