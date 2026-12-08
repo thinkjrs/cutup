@@ -1,11 +1,18 @@
 //! [`MaxSharpe`]: the maximum Sharpe ratio portfolio.
 
-use super::{correlation, long_only_max_ratio, normalized};
+use super::{Ratio, correlation, long_only_max_ratio, normalized};
+use crate::certificate::Solve;
 use crate::eigen::SymmetricEigen;
+use crate::measures::variance;
+use crate::problem::{Constraints, Equalities, Multipliers, Origin};
+use crate::report::Objective;
+use crate::solver::Steps;
 use crate::solver::active_set::norm;
 use crate::stats::{binary_exponent, pow2_scaled};
-use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, Weights};
-use nalgebra::DVector;
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, Weights,
+};
+use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -233,23 +240,48 @@ impl MaxSharpe {
 
 impl Allocation for MaxSharpe {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+        let (ratio, _) = self.tangency(data, &mut Steps::default())?;
+        Ok(data.weights(ratio.weights))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let mut steps = Steps::default();
+        let (ratio, unit) = self.tangency(data, &mut steps)?;
+        let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
+        let certificate = ratio.certificate(data, steps, reported);
+        Ok(Solution::certified(
+            data.weights(ratio.weights),
+            certificate,
+        ))
+    }
+}
+
+impl MaxSharpe {
+    /// These settings' portfolio on `data`, with what its excess returns were divided by.
+    fn tangency(&self, data: &Returns, steps: &mut Steps) -> Result<(Ratio, f64), CutupError> {
         let mu = data.resolve("expected_returns", self.expected_returns.as_ref())?;
+        let (rate, covariance) = (self.risk_free_rate, &self.covariance);
         if self.long_only {
-            data.long_only_max_sharpe(self.risk_free_rate, mu.as_ref(), &self.covariance)
+            data.long_only_max_sharpe(rate, mu.as_ref(), covariance, steps)
         } else {
-            data.max_sharpe(self.risk_free_rate, mu.as_ref(), &self.covariance)
+            data.max_sharpe(rate, mu.as_ref(), covariance)
         }
     }
 }
 
 impl Returns {
-    /// The maximum Sharpe ratio portfolio with short positions allowed, for [`MaxSharpe`].
+    /// The maximum Sharpe ratio portfolio with short positions allowed, for [`MaxSharpe`],
+    /// with the power of two its excess returns were divided by. It's a closed form, in no
+    /// steps, and the optimum of the least variance subject to `(μ − r_f)ᵀy = 1` at
+    /// `y = w / (μ − r_f)ᵀw`, by a multiplier of that variance: `Σy` is that many of `μ − r_f`.
     fn max_sharpe(
         &self,
         risk_free_rate: f64,
         expected_returns: Option<&DVector<f64>>,
         covariance: &CovarianceConfig,
-    ) -> Result<Weights, CutupError> {
+    ) -> Result<(Ratio, f64), CutupError> {
         if !risk_free_rate.is_finite() {
             return Err(CutupError::InvalidConfig {
                 field: "risk_free_rate",
@@ -344,16 +376,38 @@ impl Returns {
         if weights.iter().any(|w| !w.is_finite()) {
             return Err(CutupError::SingularCovariance);
         }
-        Ok(self.weights(weights))
+        let w = DVector::from_column_slice(&weights);
+        let y = &w / excess.dot(&w);
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: DMatrix::from_column_slice(n, 1, excess.as_slice()),
+                b: DVector::from_element(1, 1.0),
+                origins: vec![Origin::Formulation],
+            },
+            ..Constraints::none(n)
+        };
+        let multipliers = Multipliers {
+            equalities: DVector::from_element(1, y.dot(&(&cov * &y))),
+            rows: DVector::zeros(0),
+            turnover: None,
+        };
+        let solve = Solve {
+            problem: variance::least(&cov, constraints),
+            weights: y,
+            multipliers,
+        };
+        Ok((Ratio { weights, solve }, pow2_scaled(1.0, exponent)))
     }
 
-    /// The long-only maximum Sharpe ratio portfolio, for [`MaxSharpe`].
+    /// The long-only maximum Sharpe ratio portfolio, for [`MaxSharpe`], with the best asset's
+    /// excess return, which the others are in units of.
     fn long_only_max_sharpe(
         &self,
         risk_free_rate: f64,
         expected_returns: Option<&DVector<f64>>,
         covariance: &CovarianceConfig,
-    ) -> Result<Weights, CutupError> {
+        steps: &mut Steps,
+    ) -> Result<(Ratio, f64), CutupError> {
         if !risk_free_rate.is_finite() {
             return Err(CutupError::InvalidConfig {
                 field: "risk_free_rate",
@@ -378,9 +432,9 @@ impl Returns {
         }
         let cov = self.adjusted_covariance(covariance)?;
         // Scaled so that the best asset's excess return is 1.
-        long_only_max_ratio(&cov, &(&excess / excess[best]), best)?
-            .map(|w| self.weights(w))
-            .ok_or(CutupError::Unbounded)
+        let ratio = long_only_max_ratio(&cov, &(&excess / excess[best]), best, steps)?
+            .ok_or(CutupError::Unbounded)?;
+        Ok((ratio, excess[best] * scale))
     }
 }
 
@@ -389,7 +443,7 @@ mod tests {
     use super::*;
     use crate::test_support::{
         assert_weights_close, collinear_returns, full_rank_prices, min_variance_return,
-        rank_one_returns, sample_mean, sharpe,
+        portfolio_variance, rank_one_returns, sample_mean, sharpe,
     };
     use crate::{EqualWeight, Hrp, InverseVariance, InverseVolatility, MeanVariance, MinVariance};
     use nalgebra::{dmatrix, dvector};
@@ -945,5 +999,56 @@ mod tests {
                 asset: "0".into()
             })
         );
+    }
+
+    #[test]
+    fn test_max_sharpe_reports_its_ratio_and_its_residuals() {
+        let data = Returns::prices_matrix(full_rank_prices()).unwrap();
+        // Long-only and long-short, at a rate that isn't 0, and with returns a thousand times
+        // the sample's: the ratio is in the returns' own units, whatever the solve scaled
+        // them by.
+        let mu = sample_mean(&data);
+        let scaled: Vec<f64> = mu.iter().map(|m| 1000.0 * m).collect();
+        for (method, rate, unit) in [
+            (MaxSharpe::default(), 0.0, 1.0),
+            (MaxSharpe::default().risk_free_rate(-0.004), -0.004, 1.0),
+            (MaxSharpe::default().allow_short(), 0.0, 1.0),
+            (
+                MaxSharpe::default().allow_short().risk_free_rate(-0.004),
+                -0.004,
+                1.0,
+            ),
+            (
+                MaxSharpe::default().expected_returns(scaled.clone()),
+                0.0,
+                1000.0,
+            ),
+            (
+                MaxSharpe::default()
+                    .allow_short()
+                    .expected_returns(scaled.clone()),
+                0.0,
+                1000.0,
+            ),
+        ] {
+            let report = data.run(&method).report().unwrap();
+            assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+            assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+            assert!(report.kkt().unwrap().within_tolerance(), "{report:?}");
+            let w = DVector::from_column_slice(report.weights().as_slice());
+            let ratio =
+                (unit * mu.dot(&w) - rate) / portfolio_variance(&data, report.weights()).sqrt();
+            let Some(crate::Objective::SharpeRatio(reported)) = report.objective() else {
+                panic!("{report:?}");
+            };
+            assert!(
+                (reported - ratio).abs() < 1e-12 * ratio,
+                "{reported} {ratio}"
+            );
+            // Long-only is the active set's, and long-short a closed form, in no steps.
+            let steps = report.iterations().unwrap().active_set();
+            assert_eq!(steps > 0, method.long_only, "{report:?}");
+            assert!(report.binding().is_empty() && report.warnings().is_empty());
+        }
     }
 }

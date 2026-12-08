@@ -21,9 +21,11 @@ pub use mean_variance::{FrontierPoint, MeanVariance};
 pub use min_variance::MinVariance;
 pub use risk_parity::RiskParity;
 
+use crate::certificate::{self, Named, Solve, certify};
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
+use crate::report::{Certificate, Objective};
 use crate::solver::{Steps, active_set};
 use crate::{CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
@@ -157,12 +159,13 @@ pub(crate) fn within_bounds(x: &[f64], bounds: &active_set::Bounds) -> Vec<f64> 
 ///
 /// Returns `None` if the optimum, in correlation units `u = diag(σ)w`, lies in the
 /// correlation matrix's null space (see [`in_null_space`]), where the ratio has no upper
-/// bound, so each caller can name its own error.
+/// bound, so each caller can name its own error. The solve's iterations count in `steps`.
 pub(crate) fn long_only_max_ratio(
     cov: &DMatrix<f64>,
     a: &DVector<f64>,
     best: usize,
-) -> Result<Option<Vec<f64>>, CutupError> {
+    steps: &mut Steps,
+) -> Result<Option<Ratio>, CutupError> {
     let n = cov.ncols();
     // Before the solve, so that correlations that can't be computed are reported as such.
     let (correlation, volatilities) = correlation(cov)?;
@@ -178,13 +181,59 @@ pub(crate) fn long_only_max_ratio(
         ..Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY))
     };
     let problem = variance::least(cov, constraints);
-    let weights = normalized(active_set::solve(&problem, start, &mut Steps::default())?.x);
+    let solved = active_set::solve(&problem, start, steps)?;
+    let weights = normalized(solved.x.clone());
 
     let u = DVector::from_column_slice(weights.as_slice()).component_mul(&volatilities);
     if in_null_space(&correlation, &u)? {
         return Ok(None);
     }
-    Ok(Some(weights))
+    let solve = Solve {
+        problem,
+        weights: solved.x,
+        multipliers: solved.multipliers,
+    };
+    Ok(Some(Ratio { weights, solve }))
+}
+
+/// A portfolio that maximizes a ratio `aᵀw / sqrt(wᵀΣw)`, with the problem it's the optimum
+/// of once it's scaled: the least variance `½yᵀΣy` subject to `aᵀy = 1`, at `y = w / aᵀw`.
+#[derive(Debug)]
+pub(crate) struct Ratio {
+    /// The weights `w`, which sum to 1.
+    pub(crate) weights: Vec<f64>,
+    /// The scaled problem, at `y`, by the multipliers it was solved with.
+    pub(crate) solve: Solve,
+}
+
+impl Ratio {
+    /// What a report says of these weights: the ratio, `unit` times `aᵀw / sqrt(wᵀΣw)` for
+    /// an `a` that was divided by it, the residuals of the scaled problem's optimality
+    /// conditions, and whether other weights reach the same ratio. At `y` the numerator is 1
+    /// and the variance twice the problem's objective, so the ratio is one over its root.
+    ///
+    /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
+    /// for each unit of `y`, and what a limit on `w` is worth in the ratio isn't one of them.
+    pub(crate) fn certificate(
+        &self,
+        data: &Returns,
+        steps: Steps,
+        (objective, unit): (fn(f64) -> Objective, f64),
+    ) -> Certificate {
+        let named = Named {
+            labels: data.labels(),
+            bounds: None,
+        };
+        let certified = certify(&self.solve, named, 2.0);
+        let variance = 2.0 * self.solve.problem.objective.value(&self.solve.weights);
+        Certificate {
+            objective: objective(unit / variance.sqrt()),
+            steps,
+            kkt: certified.kkt,
+            binding: Vec::new(),
+            warnings: certificate::warnings(data, certified.several),
+        }
+    }
 }
 
 /// Whether `u` lies in the null space of the correlation matrix `c`, with the cutoff

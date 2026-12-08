@@ -1,7 +1,9 @@
 //! [`MaxDiversification`]: the maximum diversification portfolio.
 
-use super::long_only_max_ratio;
-use crate::{Allocation, CovarianceConfig, CutupError, Returns, Weights};
+use super::{Ratio, long_only_max_ratio};
+use crate::report::Objective;
+use crate::solver::Steps;
+use crate::{Allocation, Context, CovarianceConfig, CutupError, Returns, Solution, Weights};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -80,19 +82,41 @@ impl MaxDiversification {
 
 impl Allocation for MaxDiversification {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
-        data.max_diversification(&self.covariance)
+        let (ratio, _) = data.max_diversification(&self.covariance, &mut Steps::default())?;
+        Ok(data.weights(ratio.weights))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let mut steps = Steps::default();
+        let (ratio, highest) = data.max_diversification(&self.covariance, &mut steps)?;
+        let reported = (
+            Objective::DiversificationRatio as fn(f64) -> Objective,
+            highest,
+        );
+        let certificate = ratio.certificate(data, steps, reported);
+        Ok(Solution::certified(
+            data.weights(ratio.weights),
+            certificate,
+        ))
     }
 }
 
 impl Returns {
-    /// The maximum diversification portfolio, for [`MaxDiversification`].
-    fn max_diversification(&self, covariance: &CovarianceConfig) -> Result<Weights, CutupError> {
+    /// The maximum diversification portfolio, for [`MaxDiversification`], with the highest
+    /// volatility, which the others are in units of.
+    fn max_diversification(
+        &self,
+        covariance: &CovarianceConfig,
+        steps: &mut Steps,
+    ) -> Result<(Ratio, f64), CutupError> {
         let cov = self.adjusted_covariance(covariance)?;
         let volatilities = cov.diagonal().map(f64::sqrt);
         let (best, highest) = volatilities.argmax();
-        long_only_max_ratio(&cov, &(volatilities / highest), best)?
-            .map(|w| self.weights(w))
-            .ok_or(CutupError::SingularCovariance)
+        let ratio = long_only_max_ratio(&cov, &(volatilities / highest), best, steps)?
+            .ok_or(CutupError::SingularCovariance)?;
+        Ok((ratio, highest))
     }
 }
 
@@ -278,5 +302,32 @@ mod tests {
                 asset: "1".into()
             })
         );
+    }
+
+    #[test]
+    fn test_max_diversification_reports_its_ratio_and_its_residuals() {
+        let data = Returns::prices_matrix(full_rank_prices()).unwrap();
+        let method = MaxDiversification::default();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert!(report.kkt().unwrap().within_tolerance(), "{report:?}");
+        // The ratio is the weighted volatilities over the portfolio's own, in the data's
+        // units, whichever asset's volatility the solve was scaled by.
+        let cov = &data.cov_matrix;
+        let w = DVector::from_column_slice(report.weights().as_slice());
+        let ratio = cov.diagonal().map(f64::sqrt).dot(&w) / w.dot(&(cov * &w)).sqrt();
+        let Some(crate::Objective::DiversificationRatio(reported)) = report.objective() else {
+            panic!("{report:?}");
+        };
+        assert!(
+            (reported - ratio).abs() < 1e-12 * ratio,
+            "{reported} {ratio}"
+        );
+        assert!(ratio > 1.0);
+        // The active set's steps are counted, nothing is priced yet, and nothing is warned of.
+        let iterations = report.iterations().unwrap();
+        assert!(iterations.active_set() > 0, "{iterations:?}");
+        assert!(report.binding().is_empty() && report.warnings().is_empty());
     }
 }
