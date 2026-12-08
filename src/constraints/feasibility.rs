@@ -241,6 +241,33 @@ pub(crate) struct AtEnd {
 }
 
 impl AtEnd {
+    /// This end as the optimum of the linear program it's the end of, at `weights`, by
+    /// [what holds its face](Holds): the most expected return within the bounds as resolved
+    /// and the budget, as the least of its negative, or for the lowest end the least. For a
+    /// report of the most return the bounds allow, which no target stands behind.
+    pub(crate) fn program(self, weights: DVector<f64>) -> Solve {
+        let AtEnd {
+            equalities,
+            bounds,
+            highest,
+            holds,
+        } = self;
+        // The target's own column is the expected returns.
+        let mu = equalities.e.column(1).into_owned();
+        let cost = if highest { -mu } else { mu };
+        let mut constraints = super::bounds::constraints(&bounds);
+        constraints.equalities = Equalities::budget(weights.len());
+        Solve {
+            problem: Problem::new(Objective::linear(cost), constraints),
+            weights,
+            multipliers: Multipliers {
+                equalities: DVector::from_element(1, holds.budget),
+                rows: holds.groups,
+                turnover: None,
+            },
+        }
+    }
+
     /// The solve of the face's problem, restated as one of the target's own: the same
     /// objective and weights within the bounds as resolved, with the target's equality, and
     /// multipliers that meet its optimality conditions where the face's meet the face's.

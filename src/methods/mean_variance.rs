@@ -6,14 +6,15 @@ use crate::certificate::{self, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::{AtEnd, ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Rebalanced, Trading};
+use crate::kkt;
 use crate::measures::variance;
-use crate::problem::{Constraints, Equalities, Origin, Problem};
-use crate::report::{Certificate, Objective as Reported};
+use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
+use crate::report::{Binding, Certificate, Kkt, Objective as Reported};
 use crate::solver::{Steps, active_set};
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{
-    Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, WeightBounds,
-    Weights,
+    Allocation, Constraint, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution,
+    WeightBounds, Weights,
 };
 use nalgebra::{DMatrix, DVector};
 
@@ -516,7 +517,7 @@ impl Allocation for MeanVariance {
                 solve.weights.iter().copied().collect()
             }
             Solved::Rebalanced(rebalanced) | Solved::Retargeted(rebalanced) => rebalanced.weights,
-            Solved::Weights(weights) => weights,
+            Solved::Volatility(ended) => ended.weights,
         };
         Ok(data.weights(weights))
     }
@@ -566,7 +567,9 @@ impl Allocation for MeanVariance {
                 (solved(solve, 2.0), Reported::Variance)
             }
             Solved::Retargeted(ended) => (rebalanced(*ended, 2.0), Reported::Variance),
-            Solved::Weights(weights) => return Ok(Solution::uncertified(data.weights(weights))),
+            // The most expected return at a volatility is certified as what it also is: an
+            // optimum of the utility, at the risk aversion that volatility is worth.
+            Solved::Volatility(ended) => (ended.certify(named), Reported::ExpectedReturn),
         };
         let (weights, value, kkt, binding) = certified;
         let certificate = Certificate {
@@ -595,8 +598,160 @@ enum Solved {
     /// At a target return with trading terms, the rebalance: its problem's objective is half
     /// the variance with any turnover penalty, but for a constant.
     Retargeted(Box<Rebalanced>),
-    /// At a target volatility, the weights alone, until a report certifies those.
-    Weights(Vec<f64>),
+    /// At a target volatility, the weights with the most expected return, and what they were
+    /// found from.
+    Volatility(Box<Volatility>),
+}
+
+/// The weights with the most expected return at a volatility, and what they were found from,
+/// for a report to certify them by.
+struct Volatility {
+    /// The weights, as `allocate` returns them.
+    weights: Vec<f64>,
+    /// The covariance.
+    cov: DMatrix<f64>,
+    /// The expected returns.
+    mu: DVector<f64>,
+    /// The bounds as resolved, or `None` long-short.
+    bounds: Option<active_set::Bounds>,
+    /// The target volatility.
+    sigma: f64,
+}
+
+impl Volatility {
+    /// What a report says of the weights: themselves, the expected return they reach, the
+    /// residuals of the optimality conditions, and each constraint that binds with its
+    /// shadow price, in return.
+    ///
+    /// The most return at a volatility is the frontier's portfolio at that return, whose
+    /// least-variance problem has a multiplier `λ` on the budget and `ρ` on the return. Divided
+    /// by `ρ`, its conditions are those of the utility at a risk aversion of `1/ρ`, so that's
+    /// the problem the weights are certified by: a unit more of budget adds `−λ/ρ` of return, a
+    /// unit of each limit its own multiplier over `ρ`, and a unit more of volatility `σ/ρ`,
+    /// which is where the target volatility binds. There are two other cases:
+    ///
+    /// - **Short of the target,** the weights are the most return the bounds allow, and
+    ///   they're certified as [that linear program's](AtEnd::program) optimum.
+    /// - **At the least volatility there is,** `ρ` is 0: one portfolio is left, a unit more
+    ///   of volatility adds return without limit, and nothing has a price. The weights are
+    ///   certified as the least variance's.
+    ///
+    /// The frontier's solve is the report's own, so its steps aren't the method's.
+    fn certify(self, named: Named<'_>) -> (Vec<f64>, f64, Kkt, Vec<Binding>) {
+        let Volatility {
+            weights,
+            cov,
+            mu,
+            bounds,
+            sigma,
+        } = self;
+        let w = DVector::from_column_slice(&weights);
+        let reached = mu.dot(&w);
+        // The cap on the volatility, which no problem below has a row for, as a cap on the
+        // variance, measured against the terms the variance sums: on a covariance that's
+        // singular they cancel, and a variance within their rounding of the target is at it.
+        let (variance, target) = (w.dot(&(&cov * &w)), sigma * sigma);
+        let size = w.abs().dot(&(cov.abs() * w.abs())) + target;
+        let binds = kkt::at_limit(variance, target, size);
+        // What the weights are past the cap by, and what they're short of it by where it has
+        // a multiplier.
+        let capped =
+            |kkt: Kkt, pushed: bool| kkt::with_floor(kkt, (-variance, -target), size, pushed);
+        let own = || match &bounds {
+            Some(bounds) => constraints::bounds::constraints(bounds),
+            None => Constraints::none(mu.len()),
+        };
+        let frontier = match &bounds {
+            Some(bounds) => frontier_at(&cov, &mu, bounds, reached),
+            None => least_at_target(&cov, &mu, reached).map(|solve| (solve, None)),
+        };
+        let (kkt, binding) = match frontier {
+            Ok((_, Some(end))) if !binds => {
+                let (kkt, binding) = certify(&end.program(w), named, -1.0);
+                (capped(kkt, false), binding)
+            }
+            Ok((mut solve, end)) if binds => {
+                solve.weights.clone_from(&w);
+                let solve = match end {
+                    Some(end) => end.restated(solve),
+                    None => solve,
+                };
+                let (budget, target) = (
+                    solve.multipliers.equalities[0],
+                    solve.multipliers.equalities[1],
+                );
+                // A multiplier on the return that pushes no more than rounding of the budget's
+                // is none: the least volatility there is.
+                let pushes = target * mu.amax();
+                if pushes <= kkt::TOLERANCE * budget.abs().max(pushes) {
+                    let (kkt, _) = certify(&solve, named, 2.0);
+                    (capped(kkt, false), Vec::new())
+                } else {
+                    let aversion = 1.0 / target;
+                    let multipliers = Multipliers {
+                        equalities: DVector::from_element(1, budget * aversion),
+                        rows: &solve.multipliers.rows * aversion,
+                        turnover: None,
+                    };
+                    let solve = Solve {
+                        problem: utility(&cov * aversion, &mu, own()),
+                        weights: w,
+                        multipliers,
+                    };
+                    let (kkt, mut binding) = certify(&solve, named, -1.0);
+                    if binds {
+                        // After the budget, where a target goes.
+                        let price = sigma * aversion;
+                        let target = Binding::new(Constraint::TargetVolatility, price);
+                        binding.insert(binding.len().min(1), target);
+                    }
+                    (capped(kkt, true), binding)
+                }
+            }
+            // Short of the target with no end of a range to be at, or with no frontier to
+            // read: every asset is expected to return the same, long-short. Then every
+            // portfolio returns it, and the budget's multiplier is that return's.
+            _ => {
+                let mut constraints = own();
+                let multipliers = Multipliers {
+                    equalities: DVector::from_element(1, -mu.mean()),
+                    rows: DVector::zeros(constraints.rows.a.ncols()),
+                    turnover: None,
+                };
+                constraints.equalities = Equalities::budget(mu.len());
+                let objective = crate::problem::Objective::linear(-&mu);
+                let solve = Solve {
+                    problem: Problem::new(objective, constraints),
+                    weights: w,
+                    multipliers,
+                };
+                let (kkt, binding) = certify(&solve, named, -1.0);
+                (capped(kkt, false), binding)
+            }
+        };
+        (weights, reached, kkt, binding)
+    }
+}
+
+/// The frontier's solve at expected return `target` within `bounds`, and for a target at an
+/// end of its range the target's own problem, which the solve is of the end's face. It's a
+/// report's solve, whose steps aren't its method's.
+fn frontier_at(
+    cov: &DMatrix<f64>,
+    mu: &DVector<f64>,
+    bounds: &active_set::Bounds,
+    target: f64,
+) -> Result<(Solve, Option<AtEnd>), CutupError> {
+    let steps = &mut Steps::default();
+    let problem = ReturnRange::target_problem(mu, bounds.clone(), target, steps)?;
+    let least = variance::least(cov, problem.constraints());
+    let (weights, multipliers) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
+    let solve = Solve {
+        problem: least,
+        weights: DVector::from_vec(weights),
+        multipliers,
+    };
+    Ok((solve, problem.end))
 }
 
 impl MeanVariance {
@@ -683,7 +838,7 @@ impl Returns {
 
         let cov = self.adjusted_covariance(covariance)?;
 
-        let weights = match objective {
+        let (weights, sigma) = match objective {
             Objective::RiskAversion(gamma) => {
                 // Solved directly, in no steps.
                 let problem = utility(cov * gamma, &mu, Constraints::none(n));
@@ -699,9 +854,15 @@ impl Returns {
                 let solve = least_at_target(&cov, &mu, target)?;
                 return Ok(Solved::Variance(Box::new(solve), None));
             }
-            Objective::TargetVolatility(sigma) => target_volatility(&cov, &mu, sigma)?,
+            Objective::TargetVolatility(sigma) => (target_volatility(&cov, &mu, sigma)?, sigma),
         };
-        Ok(Solved::Weights(weights.iter().copied().collect()))
+        Ok(Solved::Volatility(Box::new(Volatility {
+            weights: weights.iter().copied().collect(),
+            cov,
+            mu,
+            bounds: None,
+            sigma,
+        })))
     }
 
     /// The mean-variance portfolio within `bounds`, for [`MeanVariance`].
@@ -731,8 +892,15 @@ impl Returns {
             Objective::TargetReturn(target) => target,
             Objective::TargetVolatility(sigma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                return bounded_target_volatility(&cov, &mu, &bounds, sigma, steps)
-                    .map(Solved::Weights);
+                let weights = bounded_target_volatility(&cov, &mu, &bounds, sigma, steps)?;
+                let bounds = Some(bounds);
+                return Ok(Solved::Volatility(Box::new(Volatility {
+                    weights,
+                    cov,
+                    mu,
+                    bounds,
+                    sigma,
+                })));
             }
         };
         // An unreachable target is rejected before the covariance is built.
@@ -3588,5 +3756,220 @@ mod tests {
                 assert_eq!(report.shadow_price(&Constraint::TargetReturn), Some(0.0));
             }
         }
+    }
+
+    /// The report of [`priced`]'s assets at a target volatility, with expected returns of 0,
+    /// 1 and 2, as [`certified`] reads it: the weights, the expected return and what binds.
+    fn at_volatility(
+        sigma: f64,
+        settings: impl Fn(MeanVariance) -> MeanVariance,
+    ) -> (Vec<f64>, f64, Vec<(Constraint, f64)>) {
+        let (data, _) = priced();
+        let method = MeanVariance::target_volatility(sigma).expected_returns([0.0, 1.0, 2.0]);
+        let method = settings(method);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert!(matches!(
+            report.objective(),
+            Some(Reported::ExpectedReturn(_))
+        ));
+        certified(&report, 1.0)
+    }
+
+    #[test]
+    fn test_a_target_volatility_reports_its_return_and_what_the_volatility_is_worth() {
+        // A variance of 1.25 of A's is the frontier's at a return of 1.5, with a half each in
+        // B and C. There the least variance has −1 on the budget, 1.5 on the return and 1 on
+        // A's floor, in A's variance. Over the return's, a unit of budget adds 2/3 of return,
+        // a unit off A's floor 2/3, and a unit of volatility σ over 1.5 of A's variance.
+        let sigma = (1.25 * UNIT).sqrt();
+        let (weights, reached, binding) = at_volatility(sigma, |method| method);
+        assert_eq!((weights, reached), (vec![0.0, 0.5, 0.5], 1.5));
+        let [budget, volatility, floor] = &binding[..] else {
+            panic!("{binding:?}");
+        };
+        assert_eq!(budget, &(Constraint::Budget, 0.666666667));
+        assert_eq!(floor, &(Constraint::lower("A"), 0.666666667));
+        assert_eq!(volatility.0, Constraint::TargetVolatility);
+        let worth = sigma / (1.5 * UNIT);
+        assert!((volatility.1 - worth).abs() < 1e-6 * worth, "{binding:?}");
+
+        // Long-short, a variance of 5/9 of A's is the frontier's at a return of 1, with 2/9
+        // on the budget and 1/3 on the return.
+        let sigma = (5.0 / 9.0 * UNIT).sqrt();
+        let (weights, reached, binding) = at_volatility(sigma, MeanVariance::allow_short);
+        assert_eq!(
+            (weights, reached),
+            (vec![0.222222222, 0.555555556, 0.222222222], 1.0)
+        );
+        let [budget, volatility] = &binding[..] else {
+            panic!("{binding:?}");
+        };
+        assert_eq!(budget, &(Constraint::Budget, -0.666666667));
+        assert_eq!(volatility.0, Constraint::TargetVolatility);
+        let worth = sigma / (UNIT / 3.0);
+        assert!((volatility.1 - worth).abs() < 1e-6 * worth, "{binding:?}");
+
+        // A hundredth of return above the least variance's 2/3, the return's multiplier is a
+        // hundredth of A's variance, a twentieth of the budget's: small, and still what the
+        // volatility is priced by.
+        let variance = 0.985 / 2.25 + 0.01 * (2.0 / 3.0 + 0.01);
+        let near = at_volatility((variance * UNIT).sqrt(), MeanVariance::allow_short);
+        assert_eq!(near.1, 0.676666667);
+        assert_eq!(near.2[1].0, Constraint::TargetVolatility);
+        // And with returns of a trillion times as much, the same portfolio has a multiplier
+        // a trillionth of the size, which pushes as hard: it's the return it's a multiplier of.
+        let scaled = |method: MeanVariance| method.expected_returns([0.0, 1e12, 2e12]);
+        let (weights, reached, binding) = at_volatility((1.25 * UNIT).sqrt(), scaled);
+        assert_eq!(weights, [0.0, 0.5, 0.5]);
+        assert!((reached / 1.5e12 - 1.0).abs() < 1e-12, "{reached}");
+        assert_eq!(binding[1].0, Constraint::TargetVolatility);
+    }
+
+    #[test]
+    fn test_a_target_volatility_that_doesnt_bind_is_the_most_return_there_is() {
+        // Above C's own volatility, all of it is in C, which returns 2: what a unit more of
+        // budget would add. A unit off A's floor would add the 2 between their returns, and
+        // off B's the 1. The volatility isn't what holds the weights, and isn't listed.
+        assert_eq!(
+            at_volatility(0.05, |method| method),
+            (
+                vec![0.0, 0.0, 1.0],
+                2.0,
+                vec![
+                    (Constraint::Budget, 2.0),
+                    (Constraint::lower("A"), 2.0),
+                    (Constraint::lower("B"), 1.0),
+                ]
+            )
+        );
+        // With the same return expected of every asset, no portfolio returns more than
+        // another: the least variance's is as good as any, and a unit of budget adds that
+        // return, long-only and long-short.
+        // At C's own volatility exactly, the same weights are held by the volatility too,
+        // which then has a price.
+        let (weights, reached, binding) = at_volatility((4.0 * UNIT).sqrt(), |method| method);
+        assert_eq!((weights, reached), (vec![0.0, 0.0, 1.0], 2.0));
+        let volatility = binding
+            .iter()
+            .find(|(constraint, _)| constraint == &Constraint::TargetVolatility);
+        assert!(
+            volatility.is_some_and(|(_, price)| *price > 0.0),
+            "{binding:?}"
+        );
+        let flat = |method: MeanVariance| method.expected_returns([0.01; 3]);
+        let expected = (
+            vec![0.444444444, 0.444444444, 0.111111111],
+            0.01,
+            vec![(Constraint::Budget, 0.01)],
+        );
+        assert_eq!(at_volatility(0.05, flat), expected);
+        assert_eq!(
+            at_volatility(0.05, |method| flat(method).allow_short()),
+            expected
+        );
+    }
+
+    #[test]
+    fn test_the_least_volatility_there_is_has_nothing_to_price() {
+        // The least variance is 4/9 of A's, at (4/9, 4/9, 1/9), which returns 2/3. A target
+        // at its volatility leaves that one portfolio, where a unit more of volatility would
+        // add return without limit: it's certified as the least variance's, with no prices.
+        let sigma = (4.0 / 9.0 * UNIT).sqrt();
+        for settings in [|method| method, MeanVariance::allow_short] {
+            assert_eq!(
+                at_volatility(sigma, settings),
+                (
+                    vec![0.444444444, 0.444444444, 0.111111111],
+                    0.666666667,
+                    vec![]
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn test_a_target_volatilitys_prices_are_between_what_relaxing_adds_and_tightening_takes() {
+        // Five assets with floors, caps and a group, on a few draws of returns, at a
+        // volatility between the least there is and the most return's. It and each limit that
+        // binds are relaxed by a little and tightened by as much: each price is no less than
+        // the return a unit of relaxing adds, and no more than what a unit of tightening takes.
+        let (mut checked, mut exact, mut grouped) = (0, 0, 0);
+        for seed in 0..6 {
+            let data = Returns::returns_matrix(factor_returns(5, 60, seed)).unwrap();
+            let method =
+                |sigma: f64, floors: [f64; 5], caps: [f64; 5], group: (f64, f64)| {
+                    let bounds = WeightBounds::per_asset(floors.to_vec(), caps.to_vec())
+                        .named_group("first", [0, 1, 2], group.0, group.1);
+                    MeanVariance::target_volatility(sigma).bounds(bounds)
+                };
+            let (floors, caps, group) = ([0.05; 5], [0.35; 5], (0.3, 0.7));
+            // Halfway between the least volatility and that of the most return, which a
+            // target far above either leaves.
+            let volatility = |method: &dyn Allocation| {
+                portfolio_variance(&data, &data.allocate(method).unwrap()).sqrt()
+            };
+            let bounds = WeightBounds::per_asset(floors.to_vec(), caps.to_vec()).named_group(
+                "first",
+                [0, 1, 2],
+                group.0,
+                group.1,
+            );
+            let least = volatility(&MinVariance::default().bounds(bounds));
+            let most = volatility(&method(1.0, floors, caps, group));
+            let sigma = (least + most) / 2.0;
+            let reached = |method: &MeanVariance| {
+                let report = data.run(method).report().unwrap();
+                assert_eq!(report.status(), Status::Optimal, "{seed}: {report:?}");
+                (report.objective().unwrap().value(), report)
+            };
+            let (at, report) = reached(&method(sigma, floors, caps, group));
+            for binding in report.binding() {
+                // The limit moved by `by`: relaxed if that's positive.
+                let moved = |by: f64| {
+                    let (mut sigma, mut floors, mut caps, mut group) = (sigma, floors, caps, group);
+                    let column = |asset: &String| asset.parse::<usize>().unwrap();
+                    match binding.constraint() {
+                        Constraint::TargetVolatility => sigma += by,
+                        Constraint::Bound { asset, side } => match side {
+                            Side::Lower => floors[column(asset)] -= by,
+                            Side::Upper => caps[column(asset)] += by,
+                        },
+                        Constraint::Group { side, .. } => match side {
+                            Side::Lower => group.0 -= by,
+                            Side::Upper => group.1 += by,
+                        },
+                        other => panic!("{other}"),
+                    }
+                    reached(&method(sigma, floors, caps, group)).0
+                };
+                // The budget isn't a setting to relax.
+                if binding.constraint() == &Constraint::Budget {
+                    continue;
+                }
+                let volatility = binding.constraint() == &Constraint::TargetVolatility;
+                let step = if volatility { 1e-6 * sigma } else { 1e-7 };
+                let added = (moved(step) - at) / step;
+                let taken = (at - moved(-step)) / step;
+                let price = binding.shadow_price();
+                let rounding = 1e-3 * price + 1e-10;
+                assert!(
+                    0.0 <= price && added <= price + rounding && price <= taken + rounding,
+                    "{seed}: {binding:?} between {added} and {taken}"
+                );
+                checked += 1;
+                exact += usize::from(taken - added <= 2.0 * rounding);
+                grouped += usize::from(matches!(binding.constraint(), Constraint::Group { .. }));
+            }
+            // The volatility binds on every draw.
+            let price = report.shadow_price(&Constraint::TargetVolatility);
+            assert!(price.is_some_and(|price| price > 0.0), "{seed}: {report:?}");
+        }
+        assert!(
+            checked >= 12 && 2 * exact >= checked,
+            "{exact} of {checked}"
+        );
+        // And the group on some, whose multiplier is the frontier's over the return's too.
+        assert!(grouped >= 1, "{grouped}");
     }
 }
