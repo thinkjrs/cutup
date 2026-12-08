@@ -576,7 +576,9 @@ impl Binding {
     /// return, and volatility for a target volatility.
     ///
     /// - **For an inequality,** the improvement in the objective per unit the limit is
-    ///   relaxed, which is never negative.
+    ///   relaxed, which is never negative. A target volatility is one: it's listed where the
+    ///   volatility is at it, and not at the least volatility there is, where one portfolio
+    ///   is left and a unit more would add return without limit. Nothing is priced there.
     /// - **For an equality,** the budget or a target, the change in the objective per unit
     ///   the target rises, with its sign. A target return at the highest or the lowest its
     ///   bounds allow can move one way only, and its price is the change per unit from inside
