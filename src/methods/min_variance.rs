@@ -350,12 +350,13 @@ fn long_short(cov: &DMatrix<f64>) -> Result<Solve, CutupError> {
     })
 }
 
-/// The minimum variance portfolio within resolved `bounds`.
+/// The minimum variance portfolio within resolved `bounds`, its steps counted in `steps`.
 pub(super) fn bounded_min_variance(
     cov: &DMatrix<f64>,
     bounds: &active_set::Bounds,
+    steps: &mut Steps,
 ) -> Result<DVector<f64>, CutupError> {
-    Ok(bounded(cov, bounds, &mut Steps::default())?.weights)
+    Ok(bounded(cov, bounds, steps)?.weights)
 }
 
 /// [`bounded_min_variance`]'s problem, solved, its steps counted in `steps`.

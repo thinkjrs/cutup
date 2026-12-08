@@ -731,7 +731,8 @@ impl Returns {
             Objective::TargetReturn(target) => target,
             Objective::TargetVolatility(sigma) => {
                 let cov = self.adjusted_covariance(covariance)?;
-                return bounded_target_volatility(&cov, &mu, &bounds, sigma).map(Solved::Weights);
+                return bounded_target_volatility(&cov, &mu, &bounds, sigma, steps)
+                    .map(Solved::Weights);
             }
         };
         // An unreachable target is rejected before the covariance is built.
@@ -847,7 +848,7 @@ impl Returns {
         let risk = Risk::new(&cov)?;
         let (minimum, range) = match &bounds {
             Some(bounds) => (
-                bounded_min_variance(&cov, bounds)?,
+                bounded_min_variance(&cov, bounds, &mut Steps::default())?,
                 Some(ReturnRange::new(&mu, bounds, &mut Steps::default())?),
             ),
             None => (min_variance(&cov)?, None),
@@ -865,7 +866,8 @@ impl Returns {
                 let target = lowest * (1.0 - t) + highest * t;
                 portfolios.push(match (&bounds, &range) {
                     (Some(bounds), Some(range)) => {
-                        bounded_target_return(&cov, &mu, bounds, range, target)?
+                        let steps = &mut Steps::default();
+                        bounded_target_return(&cov, &mu, bounds, range, target, steps)?
                     }
                     _ => target_return(&cov, &mu, target)?,
                 });
@@ -1186,8 +1188,8 @@ fn bounded_target_return(
     bounds: &active_set::Bounds,
     range: &ReturnRange,
     target: f64,
+    steps: &mut Steps,
 ) -> Result<DVector<f64>, CutupError> {
-    let steps = &mut Steps::default();
     let problem = range.problem(mu, bounds.clone(), target, steps)?;
     let least = variance::least(cov, problem.constraints());
     let (weights, _) = long_only_weights(&least, &problem.bounds, problem.start, steps)?;
@@ -1279,9 +1281,10 @@ fn bounded_target_volatility(
     mu: &DVector<f64>,
     bounds: &active_set::Bounds,
     sigma: f64,
+    steps: &mut Steps,
 ) -> Result<Vec<f64>, CutupError> {
     let same = |low: &DVector<f64>, high: &DVector<f64>| same_assets(low, high, bounds);
-    Ok(target_volatility_search(cov, mu, bounds, sigma, same)?.0)
+    Ok(target_volatility_search(cov, mu, bounds, sigma, same, steps)?.0)
 }
 
 /// Whether `low` and `high` hold the same assets at the same bounds, and the same groups at the
@@ -1317,8 +1320,9 @@ fn target_volatility_search(
     bounds: &active_set::Bounds,
     sigma: f64,
     same_assets: impl Fn(&DVector<f64>, &DVector<f64>) -> bool,
+    steps: &mut Steps,
 ) -> Result<(Vec<f64>, usize), CutupError> {
-    let minimum = bounded_min_variance(cov, bounds)?;
+    let minimum = bounded_min_variance(cov, bounds, steps)?;
     let risk = Risk::new(cov)?;
     let target = volatility_floor(&risk, &minimum, sigma)?;
     // Variances within rounding of each other can't be told apart, so one within it of the
@@ -1332,11 +1336,11 @@ fn target_volatility_search(
     // From here, the target with that rounding.
     let target = (target_variance + rounding).sqrt();
     // Once, rather than at every target the search below solves at.
-    let range = ReturnRange::new(mu, bounds, &mut Steps::default())?;
+    let range = ReturnRange::new(mu, bounds, steps)?;
     let solves = std::cell::Cell::new(0);
-    let at = |rho: f64| {
+    let mut at = |rho: f64| {
         solves.set(solves.get() + 1);
-        bounded_target_return(cov, mu, bounds, &range, rho)
+        bounded_target_return(cov, mu, bounds, &range, rho, steps)
     };
     // The variance on the frontier is convex in the target return, and no higher at the
     // minimum variance portfolio's return than the target's, so it's within the target from
@@ -2303,8 +2307,10 @@ mod tests {
         // The volatilities at the frontier's ends, in the covariance's own units.
         let risk = Risk::new(&cov).unwrap();
         let range = ReturnRange::new(&mu, &bounds, &mut Steps::default()).unwrap();
-        let top = bounded_target_return(&cov, &mu, &bounds, &range, range.highest()).unwrap();
-        let minimum = bounded_min_variance(&cov, &bounds).unwrap();
+        let steps = &mut Steps::default();
+        let top = bounded_target_return(&cov, &mu, &bounds, &range, range.highest(), steps);
+        let top = top.unwrap();
+        let minimum = bounded_min_variance(&cov, &bounds, steps).unwrap();
         let (floor, ceiling) = (
             risk.volatility(&minimum) * risk.scale,
             risk.volatility(&top) * risk.scale,
@@ -2312,7 +2318,8 @@ mod tests {
         for fraction in [0.2, 0.5, 0.8] {
             let sigma = floor + fraction * (ceiling - floor);
             let search = |same_assets: &dyn Fn(&DVector<f64>, &DVector<f64>) -> bool| {
-                target_volatility_search(&cov, &mu, &bounds, sigma, same_assets).unwrap()
+                let steps = &mut Steps::default();
+                target_volatility_search(&cov, &mu, &bounds, sigma, same_assets, steps).unwrap()
             };
             let (weights, solves) = search(&|low, high| same_assets(low, high, &bounds));
             // Reading every pair of portfolios as holding the same assets, the first line is
@@ -2358,7 +2365,9 @@ mod tests {
                 .resolve(data.labels())
                 .unwrap();
             let same = |low: &DVector<f64>, high: &DVector<f64>| same_assets(low, high, &bounds);
-            let (_, solves) = target_volatility_search(&cov, &mu, &bounds, 1e-9, same).unwrap();
+            let steps = &mut Steps::default();
+            let searched = target_volatility_search(&cov, &mu, &bounds, 1e-9, same, steps);
+            let (_, solves) = searched.unwrap();
             assert!(solves <= 35, "{cap}: {solves}");
         }
     }
