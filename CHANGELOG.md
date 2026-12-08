@@ -31,11 +31,14 @@ All notable changes to this project are documented here. The format follows
     inverse variance, HRP and HERC say `Status::Rule`.
   - **In JSON,** a report is an object of its getters, with what it doesn't have left out,
     and the TypeScript types follow.
-  - **`MinVariance`, and `MeanVariance` at a risk aversion or a target return, certify their
-    weights,** rebalancing included: `Status::Optimal`, or `Inexact` with residuals past the
-    tolerance, the variance or the utility as the `Objective`, the active set's and the
-    simplex method's steps, and each constraint that binds with its shadow price, in the
-    objective's units per unit of weight, or of return for a target.
+  - **`MinVariance` and `MeanVariance` certify their weights,** at every objective and
+    rebalancing included: `Status::Optimal`, or `Inexact` with residuals past the tolerance,
+    the variance, the utility or the expected return as the `Objective`, the active set's and
+    the simplex method's steps, and each constraint that binds with its shadow price, in the
+    objective's units per unit of weight, or of return or volatility for a target.
+    - A target volatility is priced in return, where the volatility is at it. Short of it,
+      the weights are the most return the bounds allow, and it isn't listed. At the least
+      volatility there is, one portfolio is left and nothing has a price.
     - A turnover penalty and transaction costs count in the objective reported, and a
       turnover cap that binds has its price: what a unit more of turnover gains. A cap of 0,
       which leaves the current weights and nothing to solve, is priced by the least that

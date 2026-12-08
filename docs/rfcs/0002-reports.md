@@ -240,6 +240,15 @@ Settled with them, since the code can't leave them open:
   its own: the least on the cap that holds every weight where it is, over what the budget, a
   target and the groups that hold can each take, with a bound taking what's past it on its own
   side. That's what a first unit of turnover would gain.
+- **A target volatility is certified as the utility's optimum it also is.** The most return
+  at a volatility is the frontier's portfolio at that return, whose conditions, divided by the
+  return's multiplier, are the utility's at a risk aversion of one over it. So each price is
+  in return: the budget's, each limit's, and the volatility's own, which binds where the
+  variance is at the target's within the rounding of its terms. Short of the target, the
+  weights are the most return the bounds allow, certified as that linear program's optimum,
+  and the volatility isn't listed. At the least volatility there is, one portfolio is left,
+  a unit more of volatility would add return without limit, and nothing is priced: the
+  weights are certified as the least variance's.
 - **A target on the return net of costs binds as the floor it is.** The problem form has no
   row for it, so the solver has it in the objective, as its multiplier times the net return.
   A report counts what the net return is short of the target by as a violation, lists the
