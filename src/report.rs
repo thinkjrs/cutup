@@ -613,8 +613,12 @@ pub enum Warning {
         assets: usize,
     },
     /// Other portfolios reach the same objective, so these weights are one of several. It's
-    /// reported where the solver can tell: for a quadratic program with a direction of zero
-    /// curvature among the weights it leaves free.
+    /// reported where the solver's own measure can tell: for a quadratic program with a
+    /// direction of zero curvature among the weights nothing holds where they are, one that
+    /// keeps the budget, a target, each group at a limit and a turnover cap that has a price.
+    /// A step along it changes nothing the method optimizes. Not every such optimum is told:
+    /// a weight at a limit that could leave it at no cost isn't looked at, and neither are a
+    /// linear program's other optima.
     NotUnique,
 }
 
