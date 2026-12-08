@@ -3468,6 +3468,39 @@ mod tests {
     }
 
     #[test]
+    fn test_a_cap_is_traded_up_to_where_a_trade_adds_no_variance() {
+        // Four assets over three periods leave the covariance no variance to set against
+        // some trades. Long-short at a risk aversion of 50 and a cost of a tenth of a
+        // percent, a multiplier on the turnover either holds such a trade back or leaves it
+        // worth making without limit, and the turnover jumps past the cap of 1 between two
+        // multipliers. The weights are the ones between that turn over 1. The search used to
+        // end at a turnover of 0.61.
+        let data = Returns::returns_matrix(factor_returns(4, 3, 0)).unwrap();
+        let method = MeanVariance::risk_aversion(50.0)
+            .current_weights([0.25; 4])
+            .allow_short()
+            .transaction_costs(0.001)
+            .max_turnover(1.0);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        let turnover: f64 = report.weights().iter().map(|w| (w - 0.25).abs()).sum();
+        assert!((turnover - 1.0).abs() < 1e-14, "{turnover}");
+        // A penalty on the trades too small to matter gives every multiplier's objective a
+        // minimum, and the search nothing to stall on. It ends at the same utility, less
+        // what the penalty takes of it, and at the same price for the cap.
+        let penalized = data
+            .run(&method.clone().turnover_penalty(1e-9))
+            .report()
+            .unwrap();
+        let utility = |report: &Report| report.objective().unwrap().value();
+        let lost = utility(&report) - utility(&penalized);
+        assert!((0.0..1e-7 * utility(&report)).contains(&lost), "{lost}");
+        let price = |report: &Report| report.shadow_price(&Constraint::Turnover).unwrap();
+        let apart = (price(&report) - price(&penalized)).abs();
+        assert!(apart < 1e-6 * price(&report), "{apart}");
+    }
+
+    #[test]
     fn test_a_net_target_is_met_among_the_portfolios_of_no_variance() {
         // Six assets over four periods: long-only, a whole range of portfolios has no
         // variance. The one the solver finds without a target nets less than 0.42 percent

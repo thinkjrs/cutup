@@ -695,7 +695,7 @@ mod tests {
     use super::factor::PIVOT_FLOOR;
     use super::kkt::{NullSpace, kkt_residual, reduced_hessian, within_rounding};
     use super::slacks::slack_scale;
-    use super::turnover::{Found, between, kink_multiplier};
+    use super::turnover::{Found, between, kink_multiplier, stalled, within_reach};
     use super::*;
     use crate::problem::{Equalities, Origin};
     use crate::test_support::SplitMix64;
@@ -1509,6 +1509,81 @@ mod tests {
         let (value, step) = (0.1, 0.3);
         assert_ne!(value * (1.0 - step) + value * step, value);
         assert_eq!(between(value, value, step), value);
+    }
+
+    #[test]
+    fn a_search_stalls_short_of_the_cap_by_a_multiplier_that_is_one() {
+        // Short of a cap of 0.4 with a multiplier above a billionth of its scale.
+        assert!(stalled(0.3, 0.4, (2e-9, 1.0)));
+        // A turnover within a billionth of the cap is at it, and one past it is no stall.
+        assert!(!stalled(0.4 * (1.0 - 1e-9), 0.4, (2e-9, 1.0)));
+        assert!(!stalled(0.4, 0.4, (2e-9, 1.0)));
+        assert!(!stalled(0.45, 0.4, (2e-9, 1.0)));
+        // A multiplier of a billionth of its scale is none.
+        assert!(!stalled(0.3, 0.4, (1e-9, 1.0)));
+        assert!(!stalled(0.3, 0.4, (2e-9, 4.0)));
+        assert!(!stalled(0.3, 0.4, (0.0, 1.0)));
+    }
+
+    #[test]
+    fn every_variable_is_within_reach_of_its_point_at_twice_the_cap() {
+        // A cap of an eighth reaches a quarter either way from 0.25 and 0.75, and no further
+        // than the bounds already allow.
+        let rows = Rows {
+            a: dmatrix![1.0; 1.0],
+            lower: dvector![0.5],
+            upper: dvector![2.0],
+        };
+        let open = Bounds {
+            lower: dvector![f64::NEG_INFINITY, 0.6],
+            upper: dvector![0.4, f64::INFINITY],
+            rows: rows.clone(),
+        };
+        let near = within_reach(&open, &dvector![0.25, 0.75], 0.125);
+        assert_eq!(near.lower, dvector![0.0, 0.6]);
+        assert_eq!(near.upper, dvector![0.4, 1.0]);
+        assert_eq!(near.rows, rows);
+    }
+
+    #[test]
+    fn a_turnover_cap_is_met_on_an_objective_with_no_curvature() {
+        // All of x₀ is wanted, with nothing against it: −x₀ over a budget of 1, from
+        // (0.2, 0.8). Below a multiplier of a half on the turnover, every unit moved gains
+        // more than its two units of turnover cost, and from a half up none does: the
+        // turnover jumps past a cap of 0.4, which is met between the two, at (0.4, 0.6).
+        let (e, b) = budget(2);
+        let q = DMatrix::zeros(2, 2);
+        let c = dvector![1.0, 0.0];
+        let kinks = Kinks {
+            at: dvector![0.2, 0.8],
+            slopes: dvector![0.0, 0.0],
+        };
+        // Within 0 and 1, all of x₁ moves below a half: a turnover of 1.6. With no bounds
+        // the objective has no minimum there, and the search for one within reach of
+        // (0.2, 0.8) ends at twice the cap from it either way, the same turnover.
+        let unbounded = dvector![f64::INFINITY, f64::INFINITY];
+        for bounds in [
+            Bounds::new(dvector![0.0, 0.0], dvector![1.0, 1.0]),
+            Bounds::new(-&unbounded, unbounded),
+        ] {
+            let Solved { x, multipliers } = solve_turnover_capped(
+                (&q, &c, &e, &b),
+                &bounds,
+                (&kinks, 0.4),
+                dvector![0.5, 0.5],
+                &mut Steps::default(),
+            )
+            .unwrap();
+            assert_close(&x, &dvector![0.4, 0.6], 1e-15);
+            // The multiplier is the half at which the turnover jumps, and the budget's is
+            // what x₁ gives up beside it: nothing of its own, and that half. The search
+            // closes on the half to the solver's tolerance for what's worth a step, about
+            // 1e-8 of it.
+            let cap = multipliers.turnover.unwrap();
+            assert!((cap - 0.5).abs() < 1e-7, "{cap}");
+            assert_close(&multipliers.equalities, &dvector![-0.5], 1e-7);
+            assert_eq!(multipliers.rows.len(), 0);
+        }
     }
 
     #[test]

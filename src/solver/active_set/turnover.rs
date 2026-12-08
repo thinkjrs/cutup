@@ -2,6 +2,7 @@
 
 use super::{Bounds, Kinks, Solved, solve_piecewise, sum_rounding};
 use crate::CutupError;
+use crate::kkt::TOLERANCE;
 use crate::solver::Steps;
 use nalgebra::{DMatrix, DVector};
 
@@ -14,6 +15,16 @@ use nalgebra::{DMatrix, DVector};
 ///
 /// The caller checks that some feasible `x` turns over at most `cap`. Then a large enough `λ`
 /// reaches one: at the slopes `|Qa − c|` every variable that can stay at its kink does.
+///
+/// Where the objective has no curvature along a trade, a small `λ` leaves it no minimum: the
+/// trade is worth making without limit. The solver can end such a solve far off, at a point
+/// only rounding makes a minimum, and a solve started from there can end there too, at a
+/// `λ` whose optimum is within the cap. The search then closes on that `λ` from above and
+/// [stalls](stalled) short of the cap, above the `λ` that reaches it. So a search that
+/// stalls is run again with every variable [within reach](within_reach) of its point, which
+/// leaves the optimum where it is and gives every `λ` a minimum. The turnover still jumps
+/// there, from short of the cap to past it between two `λ` with none between them, and the
+/// answer is where it [meets](meet) the cap between the two solutions.
 ///
 /// # Errors
 ///
@@ -28,35 +39,67 @@ pub(super) fn solve_turnover_capped(
     steps: &mut Steps,
 ) -> Result<Solved, CutupError> {
     let turnover = |x: &DVector<f64>| (x - &kinks.at).abs().sum();
-    // The optimum with every slope raised by `extra`, and its turnover. An objective with no
-    // minimum runs the weights off without limit, past any cap, so it turns over infinitely.
-    let solve = |extra: f64, start: DVector<f64>| {
-        let raised = Kinks {
-            at: kinks.at.clone(),
-            slopes: kinks.slopes.add_scalar(extra),
+    // Summing the turnover rounds by a few ulps of the largest weight, so within that of the
+    // cap counts as at it.
+    let slack = |x: &DVector<f64>| sum_rounding(x.len(), x.amax().max(1.0));
+    let first = kink_multiplier(q, c, kinks);
+    // The search within `bounds`.
+    let mut search = |bounds: &Bounds, start: DVector<f64>| {
+        // The optimum with every slope raised by `extra`, and its turnover. An objective with
+        // no minimum runs the weights off without limit, past any cap, so it turns over
+        // infinitely.
+        let solve = |extra: f64, start: DVector<f64>| {
+            let raised = Kinks {
+                at: kinks.at.clone(),
+                slopes: kinks.slopes.add_scalar(extra),
+            };
+            match solve_piecewise((q, c, e, b), bounds, &raised, start, steps) {
+                Ok(solved) => Ok((turnover(&solved.x), Some(solved))),
+                Err(CutupError::Unbounded) => Ok((f64::INFINITY, None)),
+                Err(error) => Err(error),
+            }
         };
-        match solve_piecewise((q, c, e, b), bounds, &raised, start, steps) {
-            Ok(solved) => Ok((turnover(&solved.x), Some(solved))),
-            Err(CutupError::Unbounded) => Ok((f64::INFINITY, None)),
-            Err(error) => Err(error),
-        }
+        search_multiplier(solve, (cap, &slack), first, start)
     };
     let Found {
         mut solved,
-        multiplier,
+        mut multiplier,
         ..
-    } = search_multiplier(
-        solve,
-        // Summing the turnover rounds by a few ulps of the largest weight, so within that of
-        // the cap counts as at it.
-        (cap, |x: &DVector<f64>| {
-            sum_rounding(x.len(), x.amax().max(1.0))
-        }),
-        kink_multiplier(q, c, kinks),
-        start,
-    )?;
+    } = search(bounds, start)?;
+    if stalled(turnover(&solved.x), cap, (multiplier, first)) {
+        let near = within_reach(bounds, &kinks.at, cap);
+        // If that search fails, the solution short of the cap stands.
+        if let Ok(found) = search(&near, solved.x.clone()) {
+            (solved, multiplier) = match found.past {
+                Some((past, below)) => (meet(&found.solved.x, &past, cap, &turnover), below),
+                None => (found.solved, found.multiplier),
+            };
+        }
+    }
     solved.multipliers.turnover = Some(multiplier);
     Ok(solved)
+}
+
+/// Whether a search ended with the `turnover` short of the `cap`, by more than the billionth
+/// of it that a report still reads as at the cap, and with a `multiplier` that is one, next
+/// to its `scale`. A search that ends within that of the cap has met it. And with a
+/// multiplier that's none, the cap isn't what holds the turnover short of it: the solution
+/// is as good as any that turns over more.
+pub(super) fn stalled(turnover: f64, cap: f64, (multiplier, scale): (f64, f64)) -> bool {
+    turnover < cap * (1.0 - TOLERANCE) && multiplier > TOLERANCE * scale
+}
+
+/// `bounds` with every variable also within twice `cap` of its point in `at`. A turnover
+/// within the cap leaves each variable within the cap of its point, so these bounds rule out
+/// no such solution, and none is at them. With them the objective has a minimum whatever the
+/// multiplier, at a turnover that can be past the cap.
+pub(super) fn within_reach(bounds: &Bounds, at: &DVector<f64>, cap: f64) -> Bounds {
+    let reach = cap + cap;
+    Bounds {
+        lower: bounds.lower.zip_map(at, |lower, at| lower.max(at - reach)),
+        upper: bounds.upper.zip_map(at, |upper, at| upper.min(at + reach)),
+        rows: bounds.rows.clone(),
+    }
 }
 
 /// The slope `max |Qa − c|` at which every variable that can stay at its kink `a` does, where
