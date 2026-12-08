@@ -610,7 +610,10 @@ impl Binding {
 #[non_exhaustive]
 pub enum Warning {
     /// No more periods than assets, so the sample covariance is singular, and a method that
-    /// inverts it leans on shrinkage or on the solver's handling of a singular matrix.
+    /// inverts it leans on shrinkage or on the solver's handling of a singular matrix. It's
+    /// reported for a covariance estimated from the returns, whatever the estimate, and not
+    /// for a [given matrix](crate::CovarianceConfig::matrix), which the periods have no part
+    /// in.
     TooFewPeriods {
         /// The number of periods.
         periods: usize,
