@@ -1053,6 +1053,44 @@ mod tests {
     }
 
     #[test]
+    fn test_max_sharpe_reports_the_ratio_of_a_position_with_almost_no_variance() {
+        // Four assets of variance 1, the first two correlated at ρ = 1 − δ for δ = 1000ε and
+        // expected to return 0.02 and 0.01, as the other two are. The maximum is long the
+        // first and short the second, and the square of its ratio is eᵀΣ⁻¹e: for the pair
+        // (e₁² − 2ρe₁e₂ + e₂²) / (1 − ρ²), which is (0.0001 + 0.0004δ) / (δ(2 − δ)), and
+        // 0.0001 for each of the other two. No term of that cancels.
+        let delta = 1000.0 * f64::EPSILON;
+        let rho = 1.0 - delta;
+        let maximum = ((1e-4 + 4e-4 * delta) / (delta * (2.0 - delta)) + 2e-4).sqrt();
+        assert!((maximum - 15005.9981797).abs() < 1e-7, "{maximum}");
+
+        let allocator = Returns::new(&[[0.0; 4]; 2]).unwrap();
+        let covariance = CovarianceConfig::matrix(&[
+            [1.0, rho, 0.0, 0.0],
+            [rho, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+        .unwrap();
+        let method = MaxSharpe::default()
+            .covariance(covariance)
+            .expected_returns([0.02, 0.01, 0.01, 0.01])
+            .allow_short();
+        let report = allocator.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let Some(crate::Objective::SharpeRatio(reported)) = report.objective() else {
+            panic!("{report:?}");
+        };
+        // The pair's scaled weights are near 1.6 and −1.6, and the terms of their variance,
+        // each near 2.4, are 2e12 times its sum: summed plainly it came to a ratio of
+        // 15008.3997, with residuals near 1e-16.
+        assert!(
+            (reported - maximum).abs() < 1e-12 * maximum,
+            "{reported} {maximum}"
+        );
+    }
+
+    #[test]
     fn test_max_sharpe_reports_warn_of_several_optima_and_of_too_few_periods() {
         // Two assets with the same returns, expected to return the same: long one and short
         // the other changes nothing, so the weights, a half each, are one of several.
