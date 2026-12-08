@@ -209,8 +209,11 @@ pub(crate) struct Ratio {
 impl Ratio {
     /// What a report says of these weights: the ratio, `unit` times `aᵀw / sqrt(wᵀΣw)` for
     /// an `a` that was divided by it, the residuals of the scaled problem's optimality
-    /// conditions, and whether other weights reach the same ratio. At `y` the numerator is 1
-    /// and the variance twice the problem's objective, so the ratio is one over its root.
+    /// conditions, and whether other weights reach the same ratio. At `y` the numerator is 1,
+    /// so the ratio is one over the root of the variance `yᵀΣy`. That's summed [in doubled
+    /// precision](variance::at): long-short, `y` is levered along whatever has the least
+    /// variance, and summed plainly a ratio came out wrong in its fourth digit beside
+    /// residuals near 1e-16, which are measured against the same terms.
     ///
     /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
     /// for each unit of `y`, and what a limit on `w` is worth in the ratio isn't one of them.
@@ -225,7 +228,9 @@ impl Ratio {
             bounds: None,
         };
         let certified = certify(&self.solve, named, 2.0);
-        let variance = 2.0 * self.solve.problem.objective.value(&self.solve.weights);
+        let covariance = self.solve.problem.objective.quadratic.as_ref();
+        let covariance = covariance.expect("the scaled problem is a least variance");
+        let variance = variance::at(covariance, &self.solve.weights);
         Certificate {
             objective: objective(unit / variance.sqrt()),
             steps,
