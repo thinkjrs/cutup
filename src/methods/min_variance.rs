@@ -285,7 +285,7 @@ impl Allocation for MinVariance {
         let certificate = Certificate {
             objective: Objective::Variance(variance),
             steps,
-            warnings: certificate::warnings(data),
+            warnings: certificate::warnings(data, certified.several),
             kkt: certified.kkt,
             binding: certified.binding,
         };
@@ -1012,6 +1012,50 @@ mod tests {
         );
         // One more is enough.
         assert!(report(4).warnings().is_empty());
+    }
+
+    #[test]
+    fn test_weights_that_are_one_of_several_say_so() {
+        // Two periods of three assets leave the covariance a rank of 1, and long-short a
+        // whole line of portfolios has no variance. The weights are one of them.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let too_few = Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        let report = data
+            .run(&MinVariance::default().allow_short())
+            .report()
+            .unwrap();
+        assert_eq!(report.status(), Status::Optimal);
+        assert_eq!(report.warnings(), [too_few.clone(), Warning::NotUnique]);
+        // Another is the weights moved along (−0.025, 0.035, −0.01), which sums to 0 and
+        // returns the same in both periods.
+        let way = [-0.025, 0.035, -0.01];
+        let moved: Vec<f64> = report
+            .weights()
+            .iter()
+            .zip(way)
+            .map(|(w, d)| w + 10.0 * d)
+            .collect();
+        let volatility = |weights: &Weights| data.stats(weights).unwrap().volatility();
+        assert!(volatility(report.weights()) < 1e-16);
+        assert!(volatility(&data.weights(moved)) < 1e-16);
+        // Long-only they're a third each, on the stretch of that line from (4/7, 0, 3/7) to
+        // (0, 4/5, 1/5), and still one of several.
+        let report = data.run(&MinVariance::default()).report().unwrap();
+        assert_eq!(report.warnings(), [too_few.clone(), Warning::NotUnique]);
+        assert!(volatility(&data.weights(vec![4.0 / 7.0, 0.0, 3.0 / 7.0])) < 1e-16);
+        // With the second asset left out, (4/7, 0, 3/7) is all there is: trading one of the
+        // others for the other adds variance.
+        let without = WeightBounds::default().asset(1, 0.0, 0.0);
+        let report = data
+            .run(&MinVariance::default().bounds(without))
+            .report()
+            .unwrap();
+        assert_eq!(report.warnings(), [too_few]);
+        let expected = data.weights(vec![4.0 / 7.0, 0.0, 3.0 / 7.0]);
+        assert_weights_close(report.weights(), &expected, 1e-15);
     }
 
     #[test]

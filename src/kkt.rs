@@ -45,6 +45,9 @@ pub(crate) struct Standing {
     pub(crate) rows: Vec<Option<Held>>,
     /// Whether the turnover is at its cap, where alone the cap's multiplier counts.
     pub(crate) capped: bool,
+    /// Whether each variable is free to move either way: held at no bound, and not at a kink
+    /// that has a slope or, under a cap that holds, turnover to add.
+    pub(crate) free: Vec<bool>,
 }
 
 /// The residuals of `problem`'s optimality conditions at `x`, by the `multipliers` a solver
@@ -163,6 +166,7 @@ pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multip
     let mut dual = 0.0;
     let mut complementarity = 0.0;
     let mut bounds = Vec::with_capacity(n);
+    let mut free = Vec::with_capacity(n);
     for i in 0..n {
         // What's left of the slope for the bound's multiplier: one value away from a kink,
         // above it or below, and at it every value the kink's slope allows.
@@ -190,6 +194,13 @@ pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multip
             }
         }
         bounds.push(bound_side[i].map(|side| (side, multiplier)));
+        // At its kink a variable stays for a slope either way, or, with the turnover at its
+        // cap, because leaving adds to it.
+        let stays = matches!(
+            kink(i),
+            Some((at, slope)) if is_at(x[i], at, x_size) && (slope > 0.0 || capped)
+        );
+        free.push(bound_side[i].is_none() && !stays);
     }
     // A row's multiplier reaches the slope through its coefficients.
     for r in 0..row_side.len() {
@@ -223,6 +234,7 @@ pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multip
         bounds,
         rows: row_side,
         capped,
+        free,
     }
 }
 
@@ -786,6 +798,30 @@ mod tests {
             turnover: theta,
             ..none()
         }
+    }
+
+    #[test]
+    fn a_variable_is_free_off_its_bounds_and_off_a_kink_that_holds_it() {
+        let free = |problem: &Problem, x: [f64; 2], theta: Option<f64>| {
+            standing(problem, &dvector![x[0], x[1]], &budget(0.0, theta)).free
+        };
+        // Away from its kink a variable is free, whatever leaving the kink cost.
+        let costly = kinked([0.0, 0.0], [0.5, 0.5], [0.25, 0.0], None);
+        assert_eq!(free(&costly, [0.75, 0.25], None), [true, true]);
+        // At it, the one with a slope either way stays, and the one without is free.
+        assert_eq!(free(&costly, [0.5, 0.5], None), [false, true]);
+        // Under a cap that holds, the one without a slope stays too: leaving adds turnover.
+        let capped = kinked([0.0, 0.0], [0.5, 0.5], [0.0, 0.0], Some(0.0));
+        assert_eq!(free(&capped, [0.5, 0.5], Some(0.0)), [false, false]);
+        // A cap with room leaves it free.
+        let loose = kinked([0.0, 0.0], [0.5, 0.5], [0.0, 0.0], Some(1.0));
+        assert_eq!(free(&loose, [0.5, 0.5], Some(0.0)), [true, true]);
+        // And a variable at a bound isn't, wherever its kink is.
+        let mut bounded = kinked([0.0, 0.0], [0.25, 0.75], [0.0, 0.0], None);
+        bounded.constraints.lower = dvector![0.0, 0.0];
+        bounded.constraints.upper = dvector![1.0, 1.0];
+        assert_eq!(free(&bounded, [0.0, 1.0], None), [false, false]);
+        assert_eq!(free(&bounded, [0.5, 0.5], None), [true, true]);
     }
 
     #[test]

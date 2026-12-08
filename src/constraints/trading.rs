@@ -269,6 +269,7 @@ impl Rebalanced {
         let Certified {
             mut kkt,
             mut binding,
+            several,
         } = certificate::certify(&solve, named, scale);
         let w = &solve.weights;
         let value = match self.net {
@@ -285,7 +286,11 @@ impl Rebalanced {
                 net.own.value(w)
             }
         };
-        let certified = Certified { kkt, binding };
+        let certified = Certified {
+            kkt,
+            binding,
+            several,
+        };
         (scale * (value + self.constant), certified)
     }
 }

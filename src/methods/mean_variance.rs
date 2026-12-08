@@ -575,7 +575,7 @@ impl Allocation for MeanVariance {
         let certificate = Certificate {
             objective: objective(value),
             steps,
-            warnings: certificate::warnings(data),
+            warnings: certificate::warnings(data, certified.several),
             kkt: certified.kkt,
             binding: certified.binding,
         };
@@ -667,10 +667,15 @@ impl Volatility {
         };
         // Each certificate with the cap in its residuals: `pushed` where it has a multiplier.
         let capped = |certified: Certified, pushed: bool| {
-            let Certified { kkt, binding } = certified;
+            let Certified {
+                kkt,
+                binding,
+                several,
+            } = certified;
             Certified {
                 kkt: capped(kkt, pushed),
                 binding,
+                several,
             }
         };
         let certified = match frontier {
@@ -3718,6 +3723,9 @@ mod tests {
             "{report:?}"
         );
         assert_eq!(report.shadow_price(&Constraint::TargetReturn), Some(0.0));
+        // Other portfolios of no variance net as much, and the report says these are one of
+        // several.
+        assert!(report.warnings().contains(&crate::Warning::NotUnique));
         // Gross of costs, the same target is met the same way.
         let gross = data
             .run(&MeanVariance::target_return(target))

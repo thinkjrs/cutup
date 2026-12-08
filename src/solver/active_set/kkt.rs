@@ -208,6 +208,26 @@ pub(super) fn solve_noisy_kkt(
     Ok(Some((x, multipliers)))
 }
 
+/// Whether the positive semidefinite `k` has a direction of zero curvature that leaves `Eᵀx`
+/// as it is. Along one, a minimum of `½xᵀKx − cᵀx` subject to `Eᵀx = b` is reached at more
+/// points than one.
+///
+/// It's what [`solve_noisy_kkt`] takes for one: in [`Units`], with `K` and `E` [`Scaled`], an
+/// eigenvalue of the reduced Hessian `ZᵀKZ` within [`reduced_hessian`]'s cutoff. Where the
+/// constraints leave no way to move there's none, and none to speak of where `K` isn't one
+/// the solver takes.
+pub(crate) fn flat(k: &DMatrix<f64>, e: &DMatrix<f64>) -> bool {
+    let units = Units::new(k, &DVector::zeros(k.nrows()), e, &DVector::zeros(e.ncols()));
+    let Ok(problem) = Scaled::new(&units.k, &units.e) else {
+        return false;
+    };
+    let z = NullSpace::new(&problem.e).null;
+    if z.ncols() == 0 {
+        return false;
+    }
+    reduced_hessian(&problem.k, &z).is_ok_and(|(eigen, cutoff)| !eigen.split(cutoff).1.is_empty())
+}
+
 /// How far `x` and `λ` are from solving `Kx + Eλ = c`, `Eᵀx = b`, and the size of the terms
 /// that residual is a difference of: `‖K‖‖x‖ + ‖E‖(‖x‖ + ‖λ‖) + ‖c‖ + ‖b‖`, plus `noise` for a
 /// `c` that may have cancelled.

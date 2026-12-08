@@ -30,11 +30,12 @@
 //! of constraints the caller did set.
 
 use crate::constraints::bounds::Names;
-use crate::kkt::{self, Held};
+use crate::kkt::{self, Held, Standing};
 use crate::problem::{Multipliers, Origin, Problem};
 use crate::report::{Binding, Kkt, Warning};
+use crate::solver::active_set;
 use crate::{Constraint, Returns, Side};
-use nalgebra::DVector;
+use nalgebra::{DMatrix, DVector};
 
 /// A problem a method solved for its weights, with what the solver ended with.
 #[derive(Debug)]
@@ -64,11 +65,13 @@ pub(crate) struct Certified {
     pub(crate) kkt: Kkt,
     /// Each constraint that binds there, with its shadow price.
     pub(crate) binding: Vec<Binding>,
+    /// Whether the weights are [one of several](one_of_several) that do as well.
+    pub(crate) several: bool,
 }
 
-/// The residuals of `solve`'s optimality conditions at its weights, and each constraint that
-/// binds there with its shadow price, for a reported objective `scale` times the problem's:
-/// see [the module](self).
+/// The residuals of `solve`'s optimality conditions at its weights, each constraint that
+/// binds there with its shadow price, for a reported objective `scale` times the problem's,
+/// and whether those weights are [one of several](one_of_several): see [the module](self).
 ///
 /// The binding constraints come in the order of the problem's parts: its equalities, the
 /// budget and then a target, the turnover cap, the groups in the order they were added, and
@@ -159,20 +162,67 @@ pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> Certified 
         );
     }
     Certified {
+        several: one_of_several(solve, &standing),
         kkt: standing.kkt,
         binding,
     }
 }
 
-/// What a report warns of in `data` for a method that leans on its covariance: no more
-/// periods than assets, which leave the sample covariance singular.
-pub(crate) fn warnings(data: &Returns) -> Vec<Warning> {
-    let (periods, assets) = (data.period_count(), data.labels().len());
-    if periods <= assets {
-        vec![Warning::TooFewPeriods { periods, assets }]
-    } else {
-        Vec::new()
+/// Whether `solve`'s weights are one of several that reach its objective, as far as a
+/// quadratic program's own form says: whether it has a direction of zero curvature, by
+/// [the solver's measure](active_set::flat), among the weights that are
+/// [free](Standing::free), which keeps every equality, every row that holds and, where the
+/// cap has a multiplier, the turnover.
+///
+/// Weights that meet the optimality conditions have no slope along such a direction: the
+/// conditions leave the objective's slope to the multipliers of what the direction keeps. So
+/// a step along it, which the free weights have room for, is as good. Without a multiplier
+/// the cap needn't be kept: one way along the direction turns over no more.
+///
+/// A linear program has other optima too, where a weight its vertex holds could move at no
+/// cost. That's another condition, and it isn't told here.
+fn one_of_several(solve: &Solve, standing: &Standing) -> bool {
+    let Solve {
+        problem,
+        weights,
+        multipliers,
+    } = solve;
+    let Some(q) = &problem.objective.quadratic else {
+        return false;
+    };
+    let constraints = &problem.constraints;
+    let free: Vec<usize> = (0..weights.len()).filter(|&i| standing.free[i]).collect();
+    let mut kept: Vec<DVector<f64>> = constraints
+        .equalities
+        .e
+        .column_iter()
+        .map(|column| column.into_owned())
+        .collect();
+    let rows = constraints.rows.a.column_iter().zip(&standing.rows);
+    kept.extend(rows.filter_map(|(row, held)| held.map(|_| row.into_owned())));
+    // The turnover is a sum on each weight's side of its point, and the cap's multiplier
+    // holds it where it is.
+    let pushed = standing.capped && multipliers.turnover.is_some_and(|theta| theta > 0.0);
+    if let (Some(kinks), true) = (&problem.objective.kinks, pushed) {
+        kept.push(active_set::sides(weights, &kinks.at));
     }
+    let kept = DMatrix::from_fn(free.len(), kept.len(), |i, j| kept[j][free[i]]);
+    active_set::flat(&q.select_rows(&free).select_columns(&free), &kept)
+}
+
+/// What a report warns of: in `data`, for a method that leans on its covariance, no more
+/// periods than assets, which leave the sample covariance singular, and in the weights, that
+/// they're one of `several` that reach the same objective.
+pub(crate) fn warnings(data: &Returns, several: bool) -> Vec<Warning> {
+    let (periods, assets) = (data.period_count(), data.labels().len());
+    let mut warnings = Vec::new();
+    if periods <= assets {
+        warnings.push(Warning::TooFewPeriods { periods, assets });
+    }
+    if several {
+        warnings.push(Warning::NotUnique);
+    }
+    warnings
 }
 
 /// Adds the limits a constraint is `held` at to `binding`, each with its price, given its
@@ -257,6 +307,111 @@ mod tests {
         let Certified { kkt, binding, .. } = certify(solve, Named { labels, bounds }, scale);
         assert!(kkt.within_tolerance(), "{kkt:?}");
         binding
+    }
+
+    /// Whether `solve`'s weights are one of several, once they're found to be an optimum.
+    fn several(solve: &Solve) -> bool {
+        let labels = &labels();
+        let named = Named {
+            labels,
+            bounds: None,
+        };
+        let certified = certify(solve, named, 2.0);
+        assert!(certified.kkt.within_tolerance(), "{:?}", certified.kkt);
+        certified.several
+    }
+
+    /// `½(a + b)² + ½c² + cᵀw` over a budget of 1, which moving weight between A and B adds
+    /// nothing to but what `c` charges: within `bounds`, at `weights`, by the budget's
+    /// multiplier `lambda`.
+    fn two_alike(c: [f64; 3], bounds: (&[f64], &[f64]), weights: [f64; 3], lambda: f64) -> Solve {
+        let q = dmatrix![1.0, 1.0, 0.0; 1.0, 1.0, 0.0; 0.0, 0.0, 1.0];
+        portfolio(
+            (q, DVector::from_column_slice(&c)),
+            bounds,
+            &weights,
+            lambda,
+        )
+    }
+
+    const OPEN: (&[f64], &[f64]) = (&[-INF, -INF, -INF], &[INF, INF, INF]);
+
+    #[test]
+    fn weights_are_one_of_several_along_a_way_that_adds_no_variance() {
+        // At (0.25, 0.25, 0.5) every slope is the budget's 0.5, and trading A for B changes
+        // nothing: (0.5, 0, 0.5) does as well.
+        assert!(several(&two_alike([0.0; 3], OPEN, [0.25, 0.25, 0.5], 0.5)));
+        // With A at its floor, at (0, 0.5, 0.5), only B and C are free, and trading one for
+        // the other adds variance.
+        let floors: (&[f64], &[f64]) = (&[0.0; 3], &[1.0; 3]);
+        assert!(!several(&two_alike([0.0; 3], floors, [0.0, 0.5, 0.5], 0.5)));
+        // A linear objective's other optima aren't told this way: every weight is free here,
+        // and every portfolio does as well.
+        let mut linear = two_alike([1.0; 3], OPEN, [0.25, 0.25, 0.5], 1.0);
+        linear.problem.objective.quadratic = None;
+        assert!(!several(&linear));
+    }
+
+    #[test]
+    fn a_row_that_holds_is_kept_by_the_ways_weights_are_one_of_several() {
+        // A group of A alone, held at its floor of a quarter, is moved by trading A for B, so
+        // nothing is left that adds no variance. One of A and B together, held at a half, is
+        // kept by it. And a group that doesn't hold keeps nothing.
+        let grouped = |members: [f64; 3], (lower, upper): (f64, f64)| {
+            let mut solve = two_alike([0.0; 3], OPEN, [0.25, 0.25, 0.5], 0.5);
+            solve.problem.constraints.rows = Rows {
+                a: DMatrix::from_column_slice(3, 1, &members),
+                lower: dvector![lower],
+                upper: dvector![upper],
+                origins: vec![Origin::Group(0)],
+            };
+            solve.multipliers.rows = dvector![0.0];
+            several(&solve)
+        };
+        assert!(!grouped([1.0, 0.0, 0.0], (0.25, 1.0)));
+        assert!(grouped([1.0, 1.0, 0.0], (0.5, 1.0)));
+        assert!(grouped([1.0, 0.0, 0.0], (0.0, 1.0)));
+    }
+
+    #[test]
+    fn a_cap_with_a_multiplier_is_kept_by_the_ways_weights_are_one_of_several() {
+        // From `at`, with the turnover at its cap of a quarter by a multiplier `theta`, and C
+        // where it was.
+        let turned = |c: [f64; 3], at: [f64; 3], theta: f64, lambda: f64| {
+            let mut solve = two_alike(c, OPEN, [0.25, 0.25, 0.5], lambda);
+            solve.problem.objective.kinks = Some(Kinks::free(DVector::from_column_slice(&at)));
+            solve.problem.constraints.turnover = Some(0.25);
+            solve.multipliers.turnover = Some(theta);
+            several(&solve)
+        };
+        // A and B both bought: trading one for the other turns over the same, and does as
+        // well. The cap's multiplier of a quarter is on each slope, and the budget's with it.
+        assert!(turned([0.0; 3], [0.125, 0.125, 0.5], 0.25, 0.75));
+        // A bought and B sold: trading A for B turns over more or less, which the cap's
+        // multiplier charges for. These weights are alone, with what A returns and B costs
+        // a quarter each way to make them an optimum.
+        assert!(!turned([-0.25, 0.25, 0.0], [0.125, 0.375, 0.5], 0.25, 0.5));
+        // Without a multiplier the cap holds nothing: selling A for B turns over less, at
+        // no cost.
+        assert!(turned([0.0; 3], [0.125, 0.375, 0.5], 0.0, 0.5));
+    }
+
+    #[test]
+    fn a_report_warns_of_too_few_periods_and_of_weights_that_are_one_of_several() {
+        let rows = [[0.01, 0.02, -0.01], [-0.02, 0.01, 0.03], [0.0, 0.01, 0.02]];
+        let few = Returns::new(&rows[..2]).unwrap();
+        let too_few = || Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        assert_eq!(warnings(&few, false), [too_few()]);
+        assert_eq!(warnings(&few, true), [too_few(), Warning::NotUnique]);
+        // One period more than assets is enough for the first, and the second is the
+        // weights' own.
+        let rows = [rows[0], rows[1], rows[2], [0.01, 0.0, -0.01]];
+        let enough = Returns::new(&rows).unwrap();
+        assert_eq!(warnings(&enough, false), []);
+        assert_eq!(warnings(&enough, true), [Warning::NotUnique]);
     }
 
     #[test]

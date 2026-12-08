@@ -25,9 +25,9 @@ use slacks::{
 use steps::{FAR, Segments, block, descent_ray, end_tolerances, ratio_test, within};
 
 pub(crate) use crate::problem::Kinks;
-pub(crate) use kkt::{norm, solve_kkt};
+pub(crate) use kkt::{flat, norm, solve_kkt};
 use turnover::solve_turnover_capped;
-pub(crate) use turnover::{meet, search_multiplier};
+pub(crate) use turnover::{meet, search_multiplier, sides};
 
 /// Lower and upper bounds `l ≤ x ≤ u` on each variable, and on linear combinations of them,
 /// [`Rows`]. Any bound may be infinite.
@@ -1736,6 +1736,32 @@ mod tests {
     #[test]
     fn a_sum_rounds_by_a_few_ulps_of_its_terms() {
         assert_eq!(sum_rounding(3, 2.0), 24.0 * f64::EPSILON);
+    }
+
+    #[test]
+    fn a_form_is_flat_along_a_way_of_no_curvature_that_its_constraints_leave() {
+        // ½(x₀ + x₁)² + ½x₂² has no curvature along (1, −1, 0), which keeps a budget, and
+        // which nothing at all keeps too.
+        let k = dmatrix![1.0, 1.0, 0.0; 1.0, 1.0, 0.0; 0.0, 0.0, 1.0];
+        let (budget, _) = budget(3);
+        assert!(flat(&k, &budget));
+        assert!(flat(&k, &DMatrix::zeros(3, 0)));
+        // A constraint on x₀ beside the budget leaves only (0, 1, −1), which has curvature.
+        assert!(!flat(&k, &dmatrix![1.0, 1.0; 1.0, 0.0; 1.0, 0.0]));
+        // A form with curvature every way has none, and neither has one whose constraints
+        // leave no way to move.
+        assert!(!flat(&DMatrix::identity(3, 3), &budget));
+        assert!(!flat(&k, &DMatrix::identity(3, 3)));
+        // A form of zeros is flat whichever way is left.
+        assert!(flat(&DMatrix::zeros(3, 3), &budget));
+        // In its own units, a variance of 1e-20 beside one of 1 is curvature like it.
+        assert!(!flat(
+            &dmatrix![1e-20, 0.0; 0.0, 1.0],
+            &DMatrix::zeros(2, 0)
+        ));
+        // No variables have no way to move, and a form that isn't a number says nothing.
+        assert!(!flat(&DMatrix::zeros(0, 0), &DMatrix::zeros(0, 1)));
+        assert!(!flat(&dmatrix![f64::NAN], &DMatrix::zeros(1, 0)));
     }
 
     /// `AAᵀ + I` for a fixed `A` with entries from −2 to 2.
