@@ -62,7 +62,9 @@ All notable changes to this project are documented here. The format follows
     Long-only that's the active set's, with its steps, and long-short max Sharpe is a closed
     form, in none. They warn as those two do, of too few periods and of weights that are one
     of several. Their `binding()` is empty: the scaled problem's multipliers aren't prices in
-    the ratio.
+    the ratio. The ratio's variance is summed in doubled precision, as the one `MinVariance`
+    reports without trading terms is: a long-short hedge's terms cancel to far less than
+    any of them, and summed plainly they left a ratio its first three digits.
 
 ### Changed
 
