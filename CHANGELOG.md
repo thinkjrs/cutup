@@ -60,8 +60,9 @@ All notable changes to this project are documented here. The format follows
     `Inexact`, with the ratio as the `Objective`, in the data's own units, and the residuals
     of the problem each solves once it's scaled, the least variance at a numerator of 1.
     Long-only that's the active set's, with its steps, and long-short max Sharpe is a closed
-    form, in none. Their `binding()` is empty: the scaled problem's multipliers aren't prices
-    in the ratio.
+    form, in none. They warn as those two do, of too few periods and of weights that are one
+    of several. Their `binding()` is empty: the scaled problem's multipliers aren't prices in
+    the ratio.
 
 ### Changed
 
