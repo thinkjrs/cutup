@@ -2,6 +2,7 @@
 
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::{self, tail::tail_weight};
+use crate::solver::Steps;
 use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
 
 #[cfg(feature = "serde")]
@@ -179,7 +180,12 @@ impl Allocation for MinCvar {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         let returns = &data.returns;
         let cap = tail_weight(self.confidence, returns.nrows())?;
-        let portfolios = Portfolios::new(data, &self.bounds, self.target_return)?;
+        let portfolios = Portfolios::new(
+            data,
+            &self.bounds,
+            self.target_return,
+            &mut Steps::default(),
+        )?;
         // CVaR scales with the returns, and its minimizer doesn't change, so the program is
         // solved on returns scaled to at most 1 in size: next to the bounds and the budget's
         // entries, which don't scale, returns near 1e100 or 1e-100 leave the simplex method's

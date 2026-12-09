@@ -206,7 +206,12 @@ impl MinCdar {
         let returns = &data.returns;
         let (t, n) = returns.shape();
         let cap = tail_weight(self.confidence, t)?;
-        let portfolios = Portfolios::new(data, &self.bounds, self.target_return)?;
+        let portfolios = Portfolios::new(
+            data,
+            &self.bounds,
+            self.target_return,
+            &mut Steps::default(),
+        )?;
         // CDaR scales with the returns, and its minimizer doesn't change, so the program is
         // solved on returns scaled to at most 1 in size, as for `MinCvar`.
         let unit = unit_scale(returns.amax());

@@ -3,6 +3,7 @@
 
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures;
+use crate::solver::Steps;
 use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
 
 #[cfg(feature = "serde")]
@@ -175,7 +176,12 @@ impl Allocation for MinMad {
                 value: threshold,
             });
         }
-        let portfolios = Portfolios::new(data, &self.bounds, self.target_return)?;
+        let portfolios = Portfolios::new(
+            data,
+            &self.bounds,
+            self.target_return,
+            &mut Steps::default(),
+        )?;
         let returns = &data.returns;
         // The program is solved on returns, and a threshold, scaled to at most 1 in size, as
         // for `MinCvar`: neither the MAD's minimizer nor the shortfall's changes with it.

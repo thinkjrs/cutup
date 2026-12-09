@@ -40,7 +40,8 @@ impl Portfolios {
     ///
     /// Groups that can't all be met leave the dual unbounded rather than infeasible, so they're
     /// found first, from the portfolios themselves: by the range's ends with a target,
-    /// otherwise by the simplex solver's start. Without groups, neither can fail.
+    /// otherwise by the simplex solver's start. Without groups, neither can fail. Those
+    /// programs' pivots count in `steps`.
     ///
     /// # Errors
     ///
@@ -51,6 +52,7 @@ impl Portfolios {
         data: &Returns,
         bounds: &WeightBounds,
         target_return: Option<f64>,
+        steps: &mut Steps,
     ) -> Result<Self, CutupError> {
         let bounds = bounds.resolve(data.labels())?;
         let target = match target_return {
@@ -63,12 +65,12 @@ impl Portfolios {
             Some(target) => {
                 let mu = data.returns.row_mean().transpose();
                 Some((
-                    ReturnRange::new(&mu, &bounds, &mut Steps::default())?.reachable(target)?,
+                    ReturnRange::new(&mu, &bounds, steps)?.reachable(target)?,
                     mu,
                 ))
             }
             None => {
-                feasible_start(&bounds, &mut Steps::default())?;
+                feasible_start(&bounds, steps)?;
                 None
             }
         };
@@ -289,7 +291,8 @@ mod tests {
             budget: true,
             start: vec![],
         };
-        let portfolios = Portfolios::new(&data, &WeightBounds::default(), None).unwrap();
+        let portfolios =
+            Portfolios::new(&data, &WeightBounds::default(), None, &mut Steps::default()).unwrap();
         let (weights, worst) = portfolios.min_max(&losses, unit).unwrap();
         let cvar = data.cvar(&weights.into(), beta).unwrap();
         assert!(cvar > 0.0);
@@ -312,7 +315,8 @@ mod tests {
             .group([0, 1], 0.3, 0.5)
             .group([2, 3, 4], 0.0, 0.6);
         for target in [None, Some(0.4 * mu[0] + 0.3 * mu[2] + 0.3 * mu[4])] {
-            let portfolios = Portfolios::new(&data, &bounds, target).unwrap();
+            let portfolios =
+                Portfolios::new(&data, &bounds, target, &mut Steps::default()).unwrap();
             let (primal, worst) = portfolios.min_of_max(&cuts, unit).unwrap();
             let form = Scenarios {
                 scenarios: DMatrix::from_columns(&cuts),
@@ -354,7 +358,7 @@ mod tests {
         let mu = data.returns.row_mean();
         let bounds = WeightBounds::uniform(0.0, 0.5).group([1, 2], 0.2, 0.6);
         let target = Some(0.3 * mu[0] + 0.4 * mu[1] + 0.3 * mu[3]);
-        let portfolios = Portfolios::new(&data, &bounds, target).unwrap();
+        let portfolios = Portfolios::new(&data, &bounds, target, &mut Steps::default()).unwrap();
         let problem = portfolios.problem(unit);
         let settle = |x: &[f64]| portfolios.settle(x);
         let mut master = Master::new(&problem, &settle);
@@ -386,7 +390,8 @@ mod tests {
         // Early cuts can lie below 0 everywhere: here −0.1 and −0.2 on every asset, so −0.1 at
         // any portfolio. The largest has no floor at 0.
         let data = Returns::returns_matrix(crate::test_support::factor_returns(3, 20, 1)).unwrap();
-        let portfolios = Portfolios::new(&data, &WeightBounds::default(), None).unwrap();
+        let portfolios =
+            Portfolios::new(&data, &WeightBounds::default(), None, &mut Steps::default()).unwrap();
         let cuts = [
             DVector::from_element(3, -0.1),
             DVector::from_element(3, -0.2),
