@@ -70,6 +70,16 @@ All notable changes to this project are documented here. The format follows
     the one the weights themselves reach, with its numerator summed the same way, and a
     variance that rounding leaves below 0, as it can where some portfolio has none, is
     reported as 0.
+  - **`MinCvar` certifies its weights:** `Status::Optimal`, or `Inexact`, with the CVaR of
+    the weights as the `Objective`, the simplex method's pivots, and the budget, a target
+    return, the groups and the bounds that bind, each with its price in CVaR per unit.
+    - The residuals are in the weights alone. The tail the linear program ends with gives
+      the CVaR a slope at the weights, and the conditions are those of the least of that
+      slope over the portfolios, with one more: that the tail is the weights' own.
+    - A target return at the highest or the lowest its bounds allow has the price the
+      linear program ends with, which is one of those it can have.
+    - It has no warnings: it estimates no covariance, and a linear program's other optima
+      aren't told.
 
 ### Changed
 

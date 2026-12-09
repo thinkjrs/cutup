@@ -217,6 +217,16 @@ Settled with them, since the code can't leave them open:
   where `allocate` succeeds, and `Uncertified` stays a method of your own.
 - **`Objective::ExpectedReturn`** is what a target volatility maximizes, which the draft's
   list left out.
+- **A linear program's certificate is in the weights alone.** `MinCvar`, `MinMad` and
+  `MinCdar` minimize the most a weighting of some scenarios makes of the portfolio. The
+  weighting the program ends with gives that worst case a slope at the weights, and the
+  residuals are those of the least of that slope over the portfolios, by the program's
+  multipliers of the budget, a target and the groups, with the conditions of the weighting:
+  that it's one, and that it makes all of the worst case at the weights. The scenarios' rows,
+  one a period, aren't in the problem a report checks, which stays the size of the weights.
+- **A target at an end of its range, for those three, has the price the program ends with**
+  in 1.1.0. Pricing it from inside the range, as the variance methods do, waits for 1.1.2's
+  rule for degenerate vertices.
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's

@@ -326,6 +326,11 @@ impl Report {
     /// [`MaxDiversification`](crate::MaxDiversification) they're the conditions of the problem
     /// each solves once it's scaled, the least variance at a numerator of 1, at the weights
     /// before they're scaled to sum to 1.
+    ///
+    /// For [`MinCvar`](crate::MinCvar) they're in the weights alone: the conditions of the
+    /// least, over the portfolios, of the slope the tail gives the CVaR at the weights, with
+    /// the tail's own. A weight of the tail outside its bounds counts as a multiplier of the
+    /// wrong sign, and what the tail makes short of the weights' CVaR as slack.
     #[must_use]
     pub fn kkt(&self) -> Option<Kkt> {
         self.kkt

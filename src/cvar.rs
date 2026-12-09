@@ -67,6 +67,25 @@ mod serde_impl;
 ///   the target return, by the sample mean of the returns.
 /// * [`CutupError::NotConverged`] if the linear program stops early, which only extreme inputs
 ///   should cause.
+///
+/// # Report
+///
+/// A [run](Returns::run)'s report certifies the weights: its objective is their CVaR, and
+/// the budget, a target return, and each group and bound that binds has its
+/// [price](crate::Binding::shadow_price) in CVaR per unit.
+///
+/// ```
+/// use cutup::{Constraint, MinCvar, Returns, Status};
+///
+/// // Two assets that hedge each other, and a third that loses 1% either way.
+/// let data = Returns::new(&[[-0.02, 0.02, -0.01], [0.02, -0.02, -0.01]])?;
+/// let report = data.run(&MinCvar::default().confidence(0.5)).report()?;
+/// assert_eq!(report.status(), Status::Optimal);
+/// // Half in each of the hedge loses nothing, so a unit more to invest adds no CVaR.
+/// assert!(report.objective().unwrap().value().abs() < 1e-15);
+/// assert!(report.shadow_price(&Constraint::Budget).unwrap().abs() < 1e-15);
+/// # Ok::<(), cutup::CutupError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(as = "serde_impl::Wire"))]
 #[non_exhaustive]
