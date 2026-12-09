@@ -222,11 +222,16 @@ impl Allocation for MinCvar {
         // The worst case at the weights is their CVaR on the scaled returns, whose losses
         // the scenarios are. The program minimizes that, so what's reported is one `unit`th
         // of its objective, and each price that much of its multiplier.
-        let losses = form
-            .scenarios
-            .tr_mul(&DVector::from_column_slice(&solved.weights));
-        let value = tail_loss(losses.as_slice().to_vec(), form.weighting.1);
-        let certified = portfolios.certify(&form, &solved, value, (unit, 1.0 / unit), named);
+        let held = DVector::from_column_slice(&solved.weights);
+        let cap = form.weighting.1;
+        let value = tail_loss(form.scenarios.tr_mul(&held).as_slice().to_vec(), cap);
+        // Each loss sums an asset's return times its weight, and a hedge's cancel, so the
+        // CVaR is measured against the same tail of those terms' sizes: the most a weighting
+        // makes of them.
+        let sizes = form.scenarios.abs().tr_mul(&held.abs());
+        let size = tail_loss(sizes.as_slice().to_vec(), cap);
+        let worst = (value, size);
+        let certified = portfolios.certify(&form, &solved, worst, (unit, 1.0 / unit), named);
         let weights = data.weights(solved.weights);
         let certificate = Certificate {
             objective: Objective::Cvar(data.cvar(&weights, self.confidence)?),
@@ -481,6 +486,91 @@ mod tests {
         let slope = (cvar(target, cap - step) - cvar(target, cap + step)) / (2.0 * step);
         assert!(slope > 1e-3, "{slope}");
         assert!((priced - slope).abs() < 1e-7 * slope, "{priced} {slope}");
+    }
+
+    #[test]
+    fn a_report_certifies_a_hedge_whose_cvar_is_only_its_rounding() {
+        // B moves `ratio` times as far as A, the other way, so the two in that ratio lose
+        // nothing in any period but what rounding leaves them: a CVaR near 1e-18, of returns
+        // near 1e-2. The tail makes as little of them, and what the two differ by is measured
+        // against the terms they sum, not against the nothing those come to. C loses 1%
+        // whatever happens, and is left out.
+        let moves = [
+            0.013, -0.021, 0.008, -0.004, 0.017, -0.011, 0.006, -0.019, 0.002, 0.009, -0.007, 0.015,
+        ];
+        for ratio in [1.5, 0.7, 2.5] {
+            let returns = DMatrix::from_fn(12, 3, |t, i| match i {
+                0 => moves[t],
+                1 => -ratio * moves[t],
+                _ => -0.01,
+            });
+            let data = Returns::returns_matrix(returns).unwrap();
+            for beta in [0.5, 0.8, 0.9] {
+                let method = MinCvar::default().confidence(beta);
+                let report = data.run(&method).report().unwrap();
+                let what = format!("{ratio} {beta} {report:?}");
+                assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+                assert!(residual(&report) <= 1e-12, "{what}");
+                assert!(report.objective().unwrap().value().abs() < 1e-15, "{what}");
+                assert_eq!(report.weights()[2], 0.0, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_report_certifies_a_hedge_that_s_every_asset() {
+        // B moves one and a half times as far as A, the other way, and there's nothing
+        // else: 0.6 of A and 0.4 of B lose nothing. The slope the tail gives the CVaR is
+        // then nothing but the rounding of the returns it sums, in each asset, and is
+        // measured against those, not against itself.
+        let moves = [
+            0.013, -0.021, 0.008, -0.004, 0.017, -0.011, 0.006, -0.019, 0.002, 0.009, -0.007, 0.015,
+        ];
+        let returns = DMatrix::from_fn(12, 2, |t, i| [moves[t], -1.5 * moves[t]][i]);
+        let data = Returns::returns_matrix(returns).unwrap();
+        for beta in [0.5, 0.8, 0.9] {
+            let report = data
+                .run(&MinCvar::default().confidence(beta))
+                .report()
+                .unwrap();
+            let what = format!("{beta} {report:?}");
+            assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+            assert!(residual(&report) <= 1e-12, "{what}");
+            assert!(report.objective().unwrap().value().abs() < 1e-15, "{what}");
+            let weights = report.weights();
+            assert!((weights[0] - 0.6).abs() < 1e-12, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_report_certifies_a_worst_loss_of_nothing() {
+        // Whole percents. A third in B and two thirds in C lose nothing in the fifth period,
+        // where neither moves, and nothing in the last, where B's 2% and C's 1% cancel to
+        // what rounding leaves of them. Those are their worst, so the CVaR is that rounding,
+        // and a tail on the fifth period makes nothing at all of terms that are nothing: the
+        // two are measured against the terms the worst periods sum, near 1e-2.
+        let data = Returns::returns_matrix(dmatrix![
+            -0.01,  0.00,  0.02;
+             0.01, -0.02,  0.02;
+            -0.01,  0.02,  0.01;
+             0.03,  0.02,  0.01;
+            -0.01,  0.00,  0.00;
+             0.02, -0.01,  0.01;
+             0.03,  0.00,  0.01;
+             0.01,  0.03,  0.02;
+            -0.01,  0.00,  0.02;
+            -0.01,  0.02, -0.01
+        ])
+        .unwrap();
+        for beta in [0.9, 0.95] {
+            let method = MinCvar::default().confidence(beta);
+            let report = data.run(&method).report().unwrap();
+            let what = format!("{beta} {report:?}");
+            assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+            assert!(residual(&report) <= 1e-12, "{what}");
+            assert!(report.objective().unwrap().value().abs() < 1e-15, "{what}");
+            assert_eq!(report.weights()[0], 0.0, "{what}");
+        }
     }
 
     #[test]

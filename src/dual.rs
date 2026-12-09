@@ -214,6 +214,13 @@ impl Portfolios {
     /// Then any other portfolio's worst case is at least `gᵀ` of it, which is at least `gᵀw`.
     /// The scenarios' own rows, one a period, never come into it.
     ///
+    /// What `gᵀw` is short of `value` by, or past it, is measured against `size`, the
+    /// method's measure of the worst case's terms: the same worst case of each scenario's
+    /// `Σᵢ |dᵢwᵢ|`. A hedge's scenarios cancel, in `value` and in `g` alike, to far less than
+    /// their terms, or to nothing but their rounding, which is no size to measure that
+    /// rounding against. The slope's own conditions are measured against the terms each
+    /// entry of `g` sums, by [`certificate::certify_among`], for the same reason.
+    ///
     /// The objective reported is `scale` times the program's, which is in the scenarios'
     /// units, `unit` times the data's. A target's row is in those units too, so its price is
     /// `unit` times what the scale alone would make it.
@@ -221,26 +228,28 @@ impl Portfolios {
         &self,
         form: &Scenarios,
         solved: &MinMax,
-        value: f64,
+        (value, size): (f64, f64),
         (unit, scale): (f64, f64),
         named: Named<'_>,
     ) -> Certified {
         let weights = DVector::from_column_slice(&solved.weights);
         let slope = &form.scenarios * &solved.weighting;
+        // The terms `g` sums, before any cancel, which the slope is measured against.
+        let terms = form.scenarios.abs() * solved.weighting.abs();
         let support = Support {
             weighting: solved.weighting.as_slice(),
             within: form.weighting,
             summing: form.budget,
             value,
             linear: slope.dot(&weights),
-            size: slope.abs().dot(&weights.abs()).max(value.abs()),
+            size,
         };
         let solve = Solve {
             problem: Problem::new(Objective::linear(slope), self.problem(unit).constraints),
             weights,
             multipliers: solved.multipliers.clone(),
         };
-        let mut certified = certificate::certify(&solve, named, scale);
+        let mut certified = certificate::certify_among(&solve, named, scale, Some(&terms));
         certified.kkt = kkt::with_support(certified.kkt, &support);
         for binding in &mut certified.binding {
             if matches!(binding.constraint(), Constraint::TargetReturn) {
@@ -423,13 +432,15 @@ mod tests {
         let weights = DVector::from_column_slice(&solved.weights);
         let losses = form.scenarios.tr_mul(&weights);
         let value = crate::measures::tail::tail_loss(losses.as_slice().to_vec(), cap);
+        let sizes = form.scenarios.abs().tr_mul(&weights.abs());
+        let size = crate::measures::tail::tail_loss(sizes.as_slice().to_vec(), cap);
         let named = Named {
             labels: data.labels(),
             bounds: None,
         };
         let kkt = |solved: &MinMax| {
             portfolios
-                .certify(&form, solved, value, (unit, 1.0 / unit), named)
+                .certify(&form, solved, (value, size), (unit, 1.0 / unit), named)
                 .kkt
         };
         let sound = kkt(&solved);

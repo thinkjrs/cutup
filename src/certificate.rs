@@ -78,13 +78,24 @@ pub(crate) struct Certified {
 /// budget and then a target, the turnover cap, the groups in the order they were added, and
 /// the assets' bounds in column order. A constraint whose two limits are equal binds at both.
 pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> Certified {
+    certify_among(solve, named, scale, None)
+}
+
+/// [`certify`], for a linear cost each of whose entries is a sum of `terms` in size, which
+/// its residuals are measured against: see [`kkt::standing_among`].
+pub(crate) fn certify_among(
+    solve: &Solve,
+    named: Named<'_>,
+    scale: f64,
+    terms: Option<&DVector<f64>>,
+) -> Certified {
     let Solve {
         problem,
         weights,
         multipliers,
     } = solve;
     let constraints = &problem.constraints;
-    let standing = kkt::standing(problem, weights, multipliers);
+    let standing = kkt::standing_among(problem, weights, multipliers, terms);
     let size = scale.abs();
     let n = weights.len();
 

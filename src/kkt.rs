@@ -64,6 +64,19 @@ pub(crate) fn residuals(problem: &Problem, x: &DVector<f64>, multipliers: &Multi
 /// A number that isn't one, in `x` or in a multiplier, leaves a residual that isn't finite,
 /// which is never within the tolerance.
 pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multipliers) -> Standing {
+    standing_among(problem, x, multipliers, None)
+}
+
+/// [`standing`], for a linear cost each of whose entries is itself a sum, of `terms` in
+/// size. Where that sum cancels, as a hedge's scenarios do, the cost is far less than its
+/// terms, or nothing but their rounding, and the slope is measured against the terms: the
+/// cost is no size to measure its own rounding against.
+pub(crate) fn standing_among(
+    problem: &Problem,
+    x: &DVector<f64>,
+    multipliers: &Multipliers,
+    terms: Option<&DVector<f64>>,
+) -> Standing {
     let Objective {
         quadratic,
         linear,
@@ -144,9 +157,10 @@ pub(crate) fn standing(problem: &Problem, x: &DVector<f64>, multipliers: &Multip
     // The slope of the smooth terms, and what the multipliers push against it. Rounding in
     // the multipliers reaches every component, so each is measured against the slope's
     // largest terms, not its own.
+    let linear_terms = terms.cloned().unwrap_or_else(|| linear.abs());
     let (smooth, smooth_terms) = match quadratic {
-        Some(q) => (q * x + linear, q.abs() * &x_abs + linear.abs()),
-        None => (linear.clone(), linear.abs()),
+        Some(q) => (q * x + linear, q.abs() * &x_abs + linear_terms),
+        None => (linear.clone(), linear_terms),
     };
     let pushed = e * lambda + &rows.a * &mu;
     let pushed_terms = e.abs() * lambda.abs() + rows.a.abs() * mu.abs();
@@ -509,6 +523,39 @@ mod tests {
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn a_cost_that_s_a_sum_is_measured_against_its_terms() {
+        // A cost of 2⁻⁶⁰ on each of two variables that share a budget, where each is what's
+        // left of terms of 1 and of 4: with nothing pushing back, the first is all of its
+        // slope, and a part in 4·2⁶⁰ of the largest of the terms.
+        let tiny = 2f64.powi(-60);
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: DMatrix::from_element(2, 1, 1.0),
+                b: dvector![1.0],
+                origins: vec![Origin::Budget],
+            },
+            ..Constraints::bounds(dvector![0.0, 0.0], dvector![1.0, 1.0])
+        };
+        let problem = Problem::new(Objective::linear(dvector![tiny, tiny]), constraints);
+        let x = dvector![0.5, 0.5];
+        let none = Multipliers {
+            equalities: dvector![0.0],
+            rows: dvector![],
+            turnover: None,
+        };
+        assert_eq!(standing(&problem, &x, &none).kkt.stationarity, 1.0);
+        let terms = dvector![1.0, 4.0];
+        let among = standing_among(&problem, &x, &none, Some(&terms));
+        assert_eq!(among.kkt.stationarity, tiny / 4.0);
+        // With a quadratic too, the terms stand in for the cost's among its own.
+        let mut curved = problem.clone();
+        curved.objective.quadratic = Some(DMatrix::identity(2, 2));
+        let among = standing_among(&curved, &x, &none, Some(&terms));
+        assert_eq!(among.kkt.stationarity, (0.5 + tiny) / 4.5);
+        assert_eq!(standing(&curved, &x, &none).kkt.stationarity, 1.0);
+    }
 
     #[test]
     fn a_support_s_conditions_each_have_their_residual() {
