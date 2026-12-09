@@ -209,11 +209,17 @@ pub(crate) struct Ratio {
 impl Ratio {
     /// What a report says of these weights: the ratio, `unit` times `aᵀw / sqrt(wᵀΣw)` for
     /// an `a` that was divided by it, the residuals of the scaled problem's optimality
-    /// conditions, and whether other weights reach the same ratio. At `y` the numerator is 1,
-    /// so the ratio is one over the root of the variance `yᵀΣy`. That's summed [in doubled
-    /// precision](variance::at): long-short, `y` is levered along whatever has the least
-    /// variance, and summed plainly a ratio came out wrong in its fifth digit beside
-    /// residuals near 1e-16, which are measured against the same terms.
+    /// conditions, and whether other weights reach the same ratio.
+    ///
+    /// The ratio is the one of the weights `w` themselves, which are `y` divided by its sum
+    /// and rounded: where long and short positions nearly cancel in `aᵀw`, that rounding
+    /// moves the ratio in its ninth digit, and a report states what the weights it's of
+    /// reach. Both the numerator and the variance are summed [in doubled
+    /// precision](variance::at): long-short, the weights are levered along whatever has the
+    /// least variance, and summed plainly a ratio came out wrong in its fifth digit beside
+    /// residuals near 1e-16, which are measured against the same terms. Weights whose
+    /// variance is past `f64::MAX` leave the ratio to `y`, where the numerator is 1 and the
+    /// ratio one over the root of the variance `yᵀΣy`.
     ///
     /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
     /// for each unit of `y`, and what a limit on `w` is worth in the ratio isn't one of them.
@@ -232,9 +238,16 @@ impl Ratio {
         let certified = certify(&self.solve, named, 2.0);
         let form = self.solve.problem.objective.quadratic.as_ref();
         let form = form.expect("the scaled problem is a least variance");
-        let variance = variance::at(form, &self.solve.weights);
+        let a = self.solve.problem.constraints.equalities.e.column(0);
+        let w = DVector::from_column_slice(&self.weights);
+        let variance = variance::at(form, &w);
+        let ratio = if variance.is_finite() {
+            unit * variance::along(&a.into_owned(), &w) / variance.sqrt()
+        } else {
+            unit / variance::at(form, &self.solve.weights).sqrt()
+        };
         Certificate {
-            objective: objective(unit / variance.sqrt()),
+            objective: objective(ratio),
             steps,
             kkt: certified.kkt,
             binding: Vec::new(),
@@ -353,6 +366,48 @@ mod tests {
     use crate::WeightBounds;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn a_ratio_is_its_weights_own_unless_their_variance_is_past_the_largest_number() {
+        // Two uncorrelated assets of variance 1, each with a numerator of 1 a unit of
+        // weight, and the scaled problem's optimum, a half of each.
+        let ratio = |weights: &[f64]| {
+            let constraints = Constraints {
+                equalities: Equalities {
+                    e: DMatrix::from_element(2, 1, 1.0),
+                    b: DVector::from_element(1, 1.0),
+                    origins: vec![Origin::Formulation],
+                },
+                ..Constraints::none(2)
+            };
+            let solve = Solve {
+                problem: variance::least(&DMatrix::identity(2, 2), constraints),
+                weights: DVector::from_element(2, 0.5),
+                multipliers: Multipliers {
+                    equalities: DVector::from_element(1, 0.5),
+                    rows: DVector::zeros(0),
+                    turnover: None,
+                },
+            };
+            let ratio = Ratio {
+                weights: weights.to_vec(),
+                solve,
+            };
+            let data = Returns::new(&[[0.0; 2]; 3]).unwrap();
+            let unit = (Objective::SharpeRatio as fn(f64) -> Objective, 3.0);
+            let covariance = CovarianceConfig::default();
+            ratio
+                .certificate(&data, &covariance, Steps::default(), unit)
+                .objective
+        };
+        // Weights of 1 and 3 reach 4 over the root of 10, in units of 3.
+        let own = Objective::SharpeRatio(3.0 * 4.0 / 10f64.sqrt());
+        assert_eq!(ratio(&[1.0, 3.0]), own);
+        // The variance of weights of 1e200 is past the largest number, and the ratio is the
+        // scaled problem's: one over the root of a half, in units of 3.
+        let scaled = Objective::SharpeRatio(3.0 / 0.5f64.sqrt());
+        assert_eq!(ratio(&[1e200, 1e200]), scaled);
+    }
 
     /// Bounds `lower ≤ w ≤ upper` with no groups, for [`within_bounds`].
     fn plain(lower: &[f64], upper: &[f64]) -> active_set::Bounds {

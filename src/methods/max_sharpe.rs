@@ -1091,6 +1091,45 @@ mod tests {
     }
 
     #[test]
+    fn test_max_sharpe_reports_the_ratio_its_weights_reach_between_nearly_equal_returns() {
+        // Two assets of variance 1 correlated at ρ = 1 − δ for δ = 4ε, the first expected to
+        // return a part in 2e7 more than the second: long the first and short the second,
+        // many times over.
+        let delta = 4.0 * f64::EPSILON;
+        let rho = 1.0 - delta;
+        let second = 0.0237;
+        let first = second * (1.0 + 4.2146848510894035e-8);
+        let allocator = Returns::new(&[[0.0; 2]; 2]).unwrap();
+        let covariance = CovarianceConfig::matrix(&[[1.0, rho], [rho, 1.0]]).unwrap();
+        let method = MaxSharpe::default()
+            .covariance(covariance)
+            .expected_returns([first, second])
+            .allow_short();
+        let report = allocator.run(&method).report().unwrap();
+        let Some(crate::Objective::SharpeRatio(reported)) = report.objective() else {
+            panic!("{report:?}");
+        };
+        // What the weights reach, with nothing that cancels. They sum to `total`, exactly,
+        // as two of opposite signs within a factor of 2 do. The numerator is the second's
+        // return on that and the difference of the two, exact too, on the first's weight.
+        // The variance is total² − 2δw₁w₂, and w₁w₂ is below 0.
+        let weights = report.weights();
+        let (long, short) = (weights.as_slice()[0], weights.as_slice()[1]);
+        assert!(long > 1e3 && short < -1e3, "{long} {short}");
+        let total = long + short;
+        let numerator = second * total + (first - second) * long;
+        let variance = total * total - 2.0 * delta * long * short;
+        let reached = numerator / variance.sqrt();
+        // Stated at the scaled problem's weights it was 2.2e-9 of the ratio away: the
+        // weights are those divided by their sum, and the rounding of that moves a numerator
+        // that nearly cancels.
+        assert!(
+            (reported - reached).abs() < 1e-13 * reached,
+            "{reported} {reached}"
+        );
+    }
+
+    #[test]
     fn test_max_sharpe_reports_warn_of_several_optima_and_of_too_few_periods() {
         // Two assets with the same returns, expected to return the same: long one and short
         // the other changes nothing, so the weights, a half each, are one of several.

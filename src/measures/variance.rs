@@ -50,6 +50,21 @@ pub(crate) fn at(cov: &DMatrix<f64>, x: &DVector<f64>) -> f64 {
     }
 }
 
+/// `aᵀx` summed in doubled precision, as [`at`] sums a variance: the numerator of a ratio a
+/// report states, which cancels where long and short positions have nearly the same `a`. One
+/// with a term or a sum past `f64::MAX` is the plain sum.
+pub(crate) fn along(a: &DVector<f64>, x: &DVector<f64>) -> f64 {
+    let (mut sum, mut lost) = (0.0, 0.0);
+    for (&a, &x) in a.iter().zip(x.iter()) {
+        let (term, error) = two_product(a, x);
+        let (total, rounding) = two_sum(sum, term);
+        sum = total;
+        lost += rounding + error;
+    }
+    let along = sum + lost;
+    if along.is_finite() { along } else { a.dot(x) }
+}
+
 /// `a + b` rounded, and what the rounding lost: the two sum to `a + b` exactly, unless the
 /// sum overflows.
 fn two_sum(a: f64, b: f64) -> (f64, f64) {
@@ -167,6 +182,27 @@ mod tests {
         let x = dvector![pow2(50), -pow2(50), 1.0 + pow2(-30), pow2(30)];
         assert_eq!(x.dot(&(&cov * &x)), 0.0);
         assert_eq!(at(&cov, &x), 1.0 + pow2(-29));
+    }
+
+    #[test]
+    fn a_numerator_keeps_what_its_products_and_its_sum_round_off() {
+        // In range, it's the plain sum.
+        assert_eq!(along(&dvector![0.5, 0.25], &dvector![2.0, -8.0]), -1.0);
+        // (1 + 2⁻³⁰)² is 1 + 2⁻²⁹ + 2⁻⁶⁰, whose last term a product rounds off, and less
+        // 1 + 2⁻²⁹ that's all there is.
+        let (a, x) = (
+            dvector![1.0 + pow2(-30), -1.0],
+            dvector![1.0 + pow2(-30), 1.0 + pow2(-29)],
+        );
+        assert_eq!(a.dot(&x), 0.0);
+        assert_eq!(along(&a, &x), pow2(-60));
+        // 2⁶⁰ + 1 is 2⁶⁰, so summed plainly the 1 is gone before the 2⁶⁰ is taken back out.
+        let (a, x) = (dvector![1.0, 0.5, 1.0], dvector![pow2(60), 2.0, -pow2(60)]);
+        assert_eq!(a.dot(&x), 0.0);
+        assert_eq!(along(&a, &x), 1.0);
+        // Past the largest number there's no rounding to recover.
+        let (a, x) = (dvector![f64::MAX, f64::MAX], dvector![2.0, 2.0]);
+        assert_eq!(along(&a, &x), f64::INFINITY);
     }
 
     #[test]
