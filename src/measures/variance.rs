@@ -29,7 +29,8 @@ pub(crate) fn least(cov: &DMatrix<f64>, constraints: Constraints) -> Problem {
 /// but slow on one without the instruction, which a report can afford and a solver's steps
 /// can't.
 ///
-/// A variance past `f64::MAX` has no rounding to recover, and is the plain sum.
+/// A variance with a term, or a sum of them on the way, past `f64::MAX` has no rounding to
+/// recover, and is the plain sum, even where the variance itself is in range.
 pub(crate) fn at(cov: &DMatrix<f64>, x: &DVector<f64>) -> f64 {
     let (mut sum, mut lost) = (0.0, 0.0);
     for (j, column) in cov.column_iter().enumerate() {
@@ -153,12 +154,19 @@ mod tests {
         assert_eq!(x.dot(&(&cov * &x)), 0.0);
         assert_eq!(at(&cov, &x), 1.0);
         // A long and a short position of 2⁵⁰ in two assets correlated at 1 − 2⁻⁴⁰, beside one
-        // of 1 + 2⁻³⁰ in a third: 2¹⁰¹ less 2¹⁰¹(1 − 2⁻⁴⁰), which is 2⁶¹, and
-        // 1 + 2⁻²⁹ + 2⁻⁶⁰.
+        // of 1 + 2⁻³⁰ in a third and one of 2³⁰ in a fourth, of variance −2: 2¹⁰¹ less
+        // 2¹⁰¹(1 − 2⁻⁴⁰), which is 2⁶¹, then 1 + 2⁻²⁹ + 2⁻⁶⁰, which is below an ulp of 2⁶¹,
+        // less 2⁶¹. Summed plainly, the third's is gone before the fourth's leaves room for it.
         let rho = 1.0 - pow2(-40);
-        let cov = dmatrix![1.0, rho, 0.0; rho, 1.0, 0.0; 0.0, 0.0, 1.0];
-        let x = dvector![pow2(50), -pow2(50), 1.0 + pow2(-30)];
-        assert_eq!(at(&cov, &x), pow2(61) + 1.0 + pow2(-29));
+        let cov = dmatrix![
+            1.0, rho, 0.0, 0.0;
+            rho, 1.0, 0.0, 0.0;
+            0.0, 0.0, 1.0, 0.0;
+            0.0, 0.0, 0.0, -2.0
+        ];
+        let x = dvector![pow2(50), -pow2(50), 1.0 + pow2(-30), pow2(30)];
+        assert_eq!(x.dot(&(&cov * &x)), 0.0);
+        assert_eq!(at(&cov, &x), 1.0 + pow2(-29));
     }
 
     #[test]
