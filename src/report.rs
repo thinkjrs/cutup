@@ -329,8 +329,11 @@ impl Report {
     ///
     /// For [`MinCvar`](crate::MinCvar) they're in the weights alone: the conditions of the
     /// least, over the portfolios, of the slope the tail gives the CVaR at the weights, with
-    /// the tail's own. A weight of the tail outside its bounds counts as a multiplier of the
-    /// wrong sign, and what the tail makes short of the weights' CVaR as slack.
+    /// the tail's own. What the tail's weights are off summing to 1 by counts in stationarity.
+    /// A weight of the tail outside its bounds counts as a multiplier of the wrong sign, and
+    /// so does what the tail makes past the weights' CVaR. What it makes short of that CVaR
+    /// counts as slack. Both of those are measured against the terms the worst periods sum,
+    /// which a hedge's CVaR is far less than.
     #[must_use]
     pub fn kkt(&self) -> Option<Kkt> {
         self.kkt
@@ -600,8 +603,10 @@ impl Binding {
     /// - **For an equality,** the budget or a target, the change in the objective per unit
     ///   the target rises, with its sign. A target return at the highest or the lowest its
     ///   bounds allow can move one way only, and its price is the change per unit from inside
-    ///   that range. With transaction costs a target return is a floor on the return net of
-    ///   them, and binds only where the net return is at it.
+    ///   that range. For [`MinCvar`](crate::MinCvar) it's the price the linear program ends
+    ///   with there, which is one of those it can have. With transaction costs a target
+    ///   return is a floor on the return net of them, and binds only where the net return is
+    ///   at it.
     ///
     /// Some optima have more than one set of prices: a vertex that more constraints hold than
     /// it takes, or weights that costs hold where they are. A price is then one of those its
