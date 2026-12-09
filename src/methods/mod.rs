@@ -212,7 +212,7 @@ impl Ratio {
     /// conditions, and whether other weights reach the same ratio. At `y` the numerator is 1,
     /// so the ratio is one over the root of the variance `yᵀΣy`. That's summed [in doubled
     /// precision](variance::at): long-short, `y` is levered along whatever has the least
-    /// variance, and summed plainly a ratio came out wrong in its fourth digit beside
+    /// variance, and summed plainly a ratio came out wrong in its fifth digit beside
     /// residuals near 1e-16, which are measured against the same terms.
     ///
     /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
