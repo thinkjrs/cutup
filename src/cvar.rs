@@ -1,9 +1,13 @@
 //! Conditional value at risk: measuring it, and the long-only portfolio that minimizes it.
 
+use crate::certificate::Named;
 use crate::dual::{Portfolios, unit_scale};
-use crate::measures::{self, tail::tail_weight};
+use crate::measures::tail::{tail_loss, tail_weight};
+use crate::measures::{self, Scenarios};
+use crate::report::{Certificate, Objective};
 use crate::solver::Steps;
-use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
+use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
+use nalgebra::DVector;
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -178,14 +182,56 @@ impl Allocation for MinCvar {
     /// gives a maximization over `z` and that dual's multipliers, one row per asset, whose
     /// multipliers are the weights.
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+        let (portfolios, form, unit) = self.program(data, &mut Steps::default())?;
+        let (weights, _) = portfolios.min_max(&form, unit)?;
+        Ok(data.weights(weights))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let mut steps = Steps::default();
+        let (portfolios, form, unit) = self.program(data, &mut steps)?;
+        let solved = portfolios.solved(&form, unit, &mut steps)?;
+        let labels = data.labels();
+        // After the solve, which finds whatever is wrong with the bounds first.
+        let names = self.bounds.names(labels)?;
+        let named = Named {
+            labels,
+            bounds: Some(&names),
+        };
+        // The worst case at the weights is their CVaR on the scaled returns, whose losses
+        // the scenarios are. The program minimizes that, so what's reported is one `unit`th
+        // of its objective, and each price that much of its multiplier.
+        let losses = form
+            .scenarios
+            .tr_mul(&DVector::from_column_slice(&solved.weights));
+        let value = tail_loss(losses.as_slice().to_vec(), form.weighting.1);
+        let certified = portfolios.certify(&form, &solved, value, (unit, 1.0 / unit), named);
+        let weights = data.weights(solved.weights);
+        let certificate = Certificate {
+            objective: Objective::Cvar(data.cvar(&weights, self.confidence)?),
+            steps,
+            warnings: Vec::new(),
+            kkt: certified.kkt,
+            binding: certified.binding,
+        };
+        Ok(Solution::certified(weights, certificate))
+    }
+}
+
+impl MinCvar {
+    /// The portfolios to choose from, CVaR's min-max form on the returns scaled, and the
+    /// power of two they're scaled by. The programs that check the portfolios count their
+    /// pivots in `steps`.
+    fn program(
+        &self,
+        data: &Returns,
+        steps: &mut Steps,
+    ) -> Result<(Portfolios, Scenarios, f64), CutupError> {
         let returns = &data.returns;
         let cap = tail_weight(self.confidence, returns.nrows())?;
-        let portfolios = Portfolios::new(
-            data,
-            &self.bounds,
-            self.target_return,
-            &mut Steps::default(),
-        )?;
+        let portfolios = Portfolios::new(data, &self.bounds, self.target_return, steps)?;
         // CVaR scales with the returns, and its minimizer doesn't change, so the program is
         // solved on returns scaled to at most 1 in size: next to the bounds and the budget's
         // entries, which don't scale, returns near 1e100 or 1e-100 leave the simplex method's
@@ -193,8 +239,7 @@ impl Allocation for MinCvar {
         let unit = unit_scale(returns.amax());
         let returns = &(returns * unit);
         let form = measures::cvar::scenarios(returns, cap);
-        let (weights, _) = portfolios.min_max(&form, unit)?;
-        Ok(data.weights(weights))
+        Ok((portfolios, form, unit))
     }
 }
 
@@ -260,6 +305,163 @@ mod tests {
              0.001,  0.002, -0.004
         ])
         .unwrap()
+    }
+
+    /// The largest of a report's residuals.
+    fn residual(report: &crate::Report) -> f64 {
+        let kkt = report.kkt().unwrap();
+        [kkt.stationarity(), kkt.dual(), kkt.complementarity()]
+            .into_iter()
+            .fold(kkt.primal(), f64::max)
+    }
+
+    #[test]
+    fn a_report_certifies_the_weights_on_every_dataset() {
+        let mut reports = 0;
+        for (name, data) in crate::test_support::datasets() {
+            let n = data.labels().len();
+            let mean = data.returns.row_mean().sum() / n as f64;
+            for beta in [0.5, 0.9, 0.95] {
+                let plain = MinCvar::default().confidence(beta);
+                let grouped = WeightBounds::default().group([0, 1], 0.1, 0.4);
+                let mut methods = vec![plain.clone()];
+                if n >= 3 {
+                    methods.push(plain.clone().bounds(WeightBounds::uniform(0.02, 0.6)));
+                    methods.push(plain.clone().bounds(grouped.clone().group([2], 0.3, 1.0)));
+                    methods.push(plain.clone().target_return(mean));
+                    methods.push(plain.clone().bounds(grouped).target_return(mean));
+                }
+                for method in methods {
+                    // Some of these bounds leave a dataset no portfolio.
+                    let Ok(weights) = data.allocate(&method) else {
+                        continue;
+                    };
+                    let report = data.run(&method).report().unwrap();
+                    let what = format!("{name} {method:?}");
+                    assert_eq!(report.weights(), &weights, "{what}");
+                    assert_eq!(report.status(), crate::Status::Optimal, "{what} {report:?}");
+                    assert!(residual(&report) <= 1e-12, "{what} {report:?}");
+                    let cvar = data.cvar(&weights, beta).unwrap();
+                    assert_eq!(report.objective(), Some(Objective::Cvar(cvar)), "{what}");
+                    assert_eq!(report.warnings(), [], "{what}");
+                    let iterations = report.iterations().unwrap();
+                    assert!(iterations.simplex() > 0, "{what}");
+                    assert_eq!((iterations.active_set(), iterations.newton()), (0, 0));
+                    reports += 1;
+                }
+            }
+        }
+        assert!(reports > 60, "{reports}");
+    }
+
+    #[test]
+    fn a_report_prices_a_hedge_s_budget_and_its_group_s_cap() {
+        // `groups_hold_a_hedge_at_their_limits`'s: CVaR is 0.02|A − B| + 0.01C, least at
+        // A = B, where it's 0.01 of what the two leave of the budget. So a unit of budget is
+        // worth 0.01, and a unit more of A, which B matches, takes 0.02 off.
+        let data = Returns::returns_matrix(dmatrix![
+            -0.02,  0.02, -0.01;
+             0.02, -0.02, -0.01
+        ])
+        .unwrap();
+        let bounds = WeightBounds::default().group(["0"], 0.0, 0.2);
+        let method = MinCvar::default().confidence(0.5).bounds(bounds);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let Some(Objective::Cvar(cvar)) = report.objective() else {
+            panic!("{report:?}");
+        };
+        assert!((cvar - 0.006).abs() < 1e-15, "{cvar}");
+        let cap = crate::Constraint::Group {
+            name: "0".into(),
+            side: crate::Side::Upper,
+        };
+        let prices: Vec<_> = report
+            .binding()
+            .iter()
+            .map(|binding| (binding.constraint().clone(), binding.shadow_price()))
+            .collect();
+        assert_eq!(prices.len(), 2, "{prices:?}");
+        assert_eq!(prices[0].0, crate::Constraint::Budget);
+        assert!((prices[0].1 - 0.01).abs() < 1e-15, "{prices:?}");
+        assert_eq!(prices[1].0, cap);
+        assert!((prices[1].1 - 0.02).abs() < 1e-15, "{prices:?}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_the_cvar_s_worth_of_each_limit() {
+        // CVaR doubles with the portfolio, so the least of it is what its limits are worth
+        // at their prices: the budget's and the target's, each floor's, and less each
+        // cap's. On returns that the program scales by 8, with every kind of limit binding.
+        let data = Returns::returns_matrix(crate::test_support::factor_returns(6, 40, 3)).unwrap();
+        assert_eq!(unit_scale(data.returns.amax()), 8.0);
+        let target = data.returns.row_mean().sum() / 6.0;
+        let bounds = WeightBounds::uniform(0.1, 0.25)
+            .group([0, 1], 0.0, 0.3)
+            .group([2, 3], 0.4, 1.0);
+        let method = MinCvar::default()
+            .confidence(0.8)
+            .bounds(bounds)
+            .target_return(target);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let mut kinds = [false; 6];
+        let mut worth = 0.0;
+        for binding in report.binding() {
+            let price = binding.shadow_price();
+            let (kind, limit) = match binding.constraint() {
+                crate::Constraint::Budget => (0, 1.0),
+                crate::Constraint::TargetReturn => (1, target),
+                crate::Constraint::Bound { side, .. } => match side {
+                    crate::Side::Lower => (2, 0.1),
+                    crate::Side::Upper => (3, -0.25),
+                },
+                crate::Constraint::Group { name, side } => match (name.as_str(), side) {
+                    ("0 + 1", crate::Side::Upper) => (4, -0.3),
+                    ("2 + 3", crate::Side::Lower) => (5, 0.4),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            assert!(price.abs() > 1e-4, "{binding:?}");
+            kinds[kind] = true;
+            worth += price * limit;
+        }
+        assert_eq!(kinds, [true; 6], "{report:?}");
+        let cvar = report.objective().unwrap().value();
+        assert!(cvar > 1e-3, "{cvar}");
+        assert!((worth - cvar).abs() < 1e-12 * cvar, "{worth} {cvar}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_what_a_little_more_of_a_limit_changes() {
+        // Between two portfolios' worth of constraints the least CVaR is linear in a limit,
+        // and its slope is the price: a target's what a unit more of it adds, and a cap's
+        // what a unit more of it takes off.
+        let data = allocator();
+        let least = |target: f64, cap: f64| {
+            let bounds = WeightBounds::default().group([0, 1], 0.0, cap);
+            let method = MinCvar::default().bounds(bounds).target_return(target);
+            data.run(&method).report().unwrap()
+        };
+        let cvar = |target: f64, cap: f64| least(target, cap).objective().unwrap().value();
+        let (target, cap, step) = (0.0009, 0.6, 1e-6);
+        let report = least(target, cap);
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let name = crate::Constraint::Group {
+            name: "0 + 1".into(),
+            side: crate::Side::Upper,
+        };
+        let priced = report
+            .shadow_price(&crate::Constraint::TargetReturn)
+            .unwrap();
+        let slope = (cvar(target + step, cap) - cvar(target - step, cap)) / (2.0 * step);
+        assert!(slope > 1.0, "{slope}");
+        assert!((priced - slope).abs() < 1e-7 * slope, "{priced} {slope}");
+        let priced = report.shadow_price(&name).unwrap();
+        let slope = (cvar(target, cap - step) - cvar(target, cap + step)) / (2.0 * step);
+        assert!(slope > 1e-3, "{slope}");
+        assert!((priced - slope).abs() < 1e-7 * slope, "{priced} {slope}");
     }
 
     #[test]

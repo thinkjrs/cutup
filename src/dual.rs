@@ -14,16 +14,19 @@
 //! optimum. A group limit the bounds already meet has no multiplier. That program has a row
 //! per asset rather than per scenario, and a row more if the weighting must sum to 1.
 
+use crate::certificate::{self, Certified, Named, Solve};
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
+use crate::kkt::{self, Support};
 use crate::measures::Scenarios;
 use crate::methods::within_bounds;
-use crate::problem::{Constraints, Equalities, Objective, Origin, Problem};
+use crate::problem::{Constraints, Equalities, Multipliers, Objective, Origin, Problem};
+use crate::report::Binding;
 use crate::solver::Steps;
 use crate::solver::active_set;
 #[cfg(test)]
 use crate::solver::cuts::Master;
 use crate::solver::simplex::{self, Outcome, Start};
-use crate::{CutupError, Returns, WeightBounds, constraints};
+use crate::{Constraint, CutupError, Returns, WeightBounds, constraints};
 use nalgebra::{DMatrix, DVector};
 
 /// The portfolios a min-max method chooses from: within its bounds and groups, with its
@@ -94,6 +97,23 @@ impl Portfolios {
         form: &Scenarios,
         unit: f64,
     ) -> Result<(Vec<f64>, f64), CutupError> {
+        let solved = self.solved(form, unit, &mut Steps::default())?;
+        Ok((solved.weights, solved.worst))
+    }
+
+    /// [`Portfolios::min_max`]'s portfolio and its worst case, with what the program ends
+    /// with for a report to certify them by: the weighting `z`, and the multipliers of the
+    /// budget, any target and the groups. The program's pivots count in `steps`.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Portfolios::min_max`].
+    pub(crate) fn solved(
+        &self,
+        form: &Scenarios,
+        unit: f64,
+        steps: &mut Steps,
+    ) -> Result<MinMax, CutupError> {
         let Scenarios {
             scenarios,
             weighting,
@@ -111,10 +131,11 @@ impl Portfolios {
             dual.push(scenario.iter().copied(), 1.0, 0.0, *weighting);
         }
         let free = (f64::NEG_INFINITY, f64::INFINITY);
-        dual.push(std::iter::repeat_n(-1.0, n), 0.0, -1.0, free);
-        if let Some((rho, mu)) = &self.target {
-            dual.push(mu.iter().map(|m| -m * unit), 0.0, -rho * unit, free);
-        }
+        let budgeted = dual.push(std::iter::repeat_n(-1.0, n), 0.0, -1.0, free);
+        let targeted = self
+            .target
+            .as_ref()
+            .map(|(rho, mu)| dual.push(mu.iter().map(|m| -m * unit), 0.0, -rho * unit, free));
         let nonnegative = (0.0, f64::INFINITY);
         let unit_column =
             |i: usize, sign: f64| (0..n).map(move |j| if j == i { sign } else { 0.0 });
@@ -125,13 +146,15 @@ impl Portfolios {
             dual.push(unit_column(i, 1.0), 0.0, bounds.upper[i], nonnegative);
         }
         let rows = &bounds.rows;
+        // Each group's columns: its floor's and its cap's.
+        let mut grouped = Vec::new();
         for (k, members) in rows.a.column_iter().enumerate() {
             // A limit the bounds already meet is infinite, and has no multiplier.
-            for (sign, cost) in [(-1.0, -rows.lower[k]), (1.0, rows.upper[k])] {
-                if cost.is_finite() {
-                    dual.push(members.iter().map(|g| sign * g), 0.0, cost, nonnegative);
-                }
-            }
+            let limits = [(-1.0, -rows.lower[k]), (1.0, rows.upper[k])].map(|(sign, cost)| {
+                cost.is_finite()
+                    .then(|| dual.push(members.iter().map(|g| sign * g), 0.0, cost, nonnegative))
+            });
+            grouped.push(limits);
         }
         let a = DMatrix::from_columns(&dual.a);
         let mut b = DVector::zeros(a.nrows());
@@ -152,12 +175,80 @@ impl Portfolios {
 
         // The portfolio is feasible and the worst case is bounded below on it, so the dual has
         // an optimum.
-        let solved = simplex::solve(&problem, Start::Cold(start), &mut Steps::default())?;
+        let solved = simplex::solve(&problem, Start::Cold(start), steps)?;
         let (Outcome::Optimal(solution), _) = solved else {
             return Err(CutupError::NotConverged);
         };
         let weights = within_bounds(&solution.y.as_slice()[..n], bounds);
-        Ok((weights, -solution.objective / unit))
+        // The program's variables are the portfolio's multipliers: ν and η the budget's and
+        // the target's, and a group's what its floor's leaves of its cap's, which is above 0
+        // at the floor and below at the cap.
+        let x = &solution.x;
+        let at = |column: Option<usize>| column.map_or(0.0, |j| x[j]);
+        let equalities = [Some(budgeted), targeted].into_iter().flatten();
+        let multipliers = Multipliers {
+            equalities: DVector::from_vec(equalities.map(|j| x[j]).collect()),
+            rows: DVector::from_iterator(
+                grouped.len(),
+                grouped.iter().map(|&[floor, cap]| at(floor) - at(cap)),
+            ),
+            turnover: None,
+        };
+        Ok(MinMax {
+            weights,
+            worst: -solution.objective / unit,
+            weighting: x.rows(0, scenarios.ncols()).into_owned(),
+            multipliers,
+        })
+    }
+
+    /// What certifies `solved`'s weights as the least worst case of `form`, in the weights
+    /// alone: the residuals, and each of the caller's constraints that binds with its price.
+    ///
+    /// The worst case is the most any weighting makes of the scenarios, so the one the
+    /// program ends with, `z`, gives it a slope at the weights: `g = Dz`, for the scenarios
+    /// `D`. The weights are the optimum if they minimize `gᵀw` over the portfolios, which is
+    /// [`certificate::certify`]'s to check by the program's multipliers, and if `g` is a slope
+    /// there: `z` is a weighting, and `gᵀw` is all of `value`, the worst case at the weights
+    /// in the scenarios' units, which the method measures. That's [`kkt::with_support`]'s.
+    /// Then any other portfolio's worst case is at least `gᵀ` of it, which is at least `gᵀw`.
+    /// The scenarios' own rows, one a period, never come into it.
+    ///
+    /// The objective reported is `scale` times the program's, which is in the scenarios'
+    /// units, `unit` times the data's. A target's row is in those units too, so its price is
+    /// `unit` times what the scale alone would make it.
+    pub(crate) fn certify(
+        &self,
+        form: &Scenarios,
+        solved: &MinMax,
+        value: f64,
+        (unit, scale): (f64, f64),
+        named: Named<'_>,
+    ) -> Certified {
+        let weights = DVector::from_column_slice(&solved.weights);
+        let slope = &form.scenarios * &solved.weighting;
+        let support = Support {
+            weighting: solved.weighting.as_slice(),
+            within: form.weighting,
+            summing: form.budget,
+            value,
+            linear: slope.dot(&weights),
+            size: slope.abs().dot(&weights.abs()).max(value.abs()),
+        };
+        let solve = Solve {
+            problem: Problem::new(Objective::linear(slope), self.problem(unit).constraints),
+            weights,
+            multipliers: solved.multipliers.clone(),
+        };
+        let mut certified = certificate::certify(&solve, named, scale);
+        certified.kkt = kkt::with_support(certified.kkt, &support);
+        for binding in &mut certified.binding {
+            if matches!(binding.constraint(), Constraint::TargetReturn) {
+                let price = binding.shadow_price() * unit;
+                *binding = Binding::new(Constraint::TargetReturn, price);
+            }
+        }
+        certified
     }
 
     /// The portfolio whose largest `cutᵀw` over `cuts` is least, and that largest value, from
@@ -215,6 +306,20 @@ impl Portfolios {
     }
 }
 
+/// A min-max program's portfolio, with what the program ends with.
+#[derive(Debug, Clone)]
+pub(crate) struct MinMax {
+    /// The weights, each within its bounds.
+    pub(crate) weights: Vec<f64>,
+    /// The worst case, in the data's units.
+    pub(crate) worst: f64,
+    /// The weighting `z` of the scenarios that makes the worst case of the weights.
+    weighting: DVector<f64>,
+    /// The multipliers of [`Portfolios::problem`]'s equalities and rows, for the worst case in
+    /// the scenarios' units.
+    multipliers: Multipliers,
+}
+
 /// The columns of the dual linear program, each with its cost and bounds, in the order
 /// they're pushed. Built a column at a time rather than at computed offsets, so that no
 /// column's place depends on arithmetic.
@@ -239,14 +344,14 @@ impl Columns {
     }
 
     /// A column with `assets` in the asset rows and, if there's one, `budget` in the row that
-    /// sums the scenarios' weights.
+    /// sums the scenarios' weights. Returns the column's place.
     fn push(
         &mut self,
         assets: impl Iterator<Item = f64>,
         budget: f64,
         cost: f64,
         (lower, upper): (f64, f64),
-    ) {
+    ) -> usize {
         let entries: Vec<f64> = if self.budget {
             assets.chain([budget]).collect()
         } else {
@@ -256,6 +361,7 @@ impl Columns {
         self.cost.push(cost);
         self.lower.push(lower);
         self.upper.push(upper);
+        self.a.len() - 1
     }
 }
 
@@ -297,6 +403,76 @@ mod tests {
         let cvar = data.cvar(&weights.into(), beta).unwrap();
         assert!(cvar > 0.0);
         assert!((worst - cvar).abs() <= 1e-15, "{worst} vs {cvar}");
+    }
+
+    #[test]
+    fn a_certificate_tells_a_weighting_or_a_multiplier_that_s_off() {
+        let data = Returns::returns_matrix(crate::test_support::factor_returns(5, 30, 9)).unwrap();
+        let unit = unit_scale(data.returns.amax());
+        let cap = crate::measures::tail::tail_weight(0.8, 30).unwrap();
+        let form = crate::measures::cvar::scenarios(&(&data.returns * unit), cap);
+        let bounds = WeightBounds::uniform(0.05, 0.4).group([0, 1], 0.3, 0.5);
+        let mut steps = Steps::default();
+        let portfolios = Portfolios::new(&data, &bounds, None, &mut steps).unwrap();
+        // The bounds have a group, whose program finds a portfolio within it first.
+        let checking = steps.simplex;
+        assert!(checking > 0);
+        let solved = portfolios.solved(&form, unit, &mut steps).unwrap();
+        assert!(steps.simplex > checking);
+
+        let weights = DVector::from_column_slice(&solved.weights);
+        let losses = form.scenarios.tr_mul(&weights);
+        let value = crate::measures::tail::tail_loss(losses.as_slice().to_vec(), cap);
+        let named = Named {
+            labels: data.labels(),
+            bounds: None,
+        };
+        let kkt = |solved: &MinMax| {
+            portfolios
+                .certify(&form, solved, value, (unit, 1.0 / unit), named)
+                .kkt
+        };
+        let sound = kkt(&solved);
+        let residuals = |kkt: &crate::report::Kkt| {
+            [
+                kkt.primal(),
+                kkt.stationarity(),
+                kkt.dual(),
+                kkt.complementarity(),
+            ]
+        };
+        assert!(residuals(&sound).iter().all(|&r| r <= 1e-12), "{sound:?}");
+
+        // A budget's multiplier that's off leaves the slope unaccounted for.
+        let mut off = solved.clone();
+        off.multipliers.equalities[0] += 1e-3;
+        let kkt_off = kkt(&off);
+        assert!(
+            kkt_off.stationarity().max(kkt_off.dual()) > 1e-6,
+            "{kkt_off:?}"
+        );
+
+        // Weight moved from the worst period to the best is still a weighting, and makes
+        // less of the losses than their worst case.
+        let (worst, _) = losses.argmax();
+        let (best, _) = losses.argmin();
+        assert_eq!(
+            (solved.weighting[worst], solved.weighting[best]),
+            (cap, 0.0)
+        );
+        let mut off = solved.clone();
+        off.weighting[worst] -= cap / 2.0;
+        off.weighting[best] += cap / 2.0;
+        let kkt_off = kkt(&off);
+        let short = (losses[worst] - losses[best]) * cap / 2.0;
+        assert!(kkt_off.complementarity() > 1e-3 * short, "{kkt_off:?}");
+
+        // More than the cap on a period is no weighting, and sums to more than 1.
+        let mut off = solved.clone();
+        off.weighting[worst] += cap;
+        let kkt_off = kkt(&off);
+        assert!((kkt_off.dual() - 1.0).abs() < 1e-12, "{kkt_off:?}");
+        assert!(kkt_off.stationarity() > 0.1 * cap, "{kkt_off:?}");
     }
 
     #[test]

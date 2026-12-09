@@ -292,6 +292,60 @@ pub(crate) fn with_floor(kkt: Kkt, (value, floor): (f64, f64), size: f64, pushed
     }
 }
 
+/// A worst case's support at a point: the weighting of its scenarios that a solver ended
+/// with, and what it makes there against the worst case itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Support<'a> {
+    /// The weight of each scenario.
+    pub(crate) weighting: &'a [f64],
+    /// The bounds each weight lies within.
+    pub(crate) within: (f64, f64),
+    /// Whether the weights sum to 1.
+    pub(crate) summing: bool,
+    /// The worst case at the point: the most any weighting makes there.
+    pub(crate) value: f64,
+    /// What this weighting makes there.
+    pub(crate) linear: f64,
+    /// The size of the terms `linear` sums, and of `value`.
+    pub(crate) size: f64,
+}
+
+/// `kkt` with the conditions of a worst case's `support`, which the problem form has no rows
+/// for: the problem is the weighting's own, linear, and optimal for the worst case only if
+/// the weighting supports it.
+///
+/// - What the weighting's sum is off 1 by, against its weights and 1, is stationarity's: it's
+///   the condition of the worst case's own variable, which the weights sum against.
+/// - How far a weight is outside its bounds, against the larger of them, is the dual's, as
+///   a multiplier of the wrong sign is: the weights are the multipliers of the scenarios'
+///   rows. So is what the weighting makes above the worst case, which no weighting can.
+/// - What it makes short of the worst case is complementary slackness's: the sum of each
+///   scenario's weight times how far it is from the worst.
+pub(crate) fn with_support(kkt: Kkt, support: &Support<'_>) -> Kkt {
+    let (low, high) = support.within;
+    let outside = support
+        .weighting
+        .iter()
+        .map(|&z| worst(above(low - z), above(z - high)))
+        .fold(0.0, worst);
+    let unsummed = if support.summing {
+        let total: f64 = support.weighting.iter().sum();
+        let terms: f64 = support.weighting.iter().map(|z| z.abs()).sum();
+        relative(total - 1.0, terms.max(1.0))
+    } else {
+        0.0
+    };
+    let (value, linear, size) = (support.value, support.linear, support.size);
+    let over = relative(above(linear - value), size);
+    let wrong = worst(relative(outside, low.abs().max(high.abs())), over);
+    Kkt {
+        stationarity: worst(kkt.stationarity, unsummed),
+        dual: worst(kkt.dual, wrong),
+        complementarity: worst(kkt.complementarity, relative(above(value - linear), size)),
+        ..kkt
+    }
+}
+
 /// Whether `value` is at `limit`, within [`TOLERANCE`] of `size`.
 pub(crate) fn at_limit(value: f64, limit: f64, size: f64) -> bool {
     held(value, (limit, limit), size).is_some()
@@ -455,6 +509,101 @@ mod tests {
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    #[test]
+    fn a_support_s_conditions_each_have_their_residual() {
+        let none = Kkt {
+            primal: 0.0,
+            stationarity: 0.0,
+            dual: 0.0,
+            complementarity: 0.0,
+        };
+        let support = Support {
+            weighting: &[0.25, 0.75],
+            within: (0.0, 1.0),
+            summing: true,
+            value: 2.0,
+            linear: 2.0,
+            size: 4.0,
+        };
+        assert_eq!(with_support(none, &support), none);
+        // Each residual a problem already has stays, where it's the larger.
+        let some = Kkt {
+            primal: 0.5,
+            stationarity: 0.9,
+            dual: 0.8,
+            complementarity: 0.7,
+        };
+        assert_eq!(with_support(some, &support), some);
+
+        // A weighting that makes 2 of a worst case of 3, among terms of 4, is 1 short.
+        let short = Support {
+            value: 3.0,
+            ..support
+        };
+        let complementarity = 0.25;
+        assert_eq!(
+            with_support(none, &short),
+            Kkt {
+                complementarity,
+                ..none
+            }
+        );
+        // One that makes 3 of a worst case of 2 is no weighting.
+        let over = Support {
+            linear: 3.0,
+            ..support
+        };
+        assert_eq!(with_support(none, &over), Kkt { dual: 0.25, ..none });
+
+        // A weight 1 above bounds of −2 and 4, or 1 below them, against the larger: 4.
+        for (weighting, within) in [
+            ([5.0, 0.0], (-2.0, 4.0)),
+            ([-3.0, 0.0], (-2.0, 4.0)),
+            ([3.0, 0.0], (-4.0, 2.0)),
+            ([-5.0, 0.0], (-4.0, 2.0)),
+        ] {
+            let outside = Support {
+                weighting: &weighting,
+                within,
+                summing: false,
+                ..support
+            };
+            let kkt = with_support(none, &outside);
+            assert_eq!(kkt, Kkt { dual: 0.25, ..none }, "{weighting:?}");
+        }
+
+        // Weights summing to 0.75 are 0.25 off, against 1, and weights of 2 and −0.5 are
+        // 0.5 off, against their 2.5. Where they needn't sum to 1, neither is.
+        for (weighting, stationarity) in [([0.5, 0.25], 0.25), ([2.0, -0.5], 0.2)] {
+            let unsummed = Support {
+                weighting: &weighting,
+                within: (-1.0, 3.0),
+                ..support
+            };
+            let kkt = with_support(none, &unsummed);
+            assert_eq!(
+                kkt,
+                Kkt {
+                    stationarity,
+                    ..none
+                }
+            );
+            let free = Support {
+                summing: false,
+                ..unsummed
+            };
+            assert_eq!(with_support(none, &free), none);
+        }
+
+        // What isn't a number isn't made out to be within anything.
+        let unknown = Support {
+            value: f64::NAN,
+            ..support
+        };
+        let kkt = with_support(none, &unknown);
+        assert!(kkt.dual.is_nan() && kkt.complementarity.is_nan(), "{kkt:?}");
+    }
 
     const INF: f64 = f64::INFINITY;
     /// 2⁻³², about 2.3e-10: a distance within the tolerance of a size of 1, and one that sums
