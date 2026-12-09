@@ -287,7 +287,7 @@ impl Allocation for MinVariance {
             (weights, variance, certified)
         };
         let certificate = Certificate {
-            objective: Objective::Variance(variance),
+            objective: Objective::variance(variance),
             steps,
             warnings: certificate::warnings(data, &self.covariance, certified.several),
             kkt: certified.kkt,
@@ -905,6 +905,34 @@ mod tests {
         assert_eq!(report.status(), Status::Optimal);
         assert_eq!(prices(&report), [(Constraint::Budget, 0.888888888889)]);
         assert_eq!(report.iterations().unwrap().total(), 0);
+    }
+
+    #[test]
+    fn test_min_variance_reports_no_variance_below_zero_with_more_assets_than_periods() {
+        // Three periods of four to eight assets: long-short, some portfolio has no variance,
+        // and the sum that's left of the covariance's rounding is below 0 about as often as
+        // above. The returns are a multiplicative sequence's, so every target has the same.
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            ((state >> 33) as f64 / 2f64.powi(31) - 0.5) * 0.1
+        };
+        for case in 0..40 {
+            let assets = 4 + case % 5;
+            let rows: Vec<Vec<f64>> = (0..3)
+                .map(|_| (0..assets).map(|_| next()).collect())
+                .collect();
+            let data = Returns::new(&rows).unwrap();
+            let report = data
+                .run(&MinVariance::default().allow_short())
+                .report()
+                .unwrap();
+            let Some(crate::Objective::Variance(variance)) = report.objective() else {
+                panic!("{:?}", report.objective());
+            };
+            assert!(variance >= 0.0, "{case}: {variance}");
+            assert!(variance < 1e-15, "{case}: {variance}");
+        }
     }
 
     #[test]

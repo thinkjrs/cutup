@@ -464,7 +464,8 @@ impl Iterations {
 )]
 #[non_exhaustive]
 pub enum Objective {
-    /// The variance `wᵀΣw`, minimized.
+    /// The variance `wᵀΣw`, minimized. It's never below 0: at weights that leave no
+    /// variance, the rounding of the sum is of either sign, and what falls below is 0.
     Variance(f64),
     /// The expected return less the risk aversion times half the variance, less any
     /// transaction costs: maximized.
@@ -485,6 +486,13 @@ pub enum Objective {
 }
 
 impl Objective {
+    /// A variance for a report to state: `value`, or 0 where it's below. A variance is no
+    /// less, with any turnover penalty that counts in it, and at weights that leave none the
+    /// rounding of its sum is of either sign.
+    pub(crate) fn variance(value: f64) -> Self {
+        Objective::Variance(value.clamp(0.0, f64::INFINITY))
+    }
+
     /// The objective's value at the weights.
     #[must_use]
     pub fn value(self) -> f64 {
@@ -963,6 +971,17 @@ mod tests {
         assert_eq!(steps(3, 4, 5).total(), 12);
         assert_eq!(steps(u64::MAX, 1, 1).total(), u64::MAX);
         assert_eq!(steps(1, u64::MAX - 1, 1).total(), u64::MAX);
+    }
+
+    #[test]
+    fn a_variance_that_rounding_left_below_zero_is_reported_as_zero() {
+        assert_eq!(Objective::variance(-4e-20), Objective::Variance(0.0));
+        assert_eq!(Objective::variance(0.0), Objective::Variance(0.0));
+        assert_eq!(Objective::variance(1.25e-4), Objective::Variance(1.25e-4));
+        let infinite = Objective::variance(f64::INFINITY);
+        assert_eq!(infinite, Objective::Variance(f64::INFINITY));
+        // One that isn't a number isn't made out to be one.
+        assert!(Objective::variance(f64::NAN).value().is_nan());
     }
 
     #[test]

@@ -564,9 +564,9 @@ impl Allocation for MeanVariance {
                     Some(end) => end.restated(*solve),
                     None => *solve,
                 };
-                (solved(solve, 2.0), Reported::Variance)
+                (solved(solve, 2.0), Reported::variance)
             }
-            Solved::Retargeted(ended) => (rebalanced(*ended, 2.0), Reported::Variance),
+            Solved::Retargeted(ended) => (rebalanced(*ended, 2.0), Reported::variance),
             // The most expected return at a volatility is certified as what it also is: an
             // optimum of the utility, at the risk aversion that volatility is worth.
             Solved::Volatility(ended) => (ended.certify(named), Reported::ExpectedReturn),
