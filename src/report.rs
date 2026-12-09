@@ -613,7 +613,9 @@ pub enum Warning {
     /// inverts it leans on shrinkage or on the solver's handling of a singular matrix. It's
     /// reported for a covariance estimated from the returns, whatever the estimate, and not
     /// for a [given matrix](crate::CovarianceConfig::matrix), which the periods have no part
-    /// in.
+    /// in. A [Black-Litterman posterior](crate::BlackLitterman::posterior_covariance) is held
+    /// as a given matrix, so it isn't reported for one either, though that's singular
+    /// wherever the covariance it comes from is.
     TooFewPeriods {
         /// The number of periods.
         periods: usize,

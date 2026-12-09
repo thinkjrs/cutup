@@ -308,7 +308,9 @@ impl BlackLitterman {
     /// returns](BlackLitterman::expected_returns) to a method's `covariance` setter. A fixed
     /// shrinkage and regularization can still be set on it, on top of whatever `Σ` already had,
     /// but not [Ledoit-Wolf shrinkage](CovarianceConfig::ledoit_wolf), which is for the sample
-    /// covariance: set that on the model instead.
+    /// covariance: set that on the model instead. As for any given covariance, a report on a
+    /// method that takes it doesn't warn of [too few
+    /// periods](crate::Warning::TooFewPeriods), though it's singular wherever `Σ` is.
     ///
     /// With no views, or only views of confidence 0, it's `(1 + τ)Σ`. A certain view leaves the
     /// variance of its portfolio at `pᵀΣp`: the uncertainty in its expected return is gone.

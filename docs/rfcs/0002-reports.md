@@ -155,7 +155,9 @@ A `#[non_exhaustive]` enum, to start with:
 - `TooFewPeriods { periods, assets }`: no more periods than assets, so the sample covariance
   is singular, and the methods that invert it lean on shrinkage or the solver's handling of a
   singular matrix. It's reported for a covariance estimated from the returns, and not for a
-  matrix the caller gave.
+  matrix the caller gave. A Black-Litterman posterior covariance is held as a given matrix,
+  so it isn't reported for one either: telling it apart would take a field on
+  `CovarianceConfig` for where a matrix came from, in its equality and its JSON.
 - `NotUnique`: other portfolios reach the same objective, so these weights are one of several.
   It's reported where the solver can tell. In 1.1.0 that's a QP with a direction of zero
   curvature among the weights it leaves free, one that keeps every equality, every group at
