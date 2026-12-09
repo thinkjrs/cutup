@@ -813,7 +813,7 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{assert_reference, datasets, factor_returns};
+    use crate::test_support::{assert_reference, datasets, factor_returns, rank_one_returns};
     use crate::{MaxSharpe, MeanVariance};
     use nalgebra::dmatrix;
     #[cfg(target_arch = "wasm32")]
@@ -1330,6 +1330,29 @@ mod tests {
             other.allocate(&crate::MinVariance::default().covariance(cov)),
             Err(CutupError::DimensionMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn a_report_on_the_posterior_warns_of_too_few_periods_no_more_than_for_a_given_matrix() {
+        // Two periods of three assets, shrunk in the model, so the posterior has full rank.
+        // It's held as a given covariance, so a report on it says nothing of how few the
+        // periods are, where the same shrinkage set on the method does.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5).shrinkage(0.5);
+        let posterior = model.posterior_covariance(&data).unwrap();
+        let method = crate::MinVariance::default();
+        let report = data
+            .run(&method.clone().covariance(posterior))
+            .report()
+            .unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert_eq!(report.warnings(), [], "{report:?}");
+        let report = data.run(&method.shrinkage(0.5)).report().unwrap();
+        let too_few = crate::Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        assert_eq!(report.warnings(), [too_few], "{report:?}");
     }
 
     #[cfg(not(target_arch = "wasm32"))]
