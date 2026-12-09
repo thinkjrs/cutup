@@ -66,7 +66,10 @@ All notable changes to this project are documented here. The format follows
     of several. Their `binding()` is empty: the scaled problem's multipliers aren't prices in
     the ratio. The ratio's variance is summed in doubled precision, as the one `MinVariance`
     reports without trading terms is: a long-short hedge's terms cancel to far less than
-    any of them, and summed plainly they left a ratio its first four digits.
+    any of them, and summed plainly they left a ratio its first four digits. The ratio is
+    the one the weights themselves reach, with its numerator summed the same way, and a
+    variance that rounding leaves below 0, as it can where some portfolio has none, is
+    reported as 0.
 
 ### Changed
 
