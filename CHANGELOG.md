@@ -112,6 +112,14 @@ All notable changes to this project are documented here. The format follows
       weight, relative to that weight. It's the root of the decrement the iteration stops
       by, as measured before its last step, which only lowers it. The other three are 0.
     - It warns of too few periods, as the other methods that estimate a covariance do.
+  - **The reference suite checks the shadow prices,** of `MinVariance` and `MeanVariance`
+    long-only and of `MinCvar`, `MinMad` and `MinCdar`, on 133 of its cases: 1,100 prices
+    of budgets, target returns, bounds and groups.
+    - Each is the slope of the Python reference's optimal objective against the limit, from
+      solving the case again with the limit moved either way. For the linear programs it's
+      HiGHS's dual too.
+    - At a degenerate vertex the slopes on either side differ, and cutup's price is checked
+      to be between them.
 
 ### Changed
 
