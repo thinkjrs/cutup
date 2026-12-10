@@ -98,11 +98,13 @@ All notable changes to this project are documented here. The format follows
       of their CDaR is the certificate's slack.
     - The rounds themselves aren't reported. As for `MinCvar`, a target return at an end of
       its range has the price the last program ends with, and there are no warnings.
-  - **A residual of these three is measured against the largest scenario too.** A weight
-    of the tail, or of a cut, is exact to the rounding of the 1 they sum to, not of itself:
-    one that should be 0 and is `1e-18` leaves that much of its period in the slope. Where the
-    measure is exactly 0, a portfolio that never falls or a threshold nothing is short of,
-    that rounding is all the slope is, and it's measured against the periods it came from.
+  - **A residual of these three is measured against no less than the slope can be told
+    to.** A weight of the tail, or of a cut, is exact to the rounding of the 1 they sum to,
+    not of itself: one that should be 0 and is `1e-18` leaves that much of its period in the
+    slope. Where the measure is exactly 0, a portfolio that never falls or a threshold
+    nothing is short of, that rounding is all the slope is. So each entry of the slope is
+    measured against at least the rounding of its largest period over the tolerance, about
+    `2e-7` of that period, which changes nothing unless the terms are that small beside it.
 
 ### Changed
 
