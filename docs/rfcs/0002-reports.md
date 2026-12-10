@@ -232,6 +232,16 @@ Settled with them, since the code can't leave them open:
   the same on portfolios that sum to 1. Its multiplier of the budget is then the price at a
   threshold that grows with what's invested. A report takes that out: the budget's price is
   the change in the mean shortfall below the same threshold.
+- **`MinCdar`'s certificate is its last round's.** The cuts that round's program has are
+  the scenarios, and the multipliers of their rows the weighting: none below 0, and 1 in
+  all. The weights reported are the best the rounds found, which the stabilized rounds don't
+  always end at, so what the weighed cuts make short of the weights' CDaR is slack, within
+  the tolerance the rounds stop at. How many rounds it took isn't in the report: the
+  iterations are the pivots, which every round's count in.
+- **A slope is measured against its largest scenario,** as well as against the terms it
+  sums. A weight the program leaves at `1e-18` where 0 is meant puts
+  that much of a scenario in the slope, and where the worst case is exactly 0 that's all the
+  slope is.
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's

@@ -338,6 +338,11 @@ impl Report {
     /// [`MinMad`](crate::MinMad)'s are the same, with the weighting of the periods its linear
     /// program ends with in the tail's place: the side of the mean each period's return is
     /// on, or with a threshold whether it falls short of it, and nothing to sum to.
+    ///
+    /// [`MinCdar`](crate::MinCdar)'s are those of its last round of cuts, which stand in the
+    /// periods' place: the CDaR is nowhere less than the largest of them, and that round's
+    /// multipliers weigh them as a tail weighs the periods. The weights are the best the
+    /// rounds found, and what the weighed cuts make short of their CDaR counts as slack.
     #[must_use]
     pub fn kkt(&self) -> Option<Kkt> {
         self.kkt
@@ -607,8 +612,9 @@ impl Binding {
     /// - **For an equality,** the budget or a target, the change in the objective per unit
     ///   the target rises, with its sign. A target return at the highest or the lowest its
     ///   bounds allow can move one way only, and its price is the change per unit from inside
-    ///   that range. For [`MinCvar`](crate::MinCvar) and [`MinMad`](crate::MinMad) it's the
-    ///   price the linear program ends with there, which is one of those it can have. For
+    ///   that range. For [`MinCvar`](crate::MinCvar), [`MinMad`](crate::MinMad) and
+    ///   [`MinCdar`](crate::MinCdar) it's the price the linear program ends with there, the
+    ///   last round's for CDaR, which is one of those it can have. For
     ///   [`MinMad::downside`](crate::MinMad::downside) the budget's price is at a threshold
     ///   that stays where it is. With transaction costs a target return is a floor on the
     ///   return net of them, and binds only where the net return is at it.

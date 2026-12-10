@@ -89,6 +89,20 @@ All notable changes to this project are documented here. The format follows
       invested, and the report takes that out.
     - As for `MinCvar`, a target return at an end of its range has the price the linear
       program ends with, and there are no warnings.
+  - **`MinCdar` certifies its weights** by its last round of cuts: `Status::Optimal`, or
+    `Inexact`, with the CDaR of the weights as the `Objective`, the simplex method's pivots
+    over every round, and the same constraints with their prices, in CDaR per unit.
+    - The CDaR is nowhere less than the largest of the cuts, so they stand where the periods
+      do for CVaR, weighed by the last program's multipliers. The weights are the best the
+      rounds found, which needn't be that program's own, and what the weighed cuts make short
+      of their CDaR is the certificate's slack.
+    - The rounds themselves aren't reported. As for `MinCvar`, a target return at an end of
+      its range has the price the last program ends with, and there are no warnings.
+  - **A residual of these three is measured against the largest scenario too.** A weight
+    of the tail, or of a cut, is exact to the rounding of the 1 they sum to, not of itself:
+    one that should be 0 and is `1e-18` leaves that much of its period in the slope. Where the
+    measure is exactly 0, a portfolio that never falls or a threshold nothing is short of,
+    that rounding is all the slope is, and it's measured against the periods it came from.
 
 ### Changed
 
