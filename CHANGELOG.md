@@ -105,6 +105,13 @@ All notable changes to this project are documented here. The format follows
     nothing is short of, that rounding is all the slope is. So each entry of the slope is
     measured against at least the rounding of its largest period over the tolerance, about
     `2e-7` of that period, which changes nothing unless the terms are that small beside it.
+  - **`RiskParity` reports `Status::Converged`:** its weights are where Newton's method
+    stopped, not a program's optimum, so the report has no `Objective` and nothing binds.
+    - `iterations()` has the Newton steps.
+    - `kkt()` has one residual, in `stationarity`: how far another step would have moved any
+      weight, relative to that weight. It's the root of the decrement the iteration stops
+      by, as measured before its last step, which only lowers it. The other three are 0.
+    - It warns of too few periods, as the other methods that estimate a covariance do.
 
 ### Changed
 

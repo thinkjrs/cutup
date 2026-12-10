@@ -243,6 +243,13 @@ Settled with them, since the code can't leave them open:
   meant puts that much of a scenario in the slope, and where the worst case is exactly 0
   that's all the slope is. Measured against the whole of the largest scenario, one period
   far larger than the rest would pass residuals the rest's terms don't.
+- **`RiskParity`'s residual is a relative step.** Newton's method stops by its squared
+  decrement over the smallest budget, which bounds the square of how far a step would still
+  move each weight, relative to it. A report has its root, in `kkt().stationarity()`, so
+  that it reads as the other methods' residuals do and the one tolerance fits it. The other
+  three residuals are 0. A solve that converges is `Converged` whatever that residual:
+  `within_tolerance()` says whether it's within the policy, and `Inexact` stays a
+  program's.
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's
