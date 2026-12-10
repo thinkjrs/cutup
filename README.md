@@ -56,6 +56,7 @@ Inputs are plain Rust slices, so you don't need a matrix library. cutup uses `na
 - **Rebalancing**: From your current weights, cap the turnover of min variance and mean-variance, with a risk aversion or a target return, penalize it, or, for mean-variance, charge proportional transaction costs against the expected return. With a target return, costs make it a floor on the net return. Solved exactly by the same active-set solver.
 - **Black-Litterman**: Expected returns that blend the returns the market portfolio implies with your views on some assets, each with a variance or an Idzorek confidence. Pass them to `MeanVariance` or `MaxSharpe`, with the posterior covariance if you like.
 - **Portfolio Statistics**: `data.stats(&weights)` gives any weights' expected return, volatility, Sharpe ratio, diversification ratio, risk contributions, CVaR, mean absolute deviation and drawdowns, to compare methods on the same data, and `data.stats_with(&weights, &covariance)` the same under a covariance config.
+- **Reports**: `data.run(&method).report()` gives the weights with what the run can say about them: whether they're optimal, the objective's value, the solvers' steps, how nearly the optimality conditions hold, and each constraint that binds with its shadow price, what relaxing it by a unit would gain.
 - **Rolling Allocation**: `data.rolling(60).allocate(method)` recomputes any method's weights over rolling windows of the data, giving weights over time, with each window's own result.
 - **JSON**: With the `serde` feature, weights, bounds, covariance configs and every method serialize and deserialize, each method as an object of its builders' settings.
 - **Fully Unit-Tested**: Includes test cases for correctness verification.
@@ -820,6 +821,86 @@ fn main() -> Result<(), CutupError> {
 }
 ```
 
+### Reports
+
+`data.allocate(&method)` returns the weights alone. `data.run(&method)` starts the same run, which ends in `.weights()`, the same weights, or in `.report()`: a `Report` of them with what the run can say about how they were found.
+
+```rust
+use cutup::{Constraint, CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?
+        .labeled(["search", "shopping", "video", "social", "display"])?;
+
+    // At most half the budget on search and shopping's platform, which min variance alone
+    // would give 83%.
+    let bounds = WeightBounds::default()
+        .named_group("search platform", ["search", "shopping"], 0.0, 0.5);
+    let report = data.run(&MinVariance::default().bounds(bounds)).report()?;
+
+    println!("{}", report.weights());
+    println!("optimal: {}", report.status().is_optimal());
+    if let Some(objective) = report.objective() {
+        println!("variance: {:e}", objective.value());
+    }
+    // Each constraint the weights are held by, with its price.
+    for binding in report.binding() {
+        println!("{}: {:e}", binding.constraint(), binding.shadow_price());
+    }
+    // One constraint's price, or `None` if it doesn't bind: the variance a unit more of the
+    // budget on that platform would take off.
+    let cost_of_cap = report.shadow_price(&Constraint::group_upper("search platform"));
+    assert!(cost_of_cap.is_some_and(|price| price > 0.0));
+    Ok(())
+}
+```
+
+A report has:
+
+- **`weights()`:** the ones `allocate` returns.
+- **`status()`:** how they were found, and so what the report certifies. See the table below.
+- **`objective()`:** what the method optimized and its value at the weights, such as `Objective::Variance` or `Objective::Cvar`, in the units of your returns.
+- **`iterations()`:** the solvers' steps, in all and for the active-set method, the simplex method and Newton's method each.
+- **`kkt()`:** the residuals of the optimality conditions at the weights, primal, stationarity, dual and complementarity, each relative to the size of its terms. `within_tolerance()` says whether all four are within `1e-9`.
+- **`binding()`:** the constraints that hold with equality at the weights, each with its shadow price. `shadow_price(&constraint)` looks one up.
+- **`warnings()`:** `Warning::TooFewPeriods` for a covariance estimated from no more periods than assets, and `Warning::NotUnique` where the solver can tell that other weights reach the same objective.
+
+What a method doesn't have is `None` or empty.
+
+| Status | Methods | What it says |
+| --- | --- | --- |
+| `Optimal` | `MinVariance`, `MeanVariance`, `MaxSharpe`, `MaxDiversification`, `MinCvar`, `MinMad`, `MinCdar` | The optimality conditions hold at the weights within `1e-9`. |
+| `Inexact` | The same | The solver finished, with a residual past that tolerance: the weights are the solver's best, and `kkt()` says how far off they are. |
+| `Converged` | `RiskParity` | Its iteration met its own stopping rule. There are no optimality conditions to check, and the one residual is how far another step would have moved a weight. |
+| `Rule` | `EqualWeight`, `InverseVolatility`, `InverseVariance`, `Hrp`, `Herc` | The weights are a formula's: nothing was optimized, so there's nothing to certify. |
+| `Uncertified` | A method of your own | It implements `allocate` only. Implement `Allocation::solve` to report more. |
+
+A constraint is named by a `Constraint`: `Constraint::Budget`, an asset's floor or cap with `Constraint::lower(label)` and `Constraint::upper(label)`, a group's with `Constraint::group_lower(name)` and `Constraint::group_upper(name)`, `Constraint::TargetReturn`, `Constraint::TargetVolatility` and `Constraint::Turnover`. A group added with `named_group` goes by its name, and one added with `group` by its members' labels joined with `" + "`.
+
+A shadow price is in the objective's units per unit of the constraint's quantity: weight for a bound, a group, the budget and a turnover cap, return for a target return, and volatility for a target volatility.
+
+- **For a limit,** it's what the objective gains per unit the limit is relaxed, and it's never negative. A limit that holds without pushing on the weights binds at a price of zero.
+- **For the budget or a target return,** it's the change in the objective per unit the target rises, with its sign: a target return above what min variance earns has a positive price in variance, and one below it a negative price.
+- **It's a slope at the weights,** so it prices a small change. As a limit is relaxed, each further unit gains no more than the last, and past some point the limit stops binding.
+- **Some optima have more than one set of prices,** such as a linear program's vertex that more constraints hold than it takes. A price is then one of those its constraint can have.
+- **`MaxSharpe` and `MaxDiversification` list nothing in `binding()`,** whatever binds: their prices in the ratio aren't reported yet.
+
+`tests/reference.rs` checks the prices against the slope of the Python reference's optimal objective as each limit moves, and against HiGHS's duals for the linear programs: see [`reference/README.md`](https://github.com/thinkjrs/cutup/blob/main/reference/README.md). For reports on five methods, and a price checked by relaxing its constraint, run:
+
+```bash
+cargo run --example report
+```
+
 ### JSON with `serde`
 
 With the `serde` feature, these all serialize and deserialize:
@@ -905,6 +986,7 @@ Each runs with `cargo run --example <name>` and prints a table to compare.
 | [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) | Min CVaR against min variance on an asset with rare large losses, at two confidences and with a target return. |
 | [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. |
 | [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) | Min variance weights over rolling windows as one asset turns volatile. |
+| [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) | Reports on five methods' weights under the `groups` example's limits: the status, the objective, the solvers' steps, the residuals and each binding constraint's shadow price, and one price checked by relaxing its constraint. |
 
 ## Sample app
 

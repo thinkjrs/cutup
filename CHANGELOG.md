@@ -120,6 +120,9 @@ All notable changes to this project are documented here. The format follows
       HiGHS's dual too.
     - At a degenerate vertex the slopes on either side differ, and cutup's price is checked
       to be between them.
+  - **`examples/report.rs`** prints reports on five methods' weights for one ad budget, and
+    checks a shadow price by relaxing the limit it prices. The README has a section on
+    reports.
 
 ### Changed
 
