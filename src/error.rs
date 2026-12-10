@@ -232,7 +232,9 @@ pub enum CutupError {
     },
     /// A covariance given to [`CovarianceConfig::matrix`](crate::CovarianceConfig::matrix)
     /// has a negative eigenvalue beyond rounding, so some portfolio would have a negative
-    /// variance.
+    /// variance. Also a [Black-Litterman posterior
+    /// covariance](crate::BlackLitterman::posterior_covariance) that rounding leaves with one,
+    /// at a very large `τ`.
     IndefiniteCovariance {
         /// The most negative eigenvalue.
         #[cfg_attr(feature = "ts-rs", ts(type = "number | null"))]

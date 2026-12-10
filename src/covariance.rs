@@ -453,15 +453,6 @@ impl CovarianceConfig {
         }
     }
 
-    /// Uses `matrix`, computed by the crate to be symmetric and positive semidefinite, as a
-    /// given covariance, without checking it again.
-    pub(crate) fn computed(matrix: DMatrix<f64>) -> Self {
-        CovarianceConfig {
-            estimate: Estimate::Given(Arc::new(matrix)),
-            ..CovarianceConfig::default()
-        }
-    }
-
     /// Whether the covariance is a matrix that was given, which the returns' periods have no
     /// part in, rather than one estimated from them.
     pub(crate) fn is_given(&self) -> bool {
@@ -469,7 +460,7 @@ impl CovarianceConfig {
     }
 
     /// Checks `matrix` is a covariance, made exactly symmetric, and uses it.
-    fn given(matrix: DMatrix<f64>) -> Result<Self, CutupError> {
+    pub(crate) fn given(matrix: DMatrix<f64>) -> Result<Self, CutupError> {
         let n = matrix.nrows();
         if n == 0 || matrix.ncols() == 0 {
             return Err(CutupError::NoAssets);

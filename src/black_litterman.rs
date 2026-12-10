@@ -316,11 +316,19 @@ impl BlackLitterman {
     /// variance of its portfolio at `pᵀΣp`: the uncertainty in its expected return is gone.
     /// The result is positive semidefinite whenever `Σ` is, and between `Σ` and `(1 + τ)Σ`.
     ///
+    /// It's the difference of two terms that are each near `τΣ` where the views are certain,
+    /// so it keeps about as many digits fewer as `τ` has above 1: keep `τ` to the 0.01 to 1
+    /// it's meant to be. At a `τ` past `1e15` or so, nothing of `Σ` may be left in a
+    /// direction the views cover, and where rounding leaves a variance below 0 there, it's
+    /// an error.
+    ///
     /// # Errors
     ///
     /// The same as [`BlackLitterman::expected_returns`], except for the
     /// [`CutupError::DegenerateViews`] it returns when the posterior returns overflow, which
-    /// this doesn't compute, and [`CutupError::NonFiniteCovariance`] if the result overflows.
+    /// this doesn't compute, [`CutupError::NonFiniteCovariance`] if the result overflows, and
+    /// [`CutupError::IndefiniteCovariance`] if rounding leaves it a negative eigenvalue beyond
+    /// what [`CovarianceConfig::matrix`] allows, as it can at a very large `τ`.
     ///
     /// # Example
     ///
@@ -360,7 +368,9 @@ impl BlackLitterman {
         if posterior.iter().any(|x| !x.is_finite()) {
             return Err(CutupError::NonFiniteCovariance);
         }
-        Ok(CovarianceConfig::computed(posterior))
+        // Checked as a given matrix is. The two terms are each near `τΣ`, so at a `τ` past
+        // `1/ε` their difference is rounding, of either sign, where `Σ` should be.
+        CovarianceConfig::given(posterior)
     }
 
     /// The covariance, the prior and the views, checked and factored: what the posterior
@@ -1298,6 +1308,56 @@ mod tests {
         assert_eq!(
             model.posterior_covariance(&data),
             Err(CutupError::NonFiniteCovariance)
+        );
+    }
+
+    #[test]
+    fn a_posterior_that_rounding_leaves_indefinite_is_rejected() {
+        // A certain view on every asset leaves the posterior at Σ, as the difference of two
+        // terms near τΣ. Past τ = 1/ε that difference is rounding, of either sign, and where
+        // it left a negative variance the posterior came back as a covariance all the same,
+        // which a method then wrote as JSON it wouldn't read. Whatever comes back now is a
+        // covariance by the check a given matrix gets, and what isn't is the error.
+        let data = Returns::returns_matrix(sample()).unwrap();
+        let mut rejected = 0;
+        for exponent in 16..24 {
+            for mantissa in [1.0, 1.3, 1.7, 2.3, 3.1, 4.9, 7.7] {
+                let mut model =
+                    BlackLitterman::new([0.5, 0.3, 0.2], 2.5).tau(mantissa * 10f64.powi(exponent));
+                for asset in 0..3 {
+                    model = model.view(View::absolute(asset, 0.001).variance(0.0));
+                }
+                match model.posterior_covariance(&data) {
+                    Ok(config) => {
+                        // Rounding can leave a variance of exactly 0, which is a covariance,
+                        // and an error only once a method uses it.
+                        let Ok(matrix) = data.adjusted_covariance(&config) else {
+                            continue;
+                        };
+                        let rows: Vec<Vec<f64>> = matrix
+                            .row_iter()
+                            .map(|row| row.iter().copied().collect())
+                            .collect();
+                        assert_eq!(CovarianceConfig::matrix(&rows), Ok(config));
+                    }
+                    Err(CutupError::IndefiniteCovariance { eigenvalue }) => {
+                        assert!(eigenvalue < 0.0, "{eigenvalue}");
+                        rejected += 1;
+                    }
+                    Err(error) => panic!("{error:?}"),
+                }
+            }
+        }
+        assert!(rejected >= 10, "{rejected}");
+        // At a τ anyone would set, the same views leave Σ to rounding.
+        let mut model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5);
+        for asset in 0..3 {
+            model = model.view(View::absolute(asset, 0.001).variance(0.0));
+        }
+        let posterior = posterior(&model, &data);
+        assert!(
+            (&posterior - &data.cov_matrix).amax() < 1e-18,
+            "{posterior}"
         );
     }
 

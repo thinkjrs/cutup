@@ -826,9 +826,15 @@ fn method(method: Method, data: &Returns) -> Option<Box<dyn Allocation>> {
             let covariance = model.posterior_covariance(data);
             let mu = model.expected_returns(data).ok()?;
             // Both solve the same views, so they fail together, except that the covariance
-            // can overflow where the returns don't.
+            // can overflow where the returns don't, and that at a huge `τ` rounding can leave
+            // it a negative eigenvalue.
             assert!(
-                covariance.is_ok() || covariance == Err(CutupError::NonFiniteCovariance),
+                matches!(
+                    covariance,
+                    Ok(_)
+                        | Err(CutupError::NonFiniteCovariance
+                            | CutupError::IndefiniteCovariance { .. })
+                ),
                 "{covariance:?}"
             );
             let covariance = if posterior_covariance {
