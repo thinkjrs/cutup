@@ -78,7 +78,8 @@ mod serde_impl;
 /// the budget, a target return, and each group and bound that binds has its
 /// [price](crate::Binding::shadow_price) in CDaR per unit. The certificate is the last
 /// round's: its program's multipliers weigh its cuts into a slope of the CDaR at the weights,
-/// and price the constraints. The iterations are the simplex method's pivots in every round.
+/// and price the constraints. The iterations are the simplex method's pivots: in the programs
+/// that check the bounds, the groups and a target return, and in every round.
 ///
 /// ```
 /// use cutup::{Constraint, MinCdar, Returns, Status};
@@ -419,7 +420,9 @@ mod tests {
                     let what = format!("{name} {method:?}");
                     assert_eq!(report.weights(), &weights, "{what}");
                     assert_eq!(report.status(), crate::Status::Optimal, "{what} {report:?}");
-                    assert!(residual(&report) <= 1e-12, "{what} {report:?}");
+                    // Where a portfolio never falls, the slope is only the rounding of the
+                    // cuts' weights, which is measured as a part of the tolerance.
+                    assert!(residual(&report) <= 1e-10, "{what} {report:?}");
                     let cdar = data.cdar(&weights, beta).unwrap();
                     assert_eq!(report.objective(), Some(Objective::Cdar(cdar)), "{what}");
                     assert_eq!(report.warnings(), [], "{what}");

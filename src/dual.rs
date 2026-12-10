@@ -20,7 +20,7 @@ use crate::kkt::{self, Support};
 use crate::measures::Scenarios;
 use crate::methods::within_bounds;
 use crate::problem::{Constraints, Equalities, Multipliers, Objective, Origin, Problem};
-use crate::report::Binding;
+use crate::report::{Binding, TOLERANCE};
 use crate::solver::Steps;
 use crate::solver::active_set;
 use crate::solver::cuts;
@@ -221,7 +221,9 @@ impl Portfolios {
     /// `Σᵢ |dᵢwᵢ|`. A hedge's scenarios cancel, in `value` and in `g` alike, to far less than
     /// their terms, or to nothing but their rounding, which is no size to measure that
     /// rounding against. The slope's own conditions are measured against the terms each
-    /// entry of `g` sums, by [`certificate::certify_among`], for the same reason.
+    /// entry of `g` sums, by [`certificate::certify_among`], for the same reason. Neither
+    /// is measured against less than the slope can be [told] to: the terms are at
+    /// least that, and `size` at least what they come to at the weights.
     ///
     /// The objective reported is `scale` times the program's, which is in the scenarios'
     /// units, `unit` times the data's. A target's row is in those units too, so its price is
@@ -257,13 +259,10 @@ impl Portfolios {
     ) -> Certified {
         let weights = DVector::from_column_slice(solved.weights);
         let slope = &form.scenarios * solved.weighting;
-        // The terms `g` sums, before any cancel, which the slope is measured against. A
-        // weight of the weighting is exact to the rounding of the 1 it sums to or is
-        // within, not of itself: one that should be 0 and is 1e-18 leaves that much of its
-        // scenario in `g`. So each entry is measured against its largest scenario too,
-        // which is all there is where the worst case is nothing and `g` only that rounding.
-        let largest = DVector::from_fn(weights.len(), |i, _| form.scenarios.row(i).amax());
-        let terms = (form.scenarios.abs() * solved.weighting.abs()).zip_map(&largest, f64::max);
+        // The terms `g` sums, before any cancel, which the slope is measured against, and
+        // no less than what a weighting can tell of its largest scenario: see `told`.
+        let least = DVector::from_fn(weights.len(), |i, _| told(form.scenarios.row(i).amax()));
+        let terms = (form.scenarios.abs() * solved.weighting.abs()).zip_map(&least, f64::max);
         let support = Support {
             weighting: solved.weighting.as_slice(),
             within: form.weighting,
@@ -391,6 +390,20 @@ impl Portfolios {
     pub(crate) fn settle(&self, x: &[f64]) -> Vec<f64> {
         within_bounds(x, &self.bounds)
     }
+}
+
+/// The least an entry of a slope is measured against, for one whose scenarios are as large
+/// as `largest`.
+///
+/// A weight of a weighting is exact to the rounding of the 1 it sums to or is within, not
+/// of itself: one that should be 0 and is `1e-18` leaves that much of its scenario in the
+/// slope. Where the worst case is exactly nothing, the slope is only that, and the terms it
+/// sums are as small, so measured against them it's a residual of 1. It's a slope told as
+/// finely as a weighting can tell one, so it's measured against the size that leaves that
+/// rounding at the [tolerance](TOLERANCE): no residual is passed for it that the terms
+/// themselves don't pass, unless they're that small beside the largest scenario.
+fn told(largest: f64) -> f64 {
+    largest * (f64::EPSILON / TOLERANCE)
 }
 
 /// What a program ended with, for [`Portfolios::certify`] to certify its weights by.
@@ -682,6 +695,55 @@ mod tests {
         let kkt = with(&[0.25, -0.25]);
         assert!(kkt.stationarity() <= 1e-12, "{kkt:?}");
         assert_eq!(kkt.dual(), 0.25);
+    }
+
+    #[test]
+    fn a_slope_is_told_to_the_rounding_of_its_largest_scenario() {
+        // The rounding of 1, over the tolerance: what leaves a weight's rounding at it.
+        assert_eq!(told(1.0), f64::EPSILON / 1e-9);
+        assert_eq!(told(0.5), 0.5 * f64::EPSILON / 1e-9);
+        assert_eq!(told(0.0), 0.0);
+        assert!(told(1.0) > 2e-7 && told(1.0) < 3e-7);
+    }
+
+    #[test]
+    fn one_large_scenario_doesn_t_pass_what_the_rest_wouldn_t() {
+        // Returns of a few percent, and one gain of 1e5 in one asset, which the program's
+        // scale takes to near 1 and the rest to near 1e-7. The tail has none of that
+        // period, so the slope is of the rest's size, and a budget's multiplier off by a
+        // thousandth of itself is as far off there as it would be without the gain.
+        let mut returns = crate::test_support::factor_returns(5, 30, 9);
+        returns[(3, 2)] = 1e5;
+        let data = Returns::returns_matrix(returns).unwrap();
+        let unit = unit_scale(data.returns.amax());
+        let cap = crate::measures::tail::tail_weight(0.8, 30).unwrap();
+        let form = crate::measures::cvar::scenarios(&(&data.returns * unit), cap);
+        let portfolios =
+            Portfolios::new(&data, &WeightBounds::default(), None, &mut Steps::default()).unwrap();
+        let mut solved = portfolios
+            .solved(&form, unit, &mut Steps::default())
+            .unwrap();
+        let weights = DVector::from_column_slice(&solved.weights);
+        let losses = form.scenarios.tr_mul(&weights);
+        let value = crate::measures::tail::tail_loss(losses.as_slice().to_vec(), cap);
+        let sizes = form.scenarios.abs().tr_mul(&weights.abs());
+        let size = crate::measures::tail::tail_loss(sizes.as_slice().to_vec(), cap);
+        let named = Named {
+            labels: data.labels(),
+            bounds: None,
+        };
+        let certify = |solved: &MinMax| {
+            portfolios
+                .certify(&form, solved, (value, size), (unit, 1.0 / unit), named)
+                .kkt
+        };
+        let sound = certify(&solved);
+        assert!(sound.within_tolerance(), "{sound:?}");
+        let budget = solved.multipliers.equalities[0];
+        assert!(budget.abs() > 1e-9 && budget.abs() < 1e-5, "{budget}");
+        solved.multipliers.equalities[0] *= 1.001;
+        let off = certify(&solved);
+        assert!(off.stationarity().max(off.dual()) > 1e-5, "{off:?}");
     }
 
     #[test]

@@ -68,7 +68,8 @@ import type { WeightBounds } from "./WeightBounds";
  * the budget, a target return, and each group and bound that binds has its
  * [price](crate::Binding::shadow_price) in CDaR per unit. The certificate is the last
  * round's: its program's multipliers weigh its cuts into a slope of the CDaR at the weights,
- * and price the constraints. The iterations are the simplex method's pivots in every round.
+ * and price the constraints. The iterations are the simplex method's pivots: in the programs
+ * that check the bounds, the groups and a target return, and in every round.
  *
  * ```
  * use cutup::{Constraint, MinCdar, Returns, Status};
