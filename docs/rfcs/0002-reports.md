@@ -227,6 +227,11 @@ Settled with them, since the code can't leave them open:
 - **A target at an end of its range, for those three, has the price the program ends with**
   in 1.1.0. Pricing it from inside the range, as the variance methods do, waits for 1.1.2's
   rule for degenerate vertices.
+- **A shortfall's threshold stays where it is when the budget is priced.**
+  `MinMad::downside`'s program writes the threshold as that much of each asset, which is
+  the same on portfolios that sum to 1. Its multiplier of the budget is then the price at a
+  threshold that grows with what's invested. A report takes that out: the budget's price is
+  the change in the mean shortfall below the same threshold.
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's

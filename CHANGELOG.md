@@ -80,6 +80,15 @@ All notable changes to this project are documented here. The format follows
       linear program ends with, which is one of those it can have.
     - It has no warnings: it estimates no covariance, and a linear program's other optima
       aren't told.
+  - **`MinMad` certifies its weights** the same way: `Status::Optimal`, or `Inexact`, with
+    the MAD of the weights as the `Objective`, or with `downside` their mean shortfall, the
+    simplex method's pivots, and the same constraints with their prices, in that per unit.
+    - With `downside`, the budget's price is what a unit more to invest changes with the
+      threshold where it is. The linear program writes the threshold as that much of every
+      asset, so its own price of the budget is of a threshold that grows with what's
+      invested, and the report takes that out.
+    - As for `MinCvar`, a target return at an end of its range has the price the linear
+      program ends with, and there are no warnings.
 
 ### Changed
 
