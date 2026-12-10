@@ -1,9 +1,12 @@
 //! [`RiskParity`]: equal or budgeted risk contributions.
 
 use super::{correlation, in_null_space};
+use crate::certificate;
 use crate::problem::{Constraints, Objective, Problem};
 use crate::solver::{Steps, newton};
-use crate::{Allocation, CovarianceConfig, CutupError, PerAsset, Returns, Weights, asset};
+use crate::{
+    Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, Weights, asset,
+};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "serde")]
@@ -41,6 +44,32 @@ mod serde_impl;
 /// * [`CutupError::SingularCovariance`] if some long-only portfolio has zero variance.
 /// * [`CutupError::NotConverged`] if the solver stops early, which takes risk budgets more
 ///   than about 10¹⁴ apart.
+///
+/// # Report
+///
+/// A [run](Returns::run)'s report has the status [`Converged`](crate::Status::Converged):
+/// the weights are where an iteration stopped, not a program's optimum, so there's no
+/// objective and nothing binds. Its [`kkt`](crate::Report::kkt) has one residual, in
+/// `stationarity`: how far another step would have moved any weight, relative to it, as
+/// last measured. The iterations are Newton's.
+///
+/// ```
+/// use cutup::{Returns, RiskParity, Status};
+///
+/// let data = Returns::new(&[
+///      [ 0.010, -0.020,  0.005],
+///      [-0.004,  0.015,  0.002],
+///      [ 0.007,  0.003, -0.006],
+///      [ 0.002, -0.001,  0.004],
+///      [-0.003,  0.006,  0.001],
+/// ])?;
+/// let report = data.run(&RiskParity::default()).report()?;
+/// assert_eq!(report.status(), Status::Converged);
+/// assert_eq!(report.objective(), None);
+/// assert!(report.iterations().unwrap().newton() > 0);
+/// assert!(report.kkt().unwrap().stationarity() <= 1e-9);
+/// # Ok::<(), cutup::CutupError>(())
+/// ```
 ///
 /// # Example
 ///
@@ -118,17 +147,39 @@ impl RiskParity {
 impl Allocation for RiskParity {
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
         let budgets = data.resolve("risk_budgets", self.risk_budgets.as_ref())?;
-        data.risk_parity(budgets.as_ref(), &self.covariance)
+        let mut steps = Steps::default();
+        let (weights, _) = data.risk_parity(budgets.as_ref(), &self.covariance, &mut steps)?;
+        Ok(weights)
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let budgets = data.resolve("risk_budgets", self.risk_budgets.as_ref())?;
+        let mut steps = Steps::default();
+        let (weights, decrement) =
+            data.risk_parity(budgets.as_ref(), &self.covariance, &mut steps)?;
+        // The decrement bounds the square of how far a step would still move each weight,
+        // relative to it: its root is that distance.
+        let warnings = certificate::warnings(data, &self.covariance, false);
+        Ok(Solution::converged(
+            weights,
+            steps,
+            decrement.sqrt(),
+            warnings,
+        ))
     }
 }
 
 impl Returns {
-    /// The risk budgeting portfolio, for [`RiskParity`].
+    /// The risk budgeting portfolio, for [`RiskParity`], with the decrement Newton's method
+    /// stopped at: see [`newton::Converged::decrement`]. Its iterations count in `steps`.
     fn risk_parity(
         &self,
         risk_budgets: Option<&DVector<f64>>,
         covariance: &CovarianceConfig,
-    ) -> Result<Weights, CutupError> {
+        steps: &mut Steps,
+    ) -> Result<(Weights, f64), CutupError> {
         let n = self.cov_matrix.ncols();
         let budgets = match risk_budgets {
             Some(b) if b.len() != n => {
@@ -147,12 +198,12 @@ impl Returns {
             None => DVector::from_element(n, 1.0),
         };
         let cov = self.adjusted_covariance(covariance)?;
-        Returns::risk_budget_weights(&cov, &budgets)
-            .map(|w| self.weights(w.iter().copied().collect()))
+        let (w, decrement) = Returns::risk_budget_weights(&cov, &budgets, steps)?;
+        Ok((self.weights(w.iter().copied().collect()), decrement))
     }
 
     /// Minimizes `f(y) = ½ yᵀΣy − bᵀ ln y` over `y > 0` with [`newton::solve`] and returns
-    /// `y / 1ᵀy`.
+    /// `y / 1ᵀy`, with the decrement the iteration stopped at. Its iterations count in `steps`.
     ///
     /// At the minimum, `yᵢ (Σy)ᵢ = bᵢ`, so the normalized `y` has the budgeted risk
     /// contributions. `f` is unbounded below exactly when a long-only `d` has `dᵀΣd = 0`: then
@@ -166,7 +217,8 @@ impl Returns {
     fn risk_budget_weights(
         cov: &DMatrix<f64>,
         budgets: &DVector<f64>,
-    ) -> Result<DVector<f64>, CutupError> {
+        steps: &mut Steps,
+    ) -> Result<(DVector<f64>, f64), CutupError> {
         let n = cov.ncols();
         let (sigma, volatilities) = correlation(cov)?;
         // Scaling b to a sum of 1 makes the tolerances below independent of its scale, and
@@ -208,8 +260,8 @@ impl Returns {
             },
             Constraints::bounds(DVector::zeros(n), DVector::from_element(n, f64::INFINITY)),
         );
-        match newton::solve(&problem, y, &mut Steps::default()) {
-            Ok(converged) => finish(&converged.y),
+        match newton::solve(&problem, y, steps) {
+            Ok(converged) => Ok((finish(&converged.y)?, converged.decrement)),
             Err(y) => Err(failed(&y)),
         }
     }
@@ -219,7 +271,6 @@ impl Returns {
 mod tests {
     use super::*;
     use crate::InverseVolatility;
-    use crate::solver::newton::ITERATIONS;
     use crate::test_support::{
         assert_weights_close, collinear_returns, full_rank_prices, rank_one_returns, risk_shares,
     };
@@ -313,6 +364,136 @@ mod tests {
     }
 
     #[test]
+    fn a_report_says_where_the_iteration_stopped_on_every_dataset() {
+        let mut reports = 0;
+        for (name, data) in crate::test_support::datasets() {
+            let n = data.labels().len();
+            let rising: Vec<f64> = (1..=n).map(|i| i as f64).collect();
+            for budgets in [None, Some(rising)] {
+                let method = match &budgets {
+                    None => RiskParity::default(),
+                    Some(budgets) => RiskParity::default().risk_budgets(budgets.as_slice()),
+                };
+                // Some datasets have a long-only portfolio that doesn't vary.
+                let Ok(weights) = data.allocate(&method) else {
+                    continue;
+                };
+                let report = data.run(&method).report().unwrap();
+                let what = format!("{name} {budgets:?} {report:?}");
+                assert_eq!(report.weights(), &weights, "{what}");
+                assert_eq!(report.status(), crate::Status::Converged, "{what}");
+                assert_eq!(report.objective(), None, "{what}");
+                assert_eq!(report.binding(), [], "{what}");
+                let iterations = report.iterations().unwrap();
+                assert!(iterations.newton() > 0, "{what}");
+                assert_eq!((iterations.active_set(), iterations.simplex()), (0, 0));
+
+                // Only how far the iteration was from standing still is a residual, and it
+                // stopped within the tolerance.
+                let kkt = report.kkt().unwrap();
+                assert_eq!(
+                    (kkt.primal(), kkt.dual(), kkt.complementarity()),
+                    (0.0, 0.0, 0.0)
+                );
+                let residual = kkt.stationarity();
+                assert!((0.0..=1e-9).contains(&residual), "{what}");
+                assert!(kkt.within_tolerance(), "{what}");
+                // Each asset's share of the variance is its budget's share, as nearly as a
+                // step that far could leave it: a weight off by `r` of itself moves a share
+                // by about twice that, and the others' by as much again.
+                let total: f64 = budgets.as_ref().map_or(n as f64, |b| b.iter().sum());
+                let shares = risk_shares(&data, &weights);
+                for (i, share) in shares.iter().enumerate() {
+                    let want = budgets.as_ref().map_or(1.0, |b| b[i]) / total;
+                    let off = (share - want).abs();
+                    assert!(off <= (4.0 * residual + 1e-12) * want, "{i} {off} {what}");
+                }
+
+                let (periods, assets) = (data.period_count(), n);
+                let too_few = crate::Warning::TooFewPeriods { periods, assets };
+                let expected = if periods <= assets {
+                    vec![too_few]
+                } else {
+                    vec![]
+                };
+                assert_eq!(report.warnings(), expected, "{what}");
+                reports += 1;
+            }
+        }
+        assert!(reports > 10, "{reports}");
+    }
+
+    #[test]
+    fn a_report_s_residual_is_the_root_of_the_decrement_it_stopped_at() {
+        let data = Returns::prices_matrix(full_rank_prices()).unwrap();
+        let budgets = [1.0, 2.0, 5.0];
+        let method = RiskParity::default().risk_budgets(budgets.as_slice());
+        let cov = data
+            .adjusted_covariance(&CovarianceConfig::default())
+            .unwrap();
+        let mut steps = Steps::default();
+        let (weights, decrement) =
+            Returns::risk_budget_weights(&cov, &DVector::from_vec(budgets.to_vec()), &mut steps)
+                .unwrap();
+        // The solver's own measure, which it stops for below 1e-20.
+        assert!(decrement > 0.0 && decrement < 1e-20, "{decrement}");
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights().as_slice(), weights.as_slice());
+        assert_eq!(report.kkt().unwrap().stationarity(), decrement.sqrt());
+        // Every iteration, and nothing else.
+        assert!((2..20).contains(&steps.newton), "{steps:?}");
+        assert_eq!(report.iterations().unwrap().newton(), steps.newton);
+        assert_eq!(report.iterations().unwrap().total(), steps.newton);
+        // `allocate` takes the same steps to the same weights.
+        assert_eq!(data.allocate(&method).unwrap(), *report.weights());
+    }
+
+    #[test]
+    fn a_report_warns_of_too_few_periods_unless_the_covariance_is_given() {
+        // Two periods of three assets. Shrunk, their covariance has full rank, and is
+        // still an estimate from two periods.
+        let data = Returns::returns_matrix(rank_one_returns()).unwrap();
+        let report = data
+            .run(&RiskParity::default().shrinkage(0.5))
+            .report()
+            .unwrap();
+        assert_eq!(report.status(), crate::Status::Converged);
+        let too_few = crate::Warning::TooFewPeriods {
+            periods: 2,
+            assets: 3,
+        };
+        assert_eq!(report.warnings(), [too_few], "{report:?}");
+        // A covariance that isn't theirs has no part of how few they are.
+        let given =
+            CovarianceConfig::matrix(&[[0.0004, 0.0, 0.0], [0.0, 0.0009, 0.0], [0.0, 0.0, 0.0016]])
+                .unwrap();
+        let report = data
+            .run(&RiskParity::default().covariance(given))
+            .report()
+            .unwrap();
+        assert_eq!(report.status(), crate::Status::Converged);
+        assert_eq!(report.warnings(), [], "{report:?}");
+        // Uncorrelated, so the weights are in inverse proportion to the volatilities.
+        let weights = report.weights();
+        assert!((weights[0] / weights[1] - 1.5).abs() < 1e-12, "{weights:?}");
+    }
+
+    #[test]
+    fn a_report_fails_as_the_weights_do() {
+        let data = Returns::prices_matrix(full_rank_prices()).unwrap();
+        let far = RiskParity::default().risk_budgets([1.0, 1e-200, 1.0].as_slice());
+        assert!(matches!(
+            data.run(&far).report(),
+            Err(CutupError::NotConverged)
+        ));
+        let negative = RiskParity::default().risk_budgets([1.0, -1.0, 1.0].as_slice());
+        assert_eq!(
+            data.run(&negative).report().err(),
+            data.allocate(&negative).err()
+        );
+    }
+
+    #[test]
     fn test_risk_parity_stops_once_an_iteration_repeats() {
         // With budgets 10²⁰⁰ apart, the decrease the line search asks for rounds away within a
         // few iterations, and the step it then accepts leaves y exactly as it is. Every
@@ -321,7 +502,17 @@ mod tests {
         let allocator = Returns::prices_matrix(full_rank_prices()).unwrap();
         let budgets = RiskParity::default().risk_budgets([1.0, 1e-200, 1.0].as_slice());
         assert_eq!(allocator.allocate(&budgets), Err(CutupError::NotConverged));
-        let iterations = ITERATIONS.get();
+        let cov = allocator
+            .adjusted_covariance(&CovarianceConfig::default())
+            .unwrap();
+        let mut steps = Steps::default();
+        let stopped = Returns::risk_budget_weights(
+            &cov,
+            &DVector::from_vec(vec![1.0, 1e-200, 1.0]),
+            &mut steps,
+        );
+        assert_eq!(stopped, Err(CutupError::NotConverged));
+        let iterations = steps.newton;
         assert!((1..20).contains(&iterations), "{iterations}");
     }
 

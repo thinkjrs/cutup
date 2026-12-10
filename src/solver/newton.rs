@@ -5,12 +5,6 @@ use crate::problem::{Constraints, Objective, Problem};
 use crate::solver::Steps;
 use nalgebra::DVector;
 
-// The Newton iterations the last solve on this thread ran, for the tests.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static ITERATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Minimizes `f(y) = ½yᵀQy − Σᵢ βᵢ ln yᵢ` over `y > 0`, from `start`, with Newton's method and
 /// a backtracking line search (Spinu, 2013). `problem` has a quadratic form and a barrier, and
 /// no linear term, kinks or constraints but `y > 0`, which the barrier keeps. For a positive
@@ -89,13 +83,9 @@ fn iterate(
     };
     let mut y = start;
 
-    #[cfg(test)]
-    ITERATIONS.set(0);
     let mut previous = f64::INFINITY;
     let mut repeats = Repeats::new();
     for _ in 0..500 {
-        #[cfg(test)]
-        ITERATIONS.set(ITERATIONS.get() + 1);
         steps.newton += 1;
         if repeats.check(&y, previous) {
             return Err(y);
@@ -162,8 +152,6 @@ pub(crate) struct Converged {
     /// decrement had stopped falling, and otherwise before the last full step to it, which
     /// only lowers it. It bounds `(Δᵢ / yᵢ)²`, the square of how far a step would still move
     /// each variable, relative to it.
-    // Nothing reads it until risk parity's report does, in 1.1.0.
-    #[allow(dead_code)]
     pub(crate) decrement: f64,
 }
 
@@ -235,7 +223,7 @@ mod tests {
         assert!((0.0..1e-20).contains(&converged.decrement), "{converged:?}");
 
         // Every iteration counted, and nothing else did.
-        let iterations = ITERATIONS.get() as u64;
+        let iterations = steps.newton;
         assert!((4..20).contains(&iterations), "{iterations}");
         assert_eq!(
             steps,

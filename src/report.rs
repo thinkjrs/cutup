@@ -100,7 +100,7 @@ impl<A: Allocation + ?Sized> Run<'_, A> {
         } = self.method.solve(self.data, &mut context)?;
         let weights = self.data.checked(weights)?;
         Ok(match certificate {
-            Some(certificate) => Report {
+            Some(Found::Certified(certificate)) => Report {
                 weights,
                 status,
                 objective: Some(certificate.objective),
@@ -108,6 +108,20 @@ impl<A: Allocation + ?Sized> Run<'_, A> {
                 kkt: Some(certificate.kkt),
                 binding: certificate.binding,
                 warnings: certificate.warnings,
+            },
+            Some(Found::Converged(converged)) => Report {
+                weights,
+                status,
+                objective: None,
+                iterations: Some(converged.steps.into()),
+                kkt: Some(Kkt {
+                    primal: 0.0,
+                    stationarity: converged.residual,
+                    dual: 0.0,
+                    complementarity: 0.0,
+                }),
+                binding: Vec::new(),
+                warnings: converged.warnings,
             },
             None => Report {
                 weights,
@@ -136,7 +150,29 @@ pub struct Context<'a> {
 pub struct Solution {
     weights: Weights,
     status: Status,
-    certificate: Option<Certificate>,
+    certificate: Option<Found>,
+}
+
+/// What a method that solves something leaves for its report, beside the weights.
+#[derive(Debug)]
+enum Found {
+    /// A program's optimum, with what certifies it.
+    Certified(Certificate),
+    /// Where an iteration stopped.
+    Converged(Converged),
+}
+
+/// What an iterative method leaves for its report: it has no program whose optimum the
+/// weights are, so no objective, and nothing binds.
+#[derive(Debug)]
+struct Converged {
+    /// The iteration's steps.
+    steps: Steps,
+    /// How far the iteration was from standing still where it stopped, relative to the
+    /// weights: reported as the stationarity.
+    residual: f64,
+    /// What the caller should know about the data.
+    warnings: Vec<Warning>,
 }
 
 /// What a method that solves a program leaves for its report, beside the weights.
@@ -212,7 +248,25 @@ impl Solution {
         Solution {
             weights,
             status,
-            certificate: Some(certificate),
+            certificate: Some(Found::Certified(certificate)),
+        }
+    }
+
+    /// `weights` an iteration converged to, in `steps`, with the `residual` it stopped at.
+    pub(crate) fn converged(
+        weights: Weights,
+        steps: Steps,
+        residual: f64,
+        warnings: Vec<Warning>,
+    ) -> Self {
+        Solution {
+            weights,
+            status: Status::Converged,
+            certificate: Some(Found::Converged(Converged {
+                steps,
+                residual,
+                warnings,
+            })),
         }
     }
 }
@@ -343,6 +397,11 @@ impl Report {
     /// periods' place: the CDaR is nowhere less than the largest of them, and that round's
     /// multipliers weigh them as a tail weighs the periods. The weights are the best the
     /// rounds found, and what the weighed cuts make short of their CDaR counts as slack.
+    ///
+    /// For [`RiskParity`](crate::RiskParity) there are no such conditions, and one residual,
+    /// the stationarity: how far another step of Newton's method would have moved any weight,
+    /// relative to that weight, as measured before its last step, which only lowers it. The
+    /// other three are 0.
     #[must_use]
     pub fn kkt(&self) -> Option<Kkt> {
         self.kkt
@@ -398,7 +457,9 @@ pub enum Status {
     /// [`Returns::allocate`] returns. The rest is reported as found, and is good only to the
     /// residuals [`Report::kkt`] shows.
     Inexact,
-    /// An iterative method stopped at its tolerance: [`RiskParity`](crate::RiskParity).
+    /// An iterative method stopped at its tolerance: [`RiskParity`](crate::RiskParity). The
+    /// weights aren't a program's optimum, so the report has no objective and nothing binds.
+    /// [`Report::kkt`] says how near the iteration was to standing still.
     Converged,
     /// Weights by a rule, with nothing to optimize: [`EqualWeight`](crate::EqualWeight),
     /// [`InverseVolatility`](crate::InverseVolatility),

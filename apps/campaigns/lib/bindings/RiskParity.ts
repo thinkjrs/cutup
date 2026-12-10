@@ -36,6 +36,32 @@ import type { PerAsset } from "./PerAsset";
  * * [`CutupError::NotConverged`] if the solver stops early, which takes risk budgets more
  *   than about 10¹⁴ apart.
  *
+ * # Report
+ *
+ * A [run](Returns::run)'s report has the status [`Converged`](crate::Status::Converged):
+ * the weights are where an iteration stopped, not a program's optimum, so there's no
+ * objective and nothing binds. Its [`kkt`](crate::Report::kkt) has one residual, in
+ * `stationarity`: how far another step would have moved any weight, relative to it, as
+ * last measured. The iterations are Newton's.
+ *
+ * ```
+ * use cutup::{Returns, RiskParity, Status};
+ *
+ * let data = Returns::new(&[
+ *      [ 0.010, -0.020,  0.005],
+ *      [-0.004,  0.015,  0.002],
+ *      [ 0.007,  0.003, -0.006],
+ *      [ 0.002, -0.001,  0.004],
+ *      [-0.003,  0.006,  0.001],
+ * ])?;
+ * let report = data.run(&RiskParity::default()).report()?;
+ * assert_eq!(report.status(), Status::Converged);
+ * assert_eq!(report.objective(), None);
+ * assert!(report.iterations().unwrap().newton() > 0);
+ * assert!(report.kkt().unwrap().stationarity() <= 1e-9);
+ * # Ok::<(), cutup::CutupError>(())
+ * ```
+ *
  * # Example
  *
  * ```
