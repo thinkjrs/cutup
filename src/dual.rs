@@ -23,6 +23,7 @@ use crate::problem::{Constraints, Equalities, Multipliers, Objective, Origin, Pr
 use crate::report::Binding;
 use crate::solver::Steps;
 use crate::solver::active_set;
+use crate::solver::cuts;
 #[cfg(test)]
 use crate::solver::cuts::Master;
 use crate::solver::simplex::{self, Outcome, Start};
@@ -233,21 +234,43 @@ impl Portfolios {
         &self,
         form: &Scenarios,
         solved: &MinMax,
+        worst: (f64, f64),
+        units: (f64, f64),
+        named: Named<'_>,
+    ) -> Certified {
+        let ended = Ended {
+            weights: &solved.weights,
+            weighting: &solved.weighting,
+            multipliers: &solved.multipliers,
+        };
+        self.certify_at(form, ended, worst, units, named)
+    }
+
+    /// [`Portfolios::certify`], by what a program [ended](Ended) with.
+    fn certify_at(
+        &self,
+        form: &Scenarios,
+        solved: Ended<'_>,
         (value, size): (f64, f64),
         (unit, scale): (f64, f64),
         named: Named<'_>,
     ) -> Certified {
-        let weights = DVector::from_column_slice(&solved.weights);
-        let slope = &form.scenarios * &solved.weighting;
-        // The terms `g` sums, before any cancel, which the slope is measured against.
-        let terms = form.scenarios.abs() * solved.weighting.abs();
+        let weights = DVector::from_column_slice(solved.weights);
+        let slope = &form.scenarios * solved.weighting;
+        // The terms `g` sums, before any cancel, which the slope is measured against. A
+        // weight of the weighting is exact to the rounding of the 1 it sums to or is
+        // within, not of itself: one that should be 0 and is 1e-18 leaves that much of its
+        // scenario in `g`. So each entry is measured against its largest scenario too,
+        // which is all there is where the worst case is nothing and `g` only that rounding.
+        let largest = DVector::from_fn(weights.len(), |i, _| form.scenarios.row(i).amax());
+        let terms = (form.scenarios.abs() * solved.weighting.abs()).zip_map(&largest, f64::max);
         let support = Support {
             weighting: solved.weighting.as_slice(),
             within: form.weighting,
             summing: form.budget,
             value,
             linear: slope.dot(&weights),
-            size,
+            size: size.max(terms.dot(&weights.abs())),
         };
         let solve = Solve {
             problem: Problem::new(Objective::linear(slope), self.problem(unit).constraints),
@@ -268,6 +291,51 @@ impl Portfolios {
             }
         }
         certified
+    }
+
+    /// [`Portfolios::certify`] for [cutting planes](cuts) over [`Portfolios::problem`]: what
+    /// certifies the point they end with as the least of the function their cuts are of.
+    ///
+    /// That function is no less than the largest of the cuts, which is a min-max too: the
+    /// cuts are its scenarios, and the weighting is what the last program's multipliers
+    /// weigh them by, none below 0 and 1 in all. The program's other multipliers are the
+    /// budget's, a target's and the groups', as [`cuts::Minimum::multipliers`] orders them.
+    /// The point is the best the cutting planes found, which needn't be the last program's
+    /// own: `value` is the function there, and what the weighted cuts make short of it is
+    /// that certificate's slack, measured against the terms the cuts sum at the point.
+    ///
+    /// The cuts are in units `unit` times the data's, which the objective is reported in.
+    pub(crate) fn certify_cuts(
+        &self,
+        solved: &cuts::Solved,
+        value: f64,
+        unit: f64,
+        named: Named<'_>,
+    ) -> Certified {
+        let constraints = self.problem(unit).constraints;
+        let (equals, groups) = (constraints.equalities.e.ncols(), constraints.rows.a.ncols());
+        let y = &solved.multipliers;
+        let form = Scenarios {
+            scenarios: DMatrix::from_columns(&solved.cuts),
+            // Summing to 1, none is past it.
+            weighting: (0.0, 1.0),
+            budget: true,
+            start: vec![],
+            level: 0.0,
+        };
+        // The simplex method's sign for a row that holds the bound up is below 0.
+        let weighting = -y.rows(equals + groups, solved.cuts.len());
+        let multipliers = Multipliers {
+            equalities: y.rows(0, equals).into_owned(),
+            rows: y.rows(equals, groups).into_owned(),
+            turnover: None,
+        };
+        let ended = Ended {
+            weights: &solved.point,
+            weighting: &weighting,
+            multipliers: &multipliers,
+        };
+        self.certify_at(&form, ended, (value, 0.0), (unit, 1.0 / unit), named)
     }
 
     /// The portfolio whose largest `cutᵀw` over `cuts` is least, and that largest value, from
@@ -323,6 +391,17 @@ impl Portfolios {
     pub(crate) fn settle(&self, x: &[f64]) -> Vec<f64> {
         within_bounds(x, &self.bounds)
     }
+}
+
+/// What a program ended with, for [`Portfolios::certify`] to certify its weights by.
+#[derive(Clone, Copy)]
+struct Ended<'a> {
+    /// The weights, each within its bounds.
+    weights: &'a [f64],
+    /// The weighting of the scenarios.
+    weighting: &'a DVector<f64>,
+    /// The multipliers of [`Portfolios::problem`]'s equalities and rows.
+    multipliers: &'a Multipliers,
 }
 
 /// A min-max program's portfolio, with what the program ends with.
@@ -495,6 +574,157 @@ mod tests {
         let kkt_off = kkt(&off);
         assert!((kkt_off.dual() - 1.0).abs() < 1e-12, "{kkt_off:?}");
         assert!(kkt_off.stationarity() > 0.1 * cap, "{kkt_off:?}");
+    }
+
+    #[test]
+    fn a_certificate_of_cuts_reads_the_last_program_s_multipliers() {
+        // Cutting planes over the largest of eight fixed cuts, within bounds, a group and a
+        // target: the function is the cuts' own most, so its value and size at a point are
+        // the largest cut's there.
+        struct Largest(Vec<DVector<f64>>);
+        impl crate::problem::Cuts for Largest {
+            fn cut(&self, x: &[f64]) -> crate::problem::Cut {
+                let x = DVector::from_column_slice(x);
+                let most = |a: &&DVector<f64>, b: &&DVector<f64>| a.dot(&x).total_cmp(&b.dot(&x));
+                let gradient = self.0.iter().max_by(most).unwrap().clone();
+                let value = gradient.dot(&x);
+                crate::problem::Cut { gradient, value }
+            }
+        }
+        let returns = crate::test_support::factor_returns(5, 30, 9);
+        let data = Returns::returns_matrix(returns.clone()).unwrap();
+        let unit = unit_scale(data.returns.amax());
+        let largest = Largest(
+            (0..8)
+                .map(|k| (returns.row(k) - returns.row(k + 8)).transpose() * unit)
+                .collect(),
+        );
+        let mu = data.returns.row_mean();
+        let bounds = WeightBounds::uniform(0.05, 0.4).group([0, 1], 0.1, 0.2);
+        let target = Some(0.4 * mu[0] + 0.3 * mu[2] + 0.3 * mu[4]);
+        let portfolios = Portfolios::new(&data, &bounds, target, &mut Steps::default()).unwrap();
+        let problem = portfolios.problem(unit);
+        let settle = |x: &[f64]| portfolios.settle(x);
+        let start = (&[0.2; 5][..], 0.0);
+        let solved =
+            cuts::solve(&problem, &settle, &largest, start, &mut Steps::default()).unwrap();
+        use crate::problem::Cuts as _;
+        let worst = largest.cut(&solved.point).value;
+        assert!(worst > 1e-3, "{worst:?}");
+        let names = bounds.names(data.labels()).unwrap();
+        let named = Named {
+            labels: data.labels(),
+            bounds: Some(&names),
+        };
+        let certify = |solved: &cuts::Solved| portfolios.certify_cuts(solved, worst, unit, named);
+        let sound = certify(&solved);
+        let residuals = |kkt: &crate::report::Kkt| {
+            [
+                kkt.primal(),
+                kkt.stationarity(),
+                kkt.dual(),
+                kkt.complementarity(),
+            ]
+        };
+        assert!(
+            residuals(&sound.kkt).iter().all(|&r| r <= 1e-12),
+            "{sound:?}"
+        );
+        // The budget, the target and the group's floor or cap, each at a price: one `unit`th
+        // of the program's multiplier, and the target's the multiplier itself.
+        let y = &solved.multipliers;
+        let prices: Vec<f64> = (sound.binding.iter().take(3))
+            .map(Binding::shadow_price)
+            .collect();
+        assert!(y.rows(0, 3).iter().all(|m| m.abs() > 1e-6), "{y:?}");
+        assert_eq!(prices, [y[0] / unit, y[1], y[2].abs() / unit]);
+        assert!(matches!(
+            sound.binding[2].constraint(),
+            Constraint::Group { .. }
+        ));
+
+        // With a multiplier moved to a part it isn't of, the slope is unaccounted for.
+        for (from, to) in [(0, 1), (1, 2), (2, 3)] {
+            let mut off = cuts::Solved {
+                point: solved.point.clone(),
+                rounds: solved.rounds,
+                multipliers: solved.multipliers.clone(),
+                cuts: solved.cuts.clone(),
+            };
+            off.multipliers.swap_rows(from, to);
+            let kkt = certify(&off).kkt;
+            let most = residuals(&kkt).into_iter().fold(0.0, f64::max);
+            assert!(most > 1e-6, "{from} {to} {kkt:?}");
+        }
+
+        // A cut of nothing adds nothing to the slope, whatever it's weighed by, so only the
+        // weighting's own conditions tell. One weighed a quarter leaves it summing to 1.25,
+        // off by a fifth of what it sums. With another at a quarter below 0 it sums to 1
+        // again, and that one is no weight at all.
+        let with = |weights: &[f64]| {
+            let mut cuts = solved.cuts.clone();
+            let mut multipliers = solved.multipliers.as_slice().to_vec();
+            for weight in weights {
+                cuts.push(DVector::zeros(5));
+                multipliers.push(-weight);
+            }
+            let off = cuts::Solved {
+                point: solved.point.clone(),
+                rounds: solved.rounds,
+                multipliers: DVector::from_vec(multipliers),
+                cuts,
+            };
+            certify(&off).kkt
+        };
+        let kkt = with(&[0.25]);
+        assert!((kkt.stationarity() - 0.2).abs() < 1e-15, "{kkt:?}");
+        assert!(kkt.dual() <= 1e-12, "{kkt:?}");
+        let kkt = with(&[0.25, -0.25]);
+        assert!(kkt.stationarity() <= 1e-12, "{kkt:?}");
+        assert_eq!(kkt.dual(), 0.25);
+    }
+
+    #[test]
+    fn a_slope_is_measured_against_all_the_terms_it_sums() {
+        // The MAD's form on some returns, and the same with each period as two of half its
+        // size, weighted alike: the same slope, summing the same terms, though the largest
+        // of them is half as large. So a multiplier that's off leaves the same residual.
+        let data = Returns::returns_matrix(crate::test_support::factor_returns(5, 30, 9)).unwrap();
+        let unit = unit_scale(data.returns.amax());
+        let form = crate::measures::deviation::scenarios(&(&data.returns * unit), None);
+        let portfolios =
+            Portfolios::new(&data, &WeightBounds::default(), None, &mut Steps::default()).unwrap();
+        let mut solved = portfolios
+            .solved(&form, unit, &mut Steps::default())
+            .unwrap();
+        let weights = DVector::from_column_slice(&solved.weights);
+        let most = crate::measures::deviation::most;
+        let value = most(form.scenarios.tr_mul(&weights).as_slice(), form.weighting);
+        let sizes = form.scenarios.abs().tr_mul(&weights.abs());
+        let worst = (value, most(sizes.as_slice(), form.weighting));
+        let named = Named {
+            labels: data.labels(),
+            bounds: None,
+        };
+        let units = (unit, 1.0 / (unit * 30.0));
+        solved.multipliers.equalities[0] += 1e-3;
+        let whole = portfolios.certify(&form, &solved, worst, units, named).kkt;
+        assert!(whole.stationarity() > 1e-6, "{whole:?}");
+
+        let halves = Scenarios {
+            scenarios: DMatrix::from_fn(5, 60, |i, k| form.scenarios[(i, k / 2)] / 2.0),
+            weighting: form.weighting,
+            budget: false,
+            start: vec![],
+            level: 0.0,
+        };
+        solved.weighting = DVector::from_fn(60, |k, _| solved.weighting[k / 2]);
+        let halved = portfolios
+            .certify(&halves, &solved, worst, units, named)
+            .kkt;
+        // The same but for how the two round, which differs with the platform.
+        let apart = (whole.stationarity() - halved.stationarity()).abs();
+        assert!(apart <= 1e-9 * whole.stationarity(), "{whole:?} {halved:?}");
     }
 
     #[test]

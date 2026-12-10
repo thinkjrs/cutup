@@ -61,5 +61,36 @@ import type { WeightBounds } from "./WeightBounds";
  *   the target return, by the sample mean of the returns.
  * * [`CutupError::NotConverged`] if a linear program stops early, or the cuts don't meet the
  *   optimum within 1,000 rounds, which only extreme inputs should cause.
+ *
+ * # Report
+ *
+ * A [run](Returns::run)'s report certifies the weights: its objective is their CDaR, and
+ * the budget, a target return, and each group and bound that binds has its
+ * [price](crate::Binding::shadow_price) in CDaR per unit. The certificate is the last
+ * round's: its program's multipliers weigh its cuts into a slope of the CDaR at the weights,
+ * and price the constraints. The iterations are the simplex method's pivots in every round.
+ *
+ * ```
+ * use cutup::{Constraint, MinCdar, Returns, Status};
+ *
+ * let data = Returns::new(&[
+ *      [ 0.010, -0.020,  0.005],
+ *      [-0.004,  0.015,  0.002],
+ *      [ 0.007,  0.003, -0.006],
+ *      [ 0.002, -0.001,  0.004],
+ *      [-0.003,  0.006,  0.001],
+ *      [-0.006, -0.002,  0.003],
+ * ])?;
+ * let report = data.run(&MinCdar::default().confidence(0.5)).report()?;
+ * assert_eq!(report.status(), Status::Optimal);
+ * let cdar = report.objective().unwrap().value();
+ * assert_eq!(cdar, data.cdar(report.weights(), 0.5)?);
+ * // CDaR doubles with the portfolio, so with no other limit to hold it, a unit more to
+ * // invest adds the CDaR itself.
+ * assert!(cdar > 1e-4);
+ * let budget = report.shadow_price(&Constraint::Budget).unwrap();
+ * assert!((budget - cdar).abs() < 1e-15);
+ * # Ok::<(), cutup::CutupError>(())
+ * ```
  */
 export type MinCdar = { confidence?: number, bounds?: WeightBounds, target_return?: number | null, };

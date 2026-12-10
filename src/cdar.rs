@@ -1,10 +1,13 @@
 //! The portfolio with the lowest conditional drawdown at risk.
 
+use crate::certificate::{Certified, Named};
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::drawdowns::Drawdowns;
 use crate::measures::tail::tail_weight;
+use crate::problem::Cuts;
+use crate::report::{Certificate, Objective};
 use crate::solver::{Steps, cuts};
-use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
+use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -68,6 +71,37 @@ mod serde_impl;
 ///   the target return, by the sample mean of the returns.
 /// * [`CutupError::NotConverged`] if a linear program stops early, or the cuts don't meet the
 ///   optimum within 1,000 rounds, which only extreme inputs should cause.
+///
+/// # Report
+///
+/// A [run](Returns::run)'s report certifies the weights: its objective is their CDaR, and
+/// the budget, a target return, and each group and bound that binds has its
+/// [price](crate::Binding::shadow_price) in CDaR per unit. The certificate is the last
+/// round's: its program's multipliers weigh its cuts into a slope of the CDaR at the weights,
+/// and price the constraints. The iterations are the simplex method's pivots in every round.
+///
+/// ```
+/// use cutup::{Constraint, MinCdar, Returns, Status};
+///
+/// let data = Returns::new(&[
+///      [ 0.010, -0.020,  0.005],
+///      [-0.004,  0.015,  0.002],
+///      [ 0.007,  0.003, -0.006],
+///      [ 0.002, -0.001,  0.004],
+///      [-0.003,  0.006,  0.001],
+///      [-0.006, -0.002,  0.003],
+/// ])?;
+/// let report = data.run(&MinCdar::default().confidence(0.5)).report()?;
+/// assert_eq!(report.status(), Status::Optimal);
+/// let cdar = report.objective().unwrap().value();
+/// assert_eq!(cdar, data.cdar(report.weights(), 0.5)?);
+/// // CDaR doubles with the portfolio, so with no other limit to hold it, a unit more to
+/// // invest adds the CDaR itself.
+/// assert!(cdar > 1e-4);
+/// let budget = report.shadow_price(&Constraint::Budget).unwrap();
+/// assert!((budget - cdar).abs() < 1e-15);
+/// # Ok::<(), cutup::CutupError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(as = "serde_impl::Wire"))]
 #[non_exhaustive]
@@ -195,23 +229,51 @@ impl Allocation for MinCdar {
     /// seconds at 1,000 periods. This way it's milliseconds there for tens of assets, and about
     /// 0.16 seconds for 500.
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
-        let (weights, _) = self.solve(data)?;
+        let (weights, _, ()) = self.solved(data, &mut Steps::default(), |_| Ok(()))?;
         Ok(data.weights(weights))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let mut steps = Steps::default();
+        let labels = data.labels();
+        let certify = |ended: Ended<'_>| {
+            // After the solve, which finds whatever is wrong with the bounds first.
+            let names = self.bounds.names(labels)?;
+            let named = Named {
+                labels,
+                bounds: Some(&names),
+            };
+            Ok(ended.certify(named))
+        };
+        let (weights, _, certified) = self.solved(data, &mut steps, certify)?;
+        let weights = data.weights(weights);
+        let certificate = Certificate {
+            objective: Objective::Cdar(data.cdar(&weights, self.confidence)?),
+            steps,
+            warnings: Vec::new(),
+            kkt: certified.kkt,
+            binding: certified.binding,
+        };
+        Ok(Solution::certified(weights, certificate))
     }
 }
 
 impl MinCdar {
-    /// The weights, and how many rounds of cuts they took: see [`MinCdar::allocate`].
-    fn solve(&self, data: &Returns) -> Result<(Vec<f64>, usize), CutupError> {
+    /// The weights, how many rounds of cuts they took, and what `then` makes of where the
+    /// cuts [ended](Ended): see [`MinCdar::allocate`]. Every program's pivots count in
+    /// `steps`.
+    fn solved<T>(
+        &self,
+        data: &Returns,
+        steps: &mut Steps,
+        then: impl FnOnce(Ended<'_>) -> Result<T, CutupError>,
+    ) -> Result<(Vec<f64>, usize, T), CutupError> {
         let returns = &data.returns;
         let (t, n) = returns.shape();
         let cap = tail_weight(self.confidence, t)?;
-        let portfolios = Portfolios::new(
-            data,
-            &self.bounds,
-            self.target_return,
-            &mut Steps::default(),
-        )?;
+        let portfolios = Portfolios::new(data, &self.bounds, self.target_return, steps)?;
         // CDaR scales with the returns, and its minimizer doesn't change, so the program is
         // solved on returns scaled to at most 1 in size, as for `MinCvar`.
         let unit = unit_scale(returns.amax());
@@ -224,14 +286,32 @@ impl MinCdar {
         let problem = portfolios.problem(unit);
         let settle = |x: &[f64]| portfolios.settle(x);
         let start = vec![1.0 / n as f64; n];
-        let solved = cuts::solve(
-            &problem,
-            &settle,
-            &drawdowns,
-            (&start, t as f64 * f64::EPSILON),
-            &mut Steps::default(),
-        )?;
-        Ok((solved.point, solved.rounds))
+        let rounding = t as f64 * f64::EPSILON;
+        let solved = cuts::solve(&problem, &settle, &drawdowns, (&start, rounding), steps)?;
+        let made = then(Ended {
+            portfolios: &portfolios,
+            drawdowns: &drawdowns,
+            solved: &solved,
+            unit,
+        })?;
+        Ok((solved.point, solved.rounds, made))
+    }
+}
+
+/// Where min CDaR's cutting planes ended, on returns scaled by `unit`.
+struct Ended<'a> {
+    portfolios: &'a Portfolios,
+    drawdowns: &'a Drawdowns<'a>,
+    solved: &'a cuts::Solved,
+    unit: f64,
+}
+
+impl Ended<'_> {
+    /// What certifies the weights, by the last round's program.
+    fn certify(&self, named: Named<'_>) -> Certified {
+        // The weights' own cut measures their CDaR, on the scaled returns.
+        let cdar = self.drawdowns.cut(&self.solved.point).value;
+        (self.portfolios).certify_cuts(self.solved, cdar, self.unit, named)
     }
 }
 
@@ -304,6 +384,218 @@ mod tests {
 
     fn data() -> Returns {
         Returns::returns_matrix(factor_returns(5, 60, 11)).unwrap()
+    }
+
+    /// The largest of a report's residuals.
+    fn residual(report: &crate::Report) -> f64 {
+        let kkt = report.kkt().unwrap();
+        [kkt.stationarity(), kkt.dual(), kkt.complementarity()]
+            .into_iter()
+            .fold(kkt.primal(), f64::max)
+    }
+
+    #[test]
+    fn a_report_certifies_the_weights_on_every_dataset() {
+        let mut reports = 0;
+        for (name, data) in crate::test_support::datasets() {
+            let n = data.labels().len();
+            let mean = data.returns.row_mean().sum() / n as f64;
+            for beta in [0.5, 0.9, 0.95] {
+                let plain = MinCdar::default().confidence(beta);
+                let grouped = WeightBounds::default().group([0, 1], 0.1, 0.4);
+                let mut methods = vec![plain.clone()];
+                if n >= 3 {
+                    methods.push(plain.clone().bounds(WeightBounds::uniform(0.02, 0.6)));
+                    methods.push(plain.clone().bounds(grouped.clone().group([2], 0.3, 1.0)));
+                    methods.push(plain.clone().target_return(mean));
+                    methods.push(plain.clone().bounds(grouped).target_return(mean));
+                }
+                for method in methods {
+                    // Some of these bounds leave a dataset no portfolio.
+                    let Ok(weights) = data.allocate(&method) else {
+                        continue;
+                    };
+                    let report = data.run(&method).report().unwrap();
+                    let what = format!("{name} {method:?}");
+                    assert_eq!(report.weights(), &weights, "{what}");
+                    assert_eq!(report.status(), crate::Status::Optimal, "{what} {report:?}");
+                    assert!(residual(&report) <= 1e-12, "{what} {report:?}");
+                    let cdar = data.cdar(&weights, beta).unwrap();
+                    assert_eq!(report.objective(), Some(Objective::Cdar(cdar)), "{what}");
+                    assert_eq!(report.warnings(), [], "{what}");
+                    let iterations = report.iterations().unwrap();
+                    assert!(iterations.simplex() > 0, "{what}");
+                    assert_eq!((iterations.active_set(), iterations.newton()), (0, 0));
+                    reports += 1;
+                }
+            }
+        }
+        assert!(reports > 60, "{reports}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_the_cdar_s_worth_of_each_limit() {
+        // CDaR doubles with the portfolio, so the least of it is what its limits are worth
+        // at their prices: the budget's and the target's, each floor's, and less each
+        // cap's. On returns that the program scales by 8, with every kind of limit binding.
+        let data = Returns::returns_matrix(factor_returns(6, 40, 3)).unwrap();
+        assert_eq!(unit_scale(data.returns.amax()), 8.0);
+        let target = data.returns.row_mean().sum() / 6.0;
+        let bounds = WeightBounds::uniform(0.14, 0.25)
+            .group([4, 5], 0.0, 0.3)
+            .group([2, 3], 0.4, 1.0);
+        let method = MinCdar::default()
+            .confidence(0.8)
+            .bounds(bounds)
+            .target_return(target);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let mut kinds = [false; 6];
+        let mut worth = 0.0;
+        for binding in report.binding() {
+            let price = binding.shadow_price();
+            let (kind, limit) = match binding.constraint() {
+                crate::Constraint::Budget => (0, 1.0),
+                crate::Constraint::TargetReturn => (1, target),
+                crate::Constraint::Bound { side, .. } => match side {
+                    crate::Side::Lower => (2, 0.14),
+                    crate::Side::Upper => (3, -0.25),
+                },
+                crate::Constraint::Group { name, side } => match (name.as_str(), side) {
+                    ("4 + 5", crate::Side::Upper) => (4, -0.3),
+                    ("2 + 3", crate::Side::Lower) => (5, 0.4),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            assert!(price.abs() > 1e-4, "{binding:?}");
+            kinds[kind] = true;
+            worth += price * limit;
+        }
+        assert_eq!(kinds, [true; 6], "{report:?}");
+        let cdar = report.objective().unwrap().value();
+        assert!(cdar > 1e-3, "{cdar}");
+        assert!((worth - cdar).abs() < 1e-12 * cdar, "{worth} {cdar}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_what_a_little_more_of_a_limit_changes() {
+        // Between two portfolios' worth of constraints the least CDaR is linear in a limit,
+        // and its slope is the price: a target's what a unit more of it adds, and a cap's
+        // what a unit more of it takes off.
+        let data = data();
+        let mean = data.returns.row_mean().sum() / 5.0;
+        let least = |target: f64, cap: f64| {
+            let bounds = WeightBounds::default().group([0, 1], 0.0, cap);
+            let method = MinCdar::default()
+                .confidence(0.8)
+                .bounds(bounds)
+                .target_return(target);
+            data.run(&method).report().unwrap()
+        };
+        let cdar = |target: f64, cap: f64| least(target, cap).objective().unwrap().value();
+        let (target, cap, step) = (mean + 2e-4, 0.15, 1e-6);
+        let report = least(target, cap);
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let name = crate::Constraint::Group {
+            name: "0 + 1".into(),
+            side: crate::Side::Upper,
+        };
+        let priced = report
+            .shadow_price(&crate::Constraint::TargetReturn)
+            .unwrap();
+        let slope = (cdar(target + step, cap) - cdar(target - step, cap)) / (2.0 * step);
+        assert!(slope.abs() > 1e-2, "{slope}");
+        assert!(
+            (priced - slope).abs() < 1e-6 * slope.abs(),
+            "{priced} {slope}"
+        );
+        let priced = report.shadow_price(&name).unwrap();
+        let slope = (cdar(target, cap - step) - cdar(target, cap + step)) / (2.0 * step);
+        assert!(slope > 1e-4, "{slope}");
+        assert!((priced - slope).abs() < 1e-6 * slope, "{priced} {slope}");
+    }
+
+    #[test]
+    fn a_report_certifies_a_hedge_whose_cdar_is_only_its_rounding() {
+        // B moves `ratio` times as far as A, the other way, so the two in that ratio never
+        // move, and never fall but by what rounding leaves them: a CDaR near 1e-18, of
+        // returns near 1e-2, measured against the parts it sums and not against the nothing
+        // they come to. C falls 1% every period, and is left out.
+        let moves = [
+            0.013, -0.021, 0.008, -0.004, 0.017, -0.011, 0.006, -0.019, 0.002, 0.009, -0.007, 0.015,
+        ];
+        for ratio in [1.5, 0.7, 2.5] {
+            let returns = DMatrix::from_fn(12, 3, |t, i| match i {
+                0 => moves[t],
+                1 => -ratio * moves[t],
+                _ => -0.01,
+            });
+            let data = Returns::returns_matrix(returns).unwrap();
+            for beta in [0.5, 0.8, 0.9] {
+                let method = MinCdar::default().confidence(beta);
+                let report = data.run(&method).report().unwrap();
+                let what = format!("{ratio} {beta} {report:?}");
+                assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+                assert!(residual(&report) <= 1e-12, "{what}");
+                assert!(report.objective().unwrap().value().abs() < 1e-15, "{what}");
+                assert_eq!(report.weights()[2], 0.0, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_report_certifies_a_portfolio_that_never_falls() {
+        // A rises every period, so all in A has no drawdown, and a CDaR of exactly 0: the
+        // cut there is nothing in every asset, and whatever rounding leaves the earlier
+        // cuts' weights is measured against those cuts, not against the nothing it sums to.
+        let returns = DMatrix::from_fn(12, 3, |t, i| match i {
+            0 => 0.001 + 0.0001 * t as f64,
+            1 => [0.02, -0.03][t % 2],
+            _ => [-0.01, 0.004, -0.02][t % 3],
+        });
+        let data = Returns::returns_matrix(returns).unwrap();
+        for beta in [0.5, 0.9] {
+            let report = data
+                .run(&MinCdar::default().confidence(beta))
+                .report()
+                .unwrap();
+            let what = format!("{beta} {report:?}");
+            assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+            assert!(residual(&report) <= 1e-12, "{what}");
+            assert_eq!(report.objective(), Some(Objective::Cdar(0.0)), "{what}");
+        }
+    }
+
+    #[test]
+    fn the_steps_are_every_program_s() {
+        // A report's pivots are those of the programs that check the bounds and of every
+        // round's, and `allocate` takes the same path to the same weights.
+        let data = data();
+        let method = MinCdar::default()
+            .confidence(0.8)
+            .bounds(WeightBounds::default().group([0, 1], 0.1, 0.4));
+        let mut checking = Steps::default();
+        let portfolios = Portfolios::new(&data, &method.bounds, None, &mut checking).unwrap();
+        assert!(checking.simplex > 0);
+        // The rounds' own, by the same cutting planes.
+        let unit = unit_scale(data.returns.amax());
+        let scaled = &data.returns * unit;
+        let drawdowns = Drawdowns::new(&scaled, tail_weight(0.8, 60).unwrap());
+        let problem = portfolios.problem(unit);
+        let settle = |x: &[f64]| portfolios.settle(x);
+        let start = (&[0.2; 5][..], 60.0 * f64::EPSILON);
+        let mut cutting = Steps::default();
+        let ended = cuts::solve(&problem, &settle, &drawdowns, start, &mut cutting).unwrap();
+        assert!(cutting.simplex >= ended.rounds as u64);
+
+        let mut steps = Steps::default();
+        let (weights, rounds, ()) = method.solved(&data, &mut steps, |_| Ok(())).unwrap();
+        assert_eq!(rounds, ended.rounds);
+        assert_eq!(steps.simplex, checking.simplex + cutting.simplex);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.iterations().unwrap().simplex(), steps.simplex);
+        assert_eq!(report.weights().as_slice(), weights);
     }
 
     #[test]
@@ -476,7 +768,9 @@ mod tests {
         ] {
             let data = Returns::returns_matrix(factor_returns(n, t, seed)).unwrap();
             for (beta, most) in [0.5, 0.9].into_iter().zip(most) {
-                let (_, rounds) = MinCdar::default().confidence(beta).solve(&data).unwrap();
+                let method = MinCdar::default().confidence(beta);
+                let counted = method.solved(&data, &mut Steps::default(), |_| Ok(()));
+                let (_, rounds, ()) = counted.unwrap();
                 assert!(
                     rounds <= most,
                     "{n} assets, {t} periods, β = {beta}: {rounds} rounds"

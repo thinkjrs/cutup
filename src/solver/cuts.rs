@@ -59,6 +59,7 @@ pub(crate) fn solve(
                 point: best_point,
                 rounds,
                 multipliers,
+                cuts: program.cuts,
             });
         }
         // The cut at a point between the best so far and the minimizer, if it cuts the
@@ -90,6 +91,7 @@ pub(crate) fn solve(
                 point,
                 rounds,
                 multipliers,
+                cuts: program.cuts,
             });
         }
         program.add(cut);
@@ -105,9 +107,9 @@ pub(crate) struct Solved {
     pub(crate) rounds: usize,
     /// The last program's multipliers, as [`Minimum::multipliers`] has them: what a report
     /// prices the problem's constraints by.
-    // Nothing reads them until min CDaR's report does, in 1.1.0.
-    #[allow(dead_code)]
     pub(crate) multipliers: DVector<f64>,
+    /// The last program's cuts, in the order of their multipliers.
+    pub(crate) cuts: Vec<DVector<f64>>,
 }
 
 /// A [`Master`] program's minimum.
@@ -321,6 +323,13 @@ mod tests {
         // which is what makes 0.6 · (0, 3) + 0.4 · (2, 0) the same in every weight.
         let y = &solved.multipliers;
         assert_eq!(y.len(), 1 + solved.rounds);
+        // The cuts are the program's, in its multipliers' order: weighed by them, the same
+        // in every weight, the optimum itself.
+        assert_eq!(solved.cuts.len(), solved.rounds);
+        let weighed = (solved.cuts.iter().zip(y.rows(1, solved.rounds).iter()))
+            .fold(dvector![0.0, 0.0], |sum, (cut, weight)| sum - cut * *weight);
+        assert!((weighed[0] - 1.2).abs() < 1e-15, "{weighed:?}");
+        assert!((weighed[1] - 1.2).abs() < 1e-15, "{weighed:?}");
         assert!((y[0] - 1.2).abs() < 1e-15, "{y:?}");
         let cuts = y.rows(1, solved.rounds);
         assert!(cuts.iter().all(|&weight| weight <= 0.0), "{y:?}");
