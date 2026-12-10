@@ -119,6 +119,7 @@ impl Portfolios {
             weighting,
             budget,
             start,
+            level: _,
         } = form;
         let bounds = &self.bounds;
         let n = scenarios.nrows();
@@ -224,6 +225,10 @@ impl Portfolios {
     /// The objective reported is `scale` times the program's, which is in the scenarios'
     /// units, `unit` times the data's. A target's row is in those units too, so its price is
     /// `unit` times what the scale alone would make it.
+    ///
+    /// The form's [level](Scenarios::level) is a constant it wrote as that much of every
+    /// asset, so the program's price of the budget has `Σₜ zₜ` of it in, which a unit more to
+    /// invest wouldn't add. The budget's price is reported without it.
     pub(crate) fn certify(
         &self,
         form: &Scenarios,
@@ -251,10 +256,15 @@ impl Portfolios {
         };
         let mut certified = certificate::certify_among(&solve, named, scale, Some(&terms));
         certified.kkt = kkt::with_support(certified.kkt, &support);
+        let level = form.level * solved.weighting.sum() * scale;
         for binding in &mut certified.binding {
-            if matches!(binding.constraint(), Constraint::TargetReturn) {
-                let price = binding.shadow_price() * unit;
-                *binding = Binding::new(Constraint::TargetReturn, price);
+            let price = binding.shadow_price();
+            match binding.constraint() {
+                Constraint::TargetReturn => {
+                    *binding = Binding::new(Constraint::TargetReturn, price * unit);
+                }
+                Constraint::Budget => *binding = Binding::new(Constraint::Budget, price - level),
+                _ => {}
             }
         }
         certified
@@ -405,6 +415,7 @@ mod tests {
             weighting: (0.0, cap),
             budget: true,
             start: vec![],
+            level: 0.0,
         };
         let portfolios =
             Portfolios::new(&data, &WeightBounds::default(), None, &mut Steps::default()).unwrap();
@@ -510,6 +521,7 @@ mod tests {
                 weighting: (0.0, f64::INFINITY),
                 budget: true,
                 start: vec![],
+                level: 0.0,
             };
             let (dual, worst_dual) = portfolios.min_max(&form, unit).unwrap();
             assert!(

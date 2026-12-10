@@ -25,6 +25,7 @@ pub(crate) fn scenarios(returns: &DMatrix<f64>, cap: f64) -> Scenarios {
         weighting: (0.0, cap),
         budget: true,
         start: starting_tail(returns, cap),
+        level: 0.0,
     }
 }
 

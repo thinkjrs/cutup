@@ -54,5 +54,28 @@ import type { WeightBounds } from "./WeightBounds";
  *   the target return, by the sample mean of the returns.
  * * [`CutupError::NotConverged`] if the linear program stops early, which only extreme inputs
  *   should cause.
+ *
+ * # Report
+ *
+ * A [run](Returns::run)'s report certifies the weights: its objective is their MAD, or with
+ * a threshold their mean shortfall below it, and the budget, a target return, and each
+ * group and bound that binds has its [price](crate::Binding::shadow_price) in that per
+ * unit. The threshold is fixed, so the budget's price is what a unit more to invest changes
+ * with the threshold where it is.
+ *
+ * ```
+ * use cutup::{Constraint, MinMad, Returns, Status, WeightBounds};
+ *
+ * // A returns nothing and then 2%, and B loses 5% either way.
+ * let data = Returns::new(&[[0.00, -0.05], [0.02, -0.05]])?;
+ * let method = MinMad::default().downside(0.01).bounds(WeightBounds::uniform(0.0, 0.8));
+ * let report = data.run(&method).report()?;
+ * assert_eq!(report.status(), Status::Optimal);
+ * // With 0.8 in A, the two periods are 2% and 0.4% short of 1%.
+ * assert!((report.objective().unwrap().value() - 0.012).abs() < 1e-15);
+ * // A unit more to invest goes to B, and leaves each period 5% further short.
+ * assert!((report.shadow_price(&Constraint::Budget).unwrap() - 0.05).abs() < 1e-15);
+ * # Ok::<(), cutup::CutupError>(())
+ * ```
  */
 export type MinMad = { bounds?: WeightBounds, target_return?: number | null, downside?: number | null, };

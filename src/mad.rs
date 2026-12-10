@@ -1,10 +1,14 @@
 //! The portfolio with the lowest mean absolute deviation, or the lowest mean shortfall below a
 //! threshold.
 
+use crate::certificate::Named;
 use crate::dual::{Portfolios, unit_scale};
-use crate::measures;
+use crate::measures::deviation::most;
+use crate::measures::{self, Scenarios};
+use crate::report::{Certificate, Objective};
 use crate::solver::Steps;
-use crate::{Allocation, CutupError, Returns, WeightBounds, Weights};
+use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
+use nalgebra::DVector;
 
 #[cfg(feature = "serde")]
 mod serde_impl;
@@ -61,6 +65,29 @@ mod serde_impl;
 ///   the target return, by the sample mean of the returns.
 /// * [`CutupError::NotConverged`] if the linear program stops early, which only extreme inputs
 ///   should cause.
+///
+/// # Report
+///
+/// A [run](Returns::run)'s report certifies the weights: its objective is their MAD, or with
+/// a threshold their mean shortfall below it, and the budget, a target return, and each
+/// group and bound that binds has its [price](crate::Binding::shadow_price) in that per
+/// unit. The threshold is fixed, so the budget's price is what a unit more to invest changes
+/// with the threshold where it is.
+///
+/// ```
+/// use cutup::{Constraint, MinMad, Returns, Status, WeightBounds};
+///
+/// // A returns nothing and then 2%, and B loses 5% either way.
+/// let data = Returns::new(&[[0.00, -0.05], [0.02, -0.05]])?;
+/// let method = MinMad::default().downside(0.01).bounds(WeightBounds::uniform(0.0, 0.8));
+/// let report = data.run(&method).report()?;
+/// assert_eq!(report.status(), Status::Optimal);
+/// // With 0.8 in A, the two periods are 2% and 0.4% short of 1%.
+/// assert!((report.objective().unwrap().value() - 0.012).abs() < 1e-15);
+/// // A unit more to invest goes to B, and leaves each period 5% further short.
+/// assert!((report.shadow_price(&Constraint::Budget).unwrap() - 0.05).abs() < 1e-15);
+/// # Ok::<(), cutup::CutupError>(())
+/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS), ts(as = "serde_impl::Wire"))]
 #[non_exhaustive]
@@ -170,18 +197,68 @@ impl Allocation for MinMad {
     /// minimizing it is a min-max, and the dual of the minimum over the portfolio turns it into
     /// a maximization with one row per asset, whose multipliers are the weights.
     fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+        let (portfolios, form, unit) = self.program(data, &mut Steps::default())?;
+        let (weights, _) = portfolios.min_max(&form, unit)?;
+        Ok(data.weights(weights))
+    }
+
+    fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
+        // A run has no options for a method to read yet.
+        let _ = context;
+        let mut steps = Steps::default();
+        let (portfolios, form, unit) = self.program(data, &mut steps)?;
+        let solved = portfolios.solved(&form, unit, &mut steps)?;
+        let labels = data.labels();
+        // After the solve, which finds whatever is wrong with the bounds first.
+        let names = self.bounds.names(labels)?;
+        let named = Named {
+            labels,
+            bounds: Some(&names),
+        };
+        // The worst case at the weights is the periods' deviations summed, or their
+        // shortfalls: as many times the MAD, or the mean shortfall, as there are periods, on
+        // the scaled returns. So what's reported is that much less of the program's
+        // objective, and each price that much of its multiplier.
+        let held = DVector::from_column_slice(&solved.weights);
+        let value = most(form.scenarios.tr_mul(&held).as_slice(), form.weighting);
+        // Each deviation sums an asset's times its weight, and a hedge's cancel, so the
+        // worst case is measured against the same sum of those terms' sizes.
+        let sizes = form.scenarios.abs().tr_mul(&held.abs());
+        let size = most(sizes.as_slice(), form.weighting);
+        let scale = 1.0 / (unit * data.returns.nrows() as f64);
+        let certified = portfolios.certify(&form, &solved, (value, size), (unit, scale), named);
+        let weights = data.weights(solved.weights);
+        let objective = match self.downside {
+            None => data.mad(&weights)?,
+            Some(threshold) => data.downside_mad(&weights, threshold)?,
+        };
+        let certificate = Certificate {
+            objective: Objective::Mad(objective),
+            steps,
+            warnings: Vec::new(),
+            kkt: certified.kkt,
+            binding: certified.binding,
+        };
+        Ok(Solution::certified(weights, certificate))
+    }
+}
+
+impl MinMad {
+    /// The portfolios to choose from, the min-max form of the MAD or the shortfall on the
+    /// returns scaled, and the power of two they're scaled by. The programs that check the
+    /// portfolios count their pivots in `steps`.
+    fn program(
+        &self,
+        data: &Returns,
+        steps: &mut Steps,
+    ) -> Result<(Portfolios, Scenarios, f64), CutupError> {
         if let Some(threshold) = self.downside.filter(|t| !t.is_finite()) {
             return Err(CutupError::InvalidConfig {
                 field: "threshold",
                 value: threshold,
             });
         }
-        let portfolios = Portfolios::new(
-            data,
-            &self.bounds,
-            self.target_return,
-            &mut Steps::default(),
-        )?;
+        let portfolios = Portfolios::new(data, &self.bounds, self.target_return, steps)?;
         let returns = &data.returns;
         // The program is solved on returns, and a threshold, scaled to at most 1 in size, as
         // for `MinCvar`: neither the MAD's minimizer nor the shortfall's changes with it.
@@ -189,8 +266,7 @@ impl Allocation for MinMad {
         let unit = unit_scale(largest);
         let returns = returns * unit;
         let form = measures::deviation::scenarios(&returns, self.downside.map(|t| t * unit));
-        let (weights, _) = portfolios.min_max(&form, unit)?;
-        Ok(data.weights(weights))
+        Ok((portfolios, form, unit))
     }
 }
 
@@ -410,6 +486,239 @@ mod tests {
             ),
             Err(CutupError::InfeasibleGroups { .. })
         ));
+    }
+
+    /// The largest of a report's residuals.
+    fn residual(report: &crate::Report) -> f64 {
+        let kkt = report.kkt().unwrap();
+        [kkt.stationarity(), kkt.dual(), kkt.complementarity()]
+            .into_iter()
+            .fold(kkt.primal(), f64::max)
+    }
+
+    #[test]
+    fn a_report_certifies_the_weights_on_every_dataset() {
+        let mut reports = 0;
+        for (name, data) in crate::test_support::datasets() {
+            let n = data.labels().len();
+            let mean = data.returns.row_mean().sum() / n as f64;
+            for threshold in [None, Some(0.0), Some(mean), Some(-0.01)] {
+                let plain = match threshold {
+                    None => MinMad::default(),
+                    Some(threshold) => MinMad::default().downside(threshold),
+                };
+                let grouped = WeightBounds::default().group([0, 1], 0.1, 0.4);
+                let mut methods = vec![plain.clone()];
+                if n >= 3 {
+                    methods.push(plain.clone().bounds(WeightBounds::uniform(0.02, 0.6)));
+                    methods.push(plain.clone().bounds(grouped.clone().group([2], 0.3, 1.0)));
+                    methods.push(plain.clone().target_return(mean));
+                    methods.push(plain.clone().bounds(grouped).target_return(mean));
+                }
+                for method in methods {
+                    // Some of these bounds leave a dataset no portfolio.
+                    let Ok(weights) = data.allocate(&method) else {
+                        continue;
+                    };
+                    let report = data.run(&method).report().unwrap();
+                    let what = format!("{name} {method:?}");
+                    assert_eq!(report.weights(), &weights, "{what}");
+                    assert_eq!(report.status(), crate::Status::Optimal, "{what} {report:?}");
+                    assert!(residual(&report) <= 1e-12, "{what} {report:?}");
+                    let measured = match threshold {
+                        None => data.mad(&weights).unwrap(),
+                        Some(threshold) => data.downside_mad(&weights, threshold).unwrap(),
+                    };
+                    assert_eq!(report.objective(), Some(Objective::Mad(measured)), "{what}");
+                    assert_eq!(report.warnings(), [], "{what}");
+                    let iterations = report.iterations().unwrap();
+                    assert!(iterations.simplex() > 0, "{what}");
+                    assert_eq!((iterations.active_set(), iterations.newton()), (0, 0));
+                    reports += 1;
+                }
+            }
+        }
+        assert!(reports > 80, "{reports}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_the_mad_s_worth_of_each_limit() {
+        // The MAD doubles with the portfolio, so the least of it is what its limits are
+        // worth at their prices: the budget's and the target's, each floor's, and less each
+        // cap's. On returns that the program scales by 8, with every kind of limit binding.
+        let data = Returns::returns_matrix(factor_returns(6, 40, 3)).unwrap();
+        assert_eq!(unit_scale(data.returns.amax()), 8.0);
+        let target = data.returns.row_mean().sum() / 6.0;
+        let bounds = WeightBounds::uniform(0.1, 0.25)
+            .group([0, 1], 0.0, 0.3)
+            .group([2, 3], 0.4, 1.0);
+        let method = MinMad::default().bounds(bounds).target_return(target);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        let mut kinds = [false; 6];
+        let mut worth = 0.0;
+        for binding in report.binding() {
+            let price = binding.shadow_price();
+            let (kind, limit) = match binding.constraint() {
+                crate::Constraint::Budget => (0, 1.0),
+                crate::Constraint::TargetReturn => (1, target),
+                crate::Constraint::Bound { side, .. } => match side {
+                    crate::Side::Lower => (2, 0.1),
+                    crate::Side::Upper => (3, -0.25),
+                },
+                crate::Constraint::Group { name, side } => match (name.as_str(), side) {
+                    ("0 + 1", crate::Side::Upper) => (4, -0.3),
+                    ("2 + 3", crate::Side::Lower) => (5, 0.4),
+                    other => panic!("{other:?}"),
+                },
+                other => panic!("{other:?}"),
+            };
+            assert!(price.abs() > 1e-5, "{binding:?}");
+            kinds[kind] = true;
+            worth += price * limit;
+        }
+        assert_eq!(kinds, [true; 6], "{report:?}");
+        let mad = report.objective().unwrap().value();
+        assert!(mad > 1e-3, "{mad}");
+        assert!((worth - mad).abs() < 1e-12 * mad, "{worth} {mad}");
+    }
+
+    #[test]
+    fn a_report_prices_a_unit_of_budget_at_a_fixed_threshold() {
+        // A returns nothing and then 2%, and B loses 5% either way. With A capped at 0.8,
+        // both periods fall short of 1%: by 1% + 5%B, and by 1% − 2%A + 5%B, so the mean
+        // shortfall is 1% + 5%B − 1%A, which is 1.2%. A unit more to invest goes to B and
+        // adds 5%, and a unit more of A in B's place takes 6% off. The threshold stays
+        // where it is: a unit of budget doesn't raise it by 1%.
+        let data = Returns::returns_matrix(nalgebra::dmatrix![
+            0.00, -0.05;
+            0.02, -0.05
+        ])
+        .unwrap();
+        let method = MinMad::default()
+            .downside(0.01)
+            .bounds(WeightBounds::uniform(0.0, 0.8));
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert!((report.weights()[0] - 0.8).abs() < 1e-15, "{report:?}");
+        let shortfall = report.objective().unwrap().value();
+        assert!((shortfall - 0.012).abs() < 1e-15, "{shortfall}");
+        let prices: Vec<_> = report
+            .binding()
+            .iter()
+            .map(|binding| (binding.constraint().clone(), binding.shadow_price()))
+            .collect();
+        assert_eq!(prices.len(), 2, "{prices:?}");
+        assert_eq!(prices[0].0, crate::Constraint::Budget);
+        assert!((prices[0].1 - 0.05).abs() < 1e-15, "{prices:?}");
+        let cap = crate::Constraint::Bound {
+            asset: "0".into(),
+            side: crate::Side::Upper,
+        };
+        assert_eq!(prices[1].0, cap);
+        assert!((prices[1].1 - 0.06).abs() < 1e-15, "{prices:?}");
+    }
+
+    #[test]
+    fn a_report_s_prices_are_what_a_little_more_of_a_limit_changes() {
+        // Between two portfolios' worth of constraints the least MAD, or shortfall, is
+        // linear in a limit, and its slope is the price: a target's what a unit more of it
+        // adds, and a cap's what a unit more of it takes off. A budget of `b` is the same
+        // problem in portfolios of 1, each `b` times as large: the threshold, the target
+        // and the cap are then one `b`th of themselves, and the least is `b` times as much.
+        let data = data();
+        let mean = data.returns.row_mean().sum() / 6.0;
+        for threshold in [None, Some(0.004), Some(-0.002)] {
+            let least = |target: f64, cap: f64, budget: f64| {
+                let bounds = WeightBounds::default().group([0, 1], 0.0, cap / budget);
+                let method = MinMad::default()
+                    .bounds(bounds)
+                    .target_return(target / budget);
+                let method = match threshold {
+                    None => method,
+                    Some(threshold) => method.downside(threshold / budget),
+                };
+                data.run(&method).report().unwrap()
+            };
+            let value = |target: f64, cap: f64, budget: f64| {
+                budget * least(target, cap, budget).objective().unwrap().value()
+            };
+            let (target, cap, step) = (mean + 2e-4, 0.15, 1e-6);
+            let report = least(target, cap, 1.0);
+            let what = format!("{threshold:?} {report:?}");
+            assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+            let close = |priced: f64, slope: f64| {
+                assert!(slope.abs() > 1e-4, "{slope} {what}");
+                assert!(
+                    (priced - slope).abs() < 1e-6 * slope.abs(),
+                    "{priced} {slope} {what}"
+                );
+            };
+            let priced = report
+                .shadow_price(&crate::Constraint::TargetReturn)
+                .unwrap();
+            let above = value(target + step, cap, 1.0);
+            close(
+                priced,
+                (above - value(target - step, cap, 1.0)) / (2.0 * step),
+            );
+            let name = crate::Constraint::Group {
+                name: "0 + 1".into(),
+                side: crate::Side::Upper,
+            };
+            let priced = report.shadow_price(&name).unwrap();
+            let above = value(target, cap + step, 1.0);
+            close(
+                priced,
+                (value(target, cap - step, 1.0) - above) / (2.0 * step),
+            );
+            let priced = report.shadow_price(&crate::Constraint::Budget).unwrap();
+            let above = value(target, cap, 1.0 + step);
+            close(
+                priced,
+                (above - value(target, cap, 1.0 - step)) / (2.0 * step),
+            );
+        }
+    }
+
+    #[test]
+    fn a_report_certifies_a_hedge_whose_mad_is_only_its_rounding() {
+        // B moves `ratio` times as far as A, the other way, so the two in that ratio return
+        // nothing in any period but what rounding leaves them: a MAD near 1e-18, of returns
+        // near 1e-2, measured against the terms it sums and not against the nothing they
+        // come to. C moves on its own, and is left out.
+        let moves = [
+            0.013, -0.021, 0.008, -0.004, 0.017, -0.011, 0.006, -0.019, 0.002, 0.009, -0.007, 0.015,
+        ];
+        for ratio in [1.5, 0.7, 2.5] {
+            let returns = DMatrix::from_fn(12, 3, |t, i| match i {
+                0 => moves[t],
+                1 => -ratio * moves[t],
+                _ => moves[(t + 5) % 12] - 0.001,
+            });
+            let data = Returns::returns_matrix(returns).unwrap();
+            for method in [MinMad::default(), MinMad::default().downside(0.0)] {
+                let report = data.run(&method).report().unwrap();
+                let what = format!("{ratio} {method:?} {report:?}");
+                assert_eq!(report.status(), crate::Status::Optimal, "{what}");
+                assert!(residual(&report) <= 1e-12, "{what}");
+                assert!(report.objective().unwrap().value().abs() < 1e-15, "{what}");
+                assert_eq!(report.weights()[2], 0.0, "{what}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_report_certifies_a_threshold_no_period_falls_short_of() {
+        // No period is short of a threshold below every return, so the shortfall is 0 at
+        // any portfolio, and no weighting makes anything of it.
+        let data = data();
+        let floor = data.returns.min();
+        let method = MinMad::default().downside(floor - 0.01);
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.status(), crate::Status::Optimal, "{report:?}");
+        assert!(residual(&report) <= 1e-12, "{report:?}");
+        assert_eq!(report.objective(), Some(Objective::Mad(0.0)));
     }
 
     /// As for `MinCvar`, the dual's rows start with residuals, so it doesn't stall on a

@@ -24,4 +24,8 @@ pub(crate) struct Scenarios {
     pub(crate) budget: bool,
     /// The periods whose `zₜ` start at their upper bound.
     pub(crate) start: Vec<usize>,
+    /// A constant in every scenario that's written as that much of each asset, which is the
+    /// same on portfolios that sum to 1: the shortfall's threshold, and 0 without one. A
+    /// unit more of budget doesn't add it, so the budget is priced without it.
+    pub(crate) level: f64,
 }
