@@ -690,6 +690,12 @@ Tasks:
   against finite differences. 1.1.0 reports their KKT residuals alone.
 - **The site (S).** Search, the changelog, this roadmap and the policies as pages, and the
   README and docs.rs pointing to it.
+- **A posterior covariance that keeps its digits (S).** `BlackLitterman::posterior_covariance`
+  in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: positive
+  semidefinite by construction and accurate at any `τ`, where 1.1.0's difference of two terms
+  near `τΣ` loses a digit for each power of ten in `τ` and is an error once rounding leaves
+  it indefinite. Every posterior covariance moves in its last digits, so the golden corpus's
+  Black-Litterman files are regenerated on each target.
 - **Release.**
 
 ### 1.1.2: one path for reports

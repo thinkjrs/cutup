@@ -160,6 +160,15 @@ All notable changes to this project are documented here. The format follows
   `rank_deficient6/mean_variance/target_return_costs` among them, to the same numbers on
   every target. An objective the solver finds no minimum for is still
   `CutupError::Unbounded`.
+- **A Black-Litterman posterior covariance at a very large `τ`.** It's the difference of two
+  terms near `τΣ` where the views are certain, and past a `τ` of `1e15` or so that difference
+  is rounding of either sign. Where it left a negative variance,
+  `BlackLitterman::posterior_covariance` returned the matrix as a covariance all the same,
+  and a method holding it wrote JSON it wouldn't read back. The posterior is now checked as
+  `CovarianceConfig::matrix` checks a matrix, and one with a negative eigenvalue beyond
+  rounding is `CutupError::IndefiniteCovariance`. No posterior that was a covariance changes.
+  The fuzzer found it, on one asset at a `τ` of `6e257`, and it's as old as the posterior
+  covariance.
 
 ## [1.0.5] - 2026-12-06
 
