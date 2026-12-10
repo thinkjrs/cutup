@@ -1193,10 +1193,12 @@ def cvar(returns: np.ndarray, weights: np.ndarray, beta: float) -> float:
     return total
 
 
-def min_cvar(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | str:
+def min_cvar(returns: np.ndarray, params: dict, detail: dict | None = None) -> tuple[np.ndarray, float] | str:
     """minimize α + Σuₜ / ((1 − β)T) subject to uₜ ≥ −rₜᵀw − α, u ≥ 0, 1ᵀw = 1, the bounds,
     the groups, and μᵀw = ρ for a target, over x = (w, α, u). The primal, where cutup solves
-    the dual."""
+    the dual. With `detail`, linprog's result is left in it under "result", for its
+    marginals, and the cross-check is skipped: shadow_prices.py solves each case many times
+    over, with a limit moved."""
     t, n = returns.shape
     beta = params.get("confidence", 0.95)
     bounds = weight_bounds_or_default(params, n)
@@ -1233,6 +1235,9 @@ def min_cvar(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | st
     # the optimum, and never below it.
     if abs(value - result.fun) > 1e-8 * np.abs(returns).max():
         raise ValueError(f"CVaR of the weights {value} differs from the program's {result.fun}")
+    if detail is not None:
+        detail["result"] = result
+        return weights, value
     cross_check_cvar(returns, beta, lower, upper, "target_return" in params, value, groups)
     return weights, value
 
@@ -1272,11 +1277,12 @@ def mad(returns: np.ndarray, weights: np.ndarray, threshold: float | None) -> fl
     return float(np.maximum(threshold - portfolio, 0.0).mean())
 
 
-def min_mad(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | str:
+def min_mad(returns: np.ndarray, params: dict, detail: dict | None = None) -> tuple[np.ndarray, float] | str:
     """minimize Σeₜ / T subject to eₜ ≥ (rₜ − μ)ᵀw and eₜ ≥ −(rₜ − μ)ᵀw, or with a threshold
     τ to eₜ ≥ τ − rₜᵀw alone, e ≥ 0, 1ᵀw = 1, the bounds, the groups, and μᵀw = ρ for a
     target, over x = (w, e). The primal, where cutup solves the dual, and with the threshold
-    as a constant, where cutup folds it into the weights through the budget."""
+    as a constant, where cutup folds it into the weights through the budget. `detail` is as
+    for min_cvar."""
     t, n = returns.shape
     threshold = params.get("downside")
     bounds = weight_bounds_or_default(params, n)
@@ -1317,6 +1323,9 @@ def min_mad(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | str
     value = mad(returns, weights, threshold)
     if abs(value - result.fun) > 1e-8 * np.abs(returns).max():
         raise ValueError(f"MAD of the weights {value} differs from the program's {result.fun}")
+    if detail is not None:
+        detail["result"] = result
+        return weights, value
     cross_check_mad(returns, threshold, lower, upper, "target_return" in params or groups is not None, value)
     return weights, value
 
@@ -1348,11 +1357,11 @@ def cdar(returns: np.ndarray, weights: np.ndarray, beta: float) -> float:
     return cvar(-falls[:, None], np.ones(1), beta)
 
 
-def min_cdar(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | str:
+def min_cdar(returns: np.ndarray, params: dict, detail: dict | None = None) -> tuple[np.ndarray, float] | str:
     """minimize α + Σzₜ / ((1 − β)T) subject to uₜ ≥ Sₜᵀw, uₜ ≥ uₜ₋₁, u₀ = 0 (each period's
     peak), zₜ ≥ uₜ − Sₜᵀw − α, z ≥ 0, 1ᵀw = 1, the bounds, the groups, and μᵀw = ρ for a
     target, over x = (w, u, z, α), with S the running sums of the returns: the full program,
-    where cutup adds cuts to a smaller one."""
+    where cutup adds cuts to a smaller one. `detail` is as for min_cvar."""
     t, n = returns.shape
     beta = params.get("confidence", 0.95)
     bounds = weight_bounds_or_default(params, n)
@@ -1402,6 +1411,9 @@ def min_cdar(returns: np.ndarray, params: dict) -> tuple[np.ndarray, float] | st
     value = cdar(returns, weights, beta)
     if abs(value - result.fun) > 1e-8 * np.abs(returns).max() * t:
         raise ValueError(f"CDaR of the weights {value} differs from the program's {result.fun}")
+    if detail is not None:
+        detail["result"] = result
+        return weights, value
     cross_check_cdar(returns, beta, lower, upper, "target_return" in params or groups is not None, value)
     return weights, value
 
