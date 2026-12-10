@@ -1,7 +1,7 @@
 use cutup::{
     Allocation, CovarianceConfig, CutupError, EqualWeight, Herc, Hrp, InverseVariance,
     InverseVolatility, MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad,
-    MinVariance, Returns, RiskParity, WeightBounds, Weights,
+    MinVariance, Returns, RiskParity, Status, WeightBounds, Weights,
 };
 use cutup_testkit::random::SplitMix64;
 #[cfg(target_arch = "wasm32")]
@@ -785,24 +785,32 @@ fn every_kind_of_method(assets: usize) -> Vec<(&'static str, Box<dyn Allocation>
     ]
 }
 
+/// Returns with a common factor, of a few sizes, with each one's seed.
+fn of_a_few_sizes() -> impl Iterator<Item = (u64, Returns)> {
+    [(3, 30, 1), (5, 40, 2), (6, 12, 3), (4, 60, 4)]
+        .into_iter()
+        .map(|(assets, periods, seed)| {
+            let mut rng = SplitMix64::new(seed);
+            let load: Vec<f64> = (0..assets).map(|_| 0.5 + rng.uniform()).collect();
+            let rows: Vec<Vec<f64>> = (0..periods)
+                .map(|_| {
+                    let factor = 0.04 * rng.uniform() - 0.02;
+                    (0..assets)
+                        .map(|i| load[i] * factor + 0.03 * (rng.uniform() - 0.5))
+                        .collect()
+                })
+                .collect();
+            (seed, Returns::new(&rows).unwrap())
+        })
+}
+
 #[test]
 fn a_reports_weights_are_allocates_for_every_kind_of_method() {
     // On returns with a common factor, of a few sizes: to the bit, and where a method fails,
     // as a target out of reach does, with the same error.
     let mut solved = 0;
-    for (assets, periods, seed) in [(3, 30, 1), (5, 40, 2), (6, 12, 3), (4, 60, 4)] {
-        let mut rng = SplitMix64::new(seed);
-        let load: Vec<f64> = (0..assets).map(|_| 0.5 + rng.uniform()).collect();
-        let rows: Vec<Vec<f64>> = (0..periods)
-            .map(|_| {
-                let factor = 0.04 * rng.uniform() - 0.02;
-                (0..assets)
-                    .map(|i| load[i] * factor + 0.03 * (rng.uniform() - 0.5))
-                    .collect()
-            })
-            .collect();
-        let data = Returns::new(&rows).unwrap();
-        for (name, method) in every_kind_of_method(assets) {
+    for (seed, data) in of_a_few_sizes() {
+        for (name, method) in every_kind_of_method(data.labels().len()) {
             let weights = data.allocate(&method);
             assert_eq!(data.run(&method).weights(), weights, "{name} at {seed}");
             let report = data.run(&method).report();
@@ -813,4 +821,118 @@ fn a_reports_weights_are_allocates_for_every_kind_of_method() {
     }
     // Most solve: the check isn't of errors alone.
     assert!(solved >= 80, "{solved}");
+}
+
+#[test]
+fn no_kind_of_method_reports_as_one_of_the_caller_s_own() {
+    // A method that doesn't say how it solved is `Uncertified`, which none of the crate's is:
+    // a rule says it's a rule, risk parity that its iteration converged, and a program
+    // certifies its weights, or says they're inexact.
+    let rules = [
+        "equal weight",
+        "inverse volatility",
+        "inverse variance",
+        "hrp",
+        "herc",
+    ];
+    let (mut reports, mut optimal) = (0, 0);
+    for (seed, data) in of_a_few_sizes() {
+        let assets = data.labels().len();
+        let own = Fixed(vec![1.0 / assets as f64; assets]);
+        let report = data.run(&own).report().unwrap();
+        assert_eq!(report.status(), Status::Uncertified);
+        for (name, method) in every_kind_of_method(assets) {
+            let Ok(report) = data.run(&method).report() else {
+                continue;
+            };
+            let status = report.status();
+            let what = format!("{name} at {seed}: {status:?}");
+            if rules.contains(&name) {
+                assert_eq!(status, Status::Rule, "{what}");
+            } else if name == "risk parity" {
+                assert_eq!(status, Status::Converged, "{what}");
+            } else {
+                assert!(
+                    matches!(status, Status::Optimal | Status::Inexact),
+                    "{what}"
+                );
+                assert!(report.kkt().is_some(), "{what}");
+                optimal += usize::from(status.is_optimal());
+            }
+            reports += 1;
+        }
+    }
+    // Most solve, and most of the programs' are certified.
+    assert!(reports >= 80, "{reports}");
+    assert!(optimal >= 50, "{optimal}");
+}
+
+/// The types the crate gives a method to, by the name of each, with whether it has a `solve`
+/// of its own: read from the sources, where each is an `impl Allocation for` at the top of a
+/// module.
+#[cfg(not(target_arch = "wasm32"))]
+fn built_in_methods() -> Vec<(String, bool)> {
+    fn sources(folder: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                found.push(std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    sources(&src, &mut found);
+    let mut methods = Vec::new();
+    for source in &found {
+        let mut lines = source.lines();
+        while let Some(line) = lines.next() {
+            let Some(rest) = line.strip_prefix("impl Allocation for ") else {
+                continue;
+            };
+            let name = rest.trim_end_matches(" {").to_string();
+            // The impl's own lines, to the brace that closes it.
+            let solves = lines
+                .by_ref()
+                .take_while(|line| *line != "}")
+                .any(|line| line.starts_with("    fn solve("));
+            methods.push((name, solves));
+        }
+    }
+    methods.sort();
+    methods
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn no_built_in_method_is_left_on_the_default_solve() {
+    // The default `solve` is for a caller's own method, and reports it as `Uncertified`. A
+    // method added to the crate without one would report so too, and say nothing of it.
+    let methods = built_in_methods();
+    for (name, solves) in &methods {
+        assert!(solves, "{name} has no `solve` of its own");
+    }
+    // Every one of them is in `every_kind_of_method`, whose reports are checked above: a new
+    // method belongs in both.
+    let names: Vec<&str> = methods.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "EqualWeight",
+            "Herc",
+            "Hrp",
+            "InverseVariance",
+            "InverseVolatility",
+            "MaxDiversification",
+            "MaxSharpe",
+            "MeanVariance",
+            "MinCdar",
+            "MinCvar",
+            "MinMad",
+            "MinVariance",
+            "RiskParity",
+        ]
+    );
 }
