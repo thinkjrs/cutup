@@ -7,6 +7,12 @@ const { rewrite: rewriteDocs } = rewritePath(
   `/llms.mdx${docsRoute}{/*path}.md`,
 );
 
+// Only the pages have a second representation, so the proxy stays off every other request, the
+// static files included. Next reads the matcher as it builds, so it's `docsRoute` written out.
+export const config = {
+  matcher: '/docs/:path*',
+};
+
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // files like `/docs/page.md` are served by the rewrites of the Next.js config
