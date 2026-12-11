@@ -4,6 +4,8 @@ import { generateOGImage } from 'fumadocs-ui/og';
 import { appName, getPageImageUrl } from '@/lib/shared';
 
 export const revalidate = false;
+// other paths are 404s, never images rendered and cached on request
+export const dynamicParams = false;
 
 export async function GET(_req: Request, { params }: RouteContext<'/og/docs/[...slug]'>) {
   const { slug } = await params;
