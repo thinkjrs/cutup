@@ -3,7 +3,7 @@ title: Validation
 description: What every method and estimator is checked against, and to what tolerance.
 ---
 
-cutup's own tests don't decide whether its answers are right. Every method and estimator is checked against an independent implementation in Python, on fixed datasets that include singular and ill-conditioned ones, and where a well-known library implements the same thing, cross-checked against it too.
+cutup's own tests don't decide whether its answers are right. Every method and estimator is checked against an independent implementation in Python, on fixed datasets that include singular and ill-conditioned ones.
 
 - **The expected values are committed,** in `tests/fixtures/`, so `cargo test` never needs Python.
 - **CI checks both sides.** When the Rust changes, `tests/reference.rs` checks it still matches the fixtures. When the Python changes, CI checks it still reproduces them.
@@ -173,4 +173,4 @@ Every covariance-based reference works in correlation units `u = diag(σ)w`, as 
 
 Each case's tolerance is relative to the size of the weight. Ill-conditioned correlation matrices get a looser tolerance in proportion to their condition number, which is recorded in the case. Numerically singular ones keep the tight tolerance, because both sides truncate the null space and agree on the minimum-norm solution.
 
-`--check` fails if a weight moves by more than a tenth of its tolerance (a NaN counts as moved), if a case's shape or expected error changes, or if a tolerance changes by more than a factor of two.
+CI's check of the Python side, each script's `--check`, fails if a weight moves by more than a tenth of its tolerance (a NaN counts as moved), if a case's shape or expected error changes, or if a tolerance changes by more than a factor of two.
