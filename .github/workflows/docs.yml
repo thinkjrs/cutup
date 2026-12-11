@@ -3,12 +3,14 @@ name: Docs
 # The docs site under apps/docs: a Next.js app on Fumadocs, which Vercel builds and serves.
 # Runs the Rust snippets in its pages as doctests against the crate in this repository, so a
 # page's code can't stop compiling or its assertions stop holding without failing here. Then
-# checks the app's formatting and types and builds it as Vercel does.
+# checks the app's formatting and types and builds it as Vercel does. Releases merge into main
+# without a PR, so this runs on pushes to release branches too: a release changes the crate's
+# version, which the snippets' lockfile and the getting-started page name.
 
 on:
   pull_request:
   push:
-    branches: [main, develop]
+    branches: [main, develop, "release/**"]
 
 permissions:
   contents: read
@@ -30,12 +32,15 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Rust stable
+        id: toolchain
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable
           components: clippy, rustfmt
 
       # `working-directory` applies to `run` steps only, so these paths are from the repo root.
+      # The key includes the rustc version, so a new stable starts a fresh cache rather than
+      # restoring artifacts the new compiler can't reuse.
       - name: Cache cargo dependencies
         uses: actions/cache@v4
         with:
@@ -43,9 +48,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/docs/snippets/target
-          key: docs-snippets-${{ runner.os }}-${{ hashFiles('apps/docs/snippets/Cargo.lock') }}
+          key: docs-snippets-${{ steps.toolchain.outputs.cachekey }}-${{ runner.os }}-${{ hashFiles('apps/docs/snippets/Cargo.lock') }}
           restore-keys: |
-            docs-snippets-${{ runner.os }}-
+            docs-snippets-${{ steps.toolchain.outputs.cachekey }}-${{ runner.os }}-
 
       - name: Check formatting
         run: cargo fmt --manifest-path snippets/Cargo.toml --check
