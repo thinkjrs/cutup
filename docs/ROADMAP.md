@@ -668,7 +668,7 @@ Tasks:
   timings wait for 1.3.0's clock.
 - **Shadow prices verified (S).** Against HiGHS's duals for LPs and finite differences for QPs,
   in the reference suite.
-- **Docs (L).** The site's first version: Starlight on Vercel at cutup.thinkjrs.dev, getting
+- **Docs (L).** The site's first version: Next.js on Vercel at cutup.thinkjrs.dev, getting
   started in Rust, the method reference and "Choosing a method" from the README, the
   validation page from `reference/README.md`, and pages for reports and shadow prices. CI
   builds it and runs its snippets.
@@ -688,8 +688,8 @@ Tasks:
 - **The ratios' shadow prices (S).** `MaxSharpe` and `MaxDiversification` report the price of
   each binding constraint, mapped from the transformed problem's multipliers and checked
   against finite differences. 1.1.0 reports their KKT residuals alone.
-- **The site (S).** Search, the changelog, this roadmap and the policies as pages, and the
-  README and docs.rs pointing to it.
+- **The site (S).** The changelog, this roadmap and the policies as pages, and the README
+  and docs.rs pointing to it. Search came with 1.1.0's first version.
 - **A posterior covariance that keeps its digits (S).** `BlackLitterman::posterior_covariance`
   in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: positive
   semidefinite by construction and accurate at any `τ`, where 1.1.0's difference of two terms
@@ -1999,8 +1999,10 @@ libraries, in an API they already know.
 Goal: a quant or an engineer goes from nothing to weights in five minutes in their own
 language, and a reviewer finds the math, the tests and the limits of every method.
 
-- **Stack.** Starlight (Astro) on Vercel, decided: MDX with interactive islands for the wasm
-  demos, KaTeX for the math, Pagefind search, and static pages.
+- **Stack.** Next.js on Vercel, with Fumadocs, decided on 2026-12-10 in place of Starlight,
+  so that the site and the sample app are one stack: MDX with client components for the
+  wasm demos, KaTeX for the math, Fumadocs' built-in search, and static pages. It's in
+  `apps/docs`, and a crate there runs the pages' Rust snippets as doctests.
 - **Domain.** cutup.thinkjrs.dev for now: a CNAME to Vercel where thinkjrs.dev's DNS is, and
   no domain to buy. A domain of its own can come later, with redirects.
 - **Sections:**
@@ -2255,7 +2257,8 @@ benchmark infrastructure are new kinds of work. Re-plan at the end of each phase
 ## Open decisions
 
 Agreed on 2026-11-30: the plan as a whole, with one basic VM for benchmarks instead of a
-fleet across three clouds, MIT kept, and Starlight for the docs. Re-cut on 2026-12-02 into
+fleet across three clouds, MIT kept, and Starlight for the docs, which became Next.js on
+2026-12-10. Re-cut on 2026-12-02 into
 a minor per feature, each followed by one to three patches.
 
 | # | Decision | Options | Recommendation | By |
@@ -2266,7 +2269,7 @@ a minor per feature, each followed by one to three patches.
 | 4 | Integer problems | out of scope, as 1.0 said; in-house branch and bound | In, with documented limits and gaps. Desks expect cardinality, and skfolio, Riskfolio-Lib and MATLAB have it | 1.18.0 |
 | 5 | Evaluation in the crate | in; a separate crate; out | In, as pure computation, with no feeds or simulator | 1.31.0 |
 | 6 | Names | PyPI `cutup`; npm `cutup` (unused since 2015), `@cutup/core` or `@thinkjrs/cutup`; a docs domain | Decided on 2026-11-30: `cutup` on PyPI, held by a placeholder, 0.0.1; `@cutup/core` under the npm organization `cutup`, without asking for the bare name; the docs at cutup.thinkjrs.dev for now | Done |
-| 7 | Docs stack | Starlight; Docusaurus; Nextra; mdBook | Decided: Starlight on Vercel | Done |
+| 7 | Docs stack | Starlight; Docusaurus; Nextra; Fumadocs; mdBook | Decided on 2026-12-10: Next.js with Fumadocs on Vercel, in place of Starlight | Done |
 | 8 | Repository layout | one repository; several | One, with the bindings, apps, docs and benchmarks, so a change and its bindings land together | Phase 0 |
 | 9 | Benchmark spend | one VM; three clouds; metal | Decided: one basic VM, created for each run, and a university HPC cluster if access comes through | Done |
 | 10 | manylinux floor | 2_28 (RHEL 8); 2014 (RHEL 7) | 2_28, and 2014 only if a user needs it | Phase 1 |

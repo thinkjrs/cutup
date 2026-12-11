@@ -123,6 +123,11 @@ All notable changes to this project are documented here. The format follows
   - **`examples/report.rs`** prints reports on five methods' weights for one ad budget, and
     checks a shadow price by relaxing the limit it prices. The README has a section on
     reports.
+- **A docs site,** in `apps/docs`, which isn't part of the published crate: a Next.js app on
+  Fumadocs, for Vercel. Its first version has getting started in Rust, choosing a method,
+  every method with its math, the estimators, reports and shadow prices, the guides and what
+  each method is verified against. A crate beside it runs the pages' Rust snippets as
+  doctests, and CI runs those and builds the site.
 
 ### Changed
 
