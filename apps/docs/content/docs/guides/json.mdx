@@ -13,23 +13,39 @@ With the `serde` feature, these all serialize and deserialize:
 
 `CutupError` and rolling windows serialize, but don't deserialize. The format follows the API rather than cutup's internals: **each method or config is an object whose keys are its builders**, each with its argument. A builder without one, such as `allow_short` or `semicovariance`, takes `true`.
 
-```rust ignore
-use cutup::{MeanVariance, Returns, Weights};
+```rust
+use cutup::{MeanVariance, Returns, WeightBounds, Weights};
 
-let method: MeanVariance = serde_json::from_str(r#"{
-    "risk_aversion": 50.0,
-    "bounds": {
-        "upper": 0.6,
-        "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.7}]
-    },
-    "covariance": {"shrinkage": 0.1}
-}"#)?;
-// The same as MeanVariance::risk_aversion(50.0)
-//     .bounds(WeightBounds::uniform(0.0, 0.6).group(["A", "B"], 0.0, 0.7))
-//     .shrinkage(0.1)
-let weights = data.allocate(&method)?;
-let json = serde_json::to_string(&weights)?; // {"A":…,"B":…,"C":…}
-let back: Weights = serde_json::from_str(&json)?;
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+
+    let method: MeanVariance = serde_json::from_str(r#"{
+        "risk_aversion": 50.0,
+        "bounds": {
+            "upper": 0.6,
+            "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.7}]
+        },
+        "covariance": {"shrinkage": 0.1}
+    }"#)?;
+    // The same as the builders.
+    let built = MeanVariance::risk_aversion(50.0)
+        .bounds(WeightBounds::uniform(0.0, 0.6).group(["A", "B"], 0.0, 0.7))
+        .shrinkage(0.1);
+    assert_eq!(method, built);
+
+    let weights = data.allocate(&method)?;
+    let json = serde_json::to_string(&weights)?; // {"A":…,"B":…,"C":…}
+    let back: Weights = serde_json::from_str(&json)?;
+    assert_eq!(back, weights);
+    Ok(())
+}
 ```
 
 The forms:

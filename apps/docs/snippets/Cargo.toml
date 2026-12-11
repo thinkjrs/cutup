@@ -13,7 +13,8 @@ path = "lib.rs"
 
 # Dev-dependencies, since only the doctests use them.
 [dev-dependencies]
-# Every feature, since the pages show the JSON and the nalgebra constructors too.
+# The features a snippet can run with: the JSON guide's does with `serde`. `ts-rs` is left out,
+# since its one snippet is shown without running.
 cutup = { path = "../../..", features = ["nalgebra", "serde"] }
 # What the README's doctests use, which the pages' snippets come from.
 nalgebra = { version = "0.33.2", features = ["macros"] }
