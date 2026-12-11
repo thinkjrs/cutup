@@ -1,6 +1,6 @@
 [package]
 name = "cutup"
-version = "1.0.5"
+version = "1.1.0"
 edition = "2024"
 authors = ["Jason R. Stevens, CFA <jason@thinkjrs.dev>"]
 license = "MIT"
