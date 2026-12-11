@@ -15,9 +15,8 @@ export const config = {
 
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  // files like `/docs/page.md` are served by the rewrites of the Next.js config
-  const result =
-    isMarkdownPreferred(request) && !/\.(md|txt)$/.test(pathname) && rewriteDocs(pathname);
+  // files like `/docs/page.md` are served by the rewrite of the Next.js config
+  const result = isMarkdownPreferred(request) && !pathname.endsWith('.md') && rewriteDocs(pathname);
 
   if (result) {
     return NextResponse.rewrite(new URL(result, request.nextUrl), {
