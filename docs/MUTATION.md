@@ -32,7 +32,7 @@ the same seed, as CI does:
 PROPTEST_RNG_SEED=20261126 cargo mutants -j 4
 ```
 
-The whole crate has 4,274 mutants and takes about 2 hours on GitHub's eight
+The whole crate has 4,960 mutants and takes under 3 hours on GitHub's eight
 jobs. A mutant that makes a solver loop forever times out, which counts as
 caught.
 Run it on an otherwise idle machine: on a busy one, caught and missed mutants
@@ -57,12 +57,12 @@ GitHub runs scheduled workflows from `main` only.
 
 Full runs, on the code as it was at each:
 
-| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 | 1.0.4 | 1.0.5 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 | 3,244 | 3,276 |
-| Timed out | 19 | 34 | 37 | 37 | 37 | 37 | 37 | 37 |
-| Missed | 187 | 142 | 49 | 42 | 41 | 41 | 41 | 41 |
-| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 | 944 | 920 |
+| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 | 1.0.4 | 1.0.5 | 1.1.0 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 | 3,244 | 3,276 | 3,796 |
+| Timed out | 19 | 34 | 37 | 37 | 37 | 37 | 37 | 37 | 43 |
+| Missed | 187 | 142 | 49 | 42 | 41 | 41 | 41 | 41 | 41 |
+| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 | 944 | 920 | 1,080 |
 
 - **0.3.2** was the first, after the tests added with this setup. Before them
   it had 104 missed and 209 timed out, most of which were slow tests on a busy
@@ -96,10 +96,16 @@ Full runs, on the code as it was at each:
   viable mutants, all caught. The PRs' runs found two that no test caught,
   the sign of min variance's zero linear term and a long-short start that
   repeated `target_return`, and the PRs fixed both before they merged.
+- **1.1.0** adds reports, and the same 41 survive, matched by file, function
+  and replacement: Newton's `solve` is now `iterate` and the simplex method's
+  `solve_perturbing` is `phases`. Reports and the names for constraints bring
+  526 more viable mutants, and none is missed. Six more time out: eleven
+  new ones, most of them in the simplex method's pivots and its factors'
+  transposed solve, less five of 1.0.5's that a test now catches first.
 
 ## Known survivors
 
-41 of the 3,354 viable mutants survive, so 98.8% are caught. None of them can
+41 of the 3,880 viable mutants survive, so 98.9% are caught. None of them can
 change a result, and each is one of these kinds:
 
 - **An exact boundary: 20.** `<` for `<=`, or `>` for `>=`, where the two
