@@ -4,7 +4,7 @@ import { gitConfig } from '@/lib/shared';
 const points = [
   {
     title: 'Thirteen methods, one call',
-    body: 'Min variance, mean-variance, max Sharpe, risk parity, HRP, HERC, max diversification, and min CVaR, MAD and CDaR, with bounds, group limits and rebalancing costs.',
+    body: 'Min variance, mean-variance, max Sharpe, max diversification, risk parity, HRP, HERC, min CVaR, MAD and CDaR, and equal, inverse-volatility and inverse-variance weights, with bounds, group limits and rebalancing costs.',
     href: '/docs/choosing-a-method',
   },
   {
