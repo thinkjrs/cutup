@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+Reports and shadow prices. A run ends in a report: the weights with their status, the
+objective, the solver's steps, the residuals of the optimality conditions, and each
+constraint that binds with its shadow price, by name. Every built-in method reports, and the
+methods that solve a program certify their weights. Constraints get names for it, and the
+docs site has its first version. Two fixes change weights, both on covariances that some
+trade adds no variance to.
+
 ### Added
 
 - **Names for constraints** ([RFC 0001](docs/rfcs/0001-constraint-names.md)).
@@ -1622,7 +1631,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.0.5...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/thinkjrs/cutup/compare/1.0.5...1.1.0
 [1.0.5]: https://github.com/thinkjrs/cutup/compare/1.0.4...1.0.5
 [1.0.4]: https://github.com/thinkjrs/cutup/compare/1.0.3...1.0.4
 [1.0.3]: https://github.com/thinkjrs/cutup/compare/1.0.2...1.0.3
