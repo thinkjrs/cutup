@@ -43,3 +43,12 @@ CI runs the last four on every pull request, in `.github/workflows/docs.yml`.
 The site is a Vercel project whose root directory is `apps/docs`, with the Next.js preset and no other settings: Vercel installs with yarn and runs `yarn build`. A push to `main` deploys to production, and other branches get preview deployments.
 
 The Rust snippets don't run on Vercel. CI runs them.
+
+## When the crate's version changes
+
+Two things here name the crate's version, and a release updates both with the crate's own:
+
+- **`snippets/Cargo.lock`** records it, as `fuzz/Cargo.lock` and `apps/campaigns/Cargo.lock` do. CI runs the snippets with `--locked`, which fails on a lockfile that's a version behind. `cargo test --manifest-path snippets/Cargo.toml`, without `--locked`, brings it up.
+- **`content/docs/get-started.mdx`** has it in each `Cargo.toml` line it shows.
+
+cargo-deny doesn't read `snippets/Cargo.lock`. Its dependencies are the crate's own and its tests', so a fix for an advisory goes into it with the other lockfiles.
