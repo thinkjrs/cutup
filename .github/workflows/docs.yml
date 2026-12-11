@@ -1,0 +1,84 @@
+name: Docs
+
+# The docs site under apps/docs: a Next.js app on Fumadocs, which Vercel builds and serves.
+# Runs the Rust snippets in its pages as doctests against the crate in this repository, so a
+# page's code can't stop compiling or its assertions stop holding without failing here. Then
+# checks the app's formatting and types and builds it as Vercel does.
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: apps/docs
+
+jobs:
+  snippets:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+
+      # `working-directory` applies to `run` steps only, so these paths are from the repo root.
+      - name: Cache cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/docs/snippets/target
+          key: docs-snippets-${{ runner.os }}-${{ hashFiles('apps/docs/snippets/Cargo.lock') }}
+          restore-keys: |
+            docs-snippets-${{ runner.os }}-
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path snippets/Cargo.toml --check
+
+      - name: Run clippy
+        run: cargo clippy --manifest-path snippets/Cargo.toml --locked --all-targets -- -D warnings
+
+      # Every Rust code block in content/docs, as a doctest.
+      - name: Run the pages' snippets
+        run: cargo test --manifest-path snippets/Cargo.toml --locked
+
+  site:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: apps/docs/yarn.lock
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Check formatting
+        run: yarn format:check
+
+      - name: Check types
+        run: yarn typecheck
+
+      - name: Build
+        run: yarn build
