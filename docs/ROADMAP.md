@@ -733,6 +733,30 @@ Tasks:
   against finite differences. 1.1.0 reports their KKT residuals alone.
 - **The site (S).** The changelog, this roadmap and the policies as pages, and the README
   and docs.rs pointing to it. Search came with 1.1.0's first version.
+- **The site's domain (S).** 1.1.0 deployed to `cutup-docs.vercel.app`, with
+  `cutup.thinkjrs.dev` attached to the project and waiting on its DNS record, a CNAME for
+  `cutup`. Once it resolves, a deploy moves the pages' social images to it, and the README's
+  and docs.rs's links name it.
+- **The site's pages, expanded (L).** 21 of 1.1.0's 27 pages are the README's sections as
+  they stood. Each gets written for the site: what the method or estimator is for, when to
+  pick it and when not to, every option with its default, the errors it returns, and a worked
+  case with its numbers explained. The guides grow the same way, and the method reference
+  links each method to its page, its example and what it's verified against.
+- **Examples, more thorough (M).** Each program in `examples/` goes further than one call and
+  a table: the data it uses and why, the choices a user would face, what the output says and
+  a check of it, as `report.rs` checks a shadow price. New ones cover what has none: the
+  estimators, a frontier, target volatility, labels and JSON.
+- **The examples' code on the site (M).** The examples page becomes a section with a page per
+  program, showing the code from `examples/` itself, read at build time so it can't drift,
+  with its output and a walk through it. CI already runs the examples, and the site's build
+  fails on a page whose program is gone.
+- **The lockfiles off a yanked serde (S).** `serde`, `serde_core` and `serde_derive` 1.0.229
+  were yanked after 1.1.0's lockfiles took them. All four lockfiles move to a release that
+  isn't, and cargo-deny reads `apps/docs/snippets/Cargo.lock` as it does the others.
+- **What 1.1.0's reviews left (S).** The rustdoc of `RiskParity` says inverse volatility gives
+  equal risk shares only for uncorrelated assets, which the site's page corrected. And a docs
+  URL answers with HTML or Markdown by `Accept` without saying `Vary: Accept` on the HTML:
+  checked on Vercel, and set if a cache in front could serve the wrong one.
 - **A posterior covariance that keeps its digits (S).** `BlackLitterman::posterior_covariance`
   in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: positive
   semidefinite by construction and accurate at any `τ`, where 1.1.0's difference of two terms
