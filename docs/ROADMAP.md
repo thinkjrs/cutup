@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-06 · Current release: 1.0.5
+Status: agreed · Last updated: 2026-12-10 · Current release: 1.1.0
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -675,6 +675,49 @@ Tasks:
 - **Examples (S).** `examples/report.rs`: a report, and the shadow prices of its binding
   constraints.
 - **Release.**
+
+As built:
+
+- **Names for constraints (#127):** `Constraint` and `Side`, `WeightBounds::named_group`, and
+  `CutupError::DuplicateConstraint`, in JSON and the TypeScript types. RFCs 0001 and 0002 were
+  accepted first (#126).
+- **Reports (#128 to #147):** `Returns::run`, `Report` and its types, and `Allocation::solve`
+  with a default that says `Status::Uncertified`.
+  - **The solvers** return what they end with, and the optimality conditions are checked over
+    the problem form, inside the crate (#129, #131).
+  - **Certified:** min variance and mean-variance at every objective, their rebalances and
+    target volatility included (#132 to #137), with `Warning::NotUnique` (#138); max Sharpe and
+    max diversification (#139); min CVaR, min MAD and min CDaR (#143 to #145).
+  - **The ratios** went further than planned: they report their ratio as the objective and
+    warn as the others do, where the plan had their residuals alone. Their shadow prices are
+    still 1.1.1's.
+  - **Risk parity** reports `Status::Converged` (#146), and the five rules `Status::Rule`. A
+    test checks that no built-in method is left on the default (#147).
+- **Shadow prices verified (#148):** 1,100 prices on 133 of the reference suite's cases, each
+  against the slope of the Python reference's optimum, and for the linear programs HiGHS's
+  duals too.
+- **The example and the README (#149):** `examples/report.rs`, and a section on reports.
+- **The site (#151):** Next.js on Fumadocs in `apps/docs`, 27 pages, with search. A crate
+  beside it runs the pages' Rust snippets as doctests and fails on a page that names another
+  version of cutup, and `docs.yml` runs those and builds the site. The Vercel project and the
+  domain come with the release.
+- **Fixes on the way:**
+  - the multiplier search for a turnover cap or a net target on a covariance that some trade
+    adds no variance to (#136), which changes those weights and one golden case,
+    `rank_deficient6/mean_variance/target_return_costs`, to the same numbers on every target;
+  - the variance and the ratio a report states, summed in doubled precision (#140, #142), and
+    no too-few-periods warning for a given covariance (#141);
+  - a Black-Litterman posterior covariance that rounding leaves indefinite is an error (#150).
+    The release's first fuzz campaign found it, in 1.0.5 too. The Joseph form is 1.1.1's.
+- **The release's checks:**
+  - the public API against 1.0.5: 144 items added with every feature and 116 with none, and
+    none removed or changed;
+  - the golden corpus on macOS, wasm, and x86_64 under Rosetta: no change but #136's case;
+  - the properties three times at 50,000 cases: all 59 pass each time;
+  - mutation: the same 41 missed, of 3,880 viable, as 1.0.5, and the 526 new viable mutants
+    all caught or timed out;
+  - fuzzing: four targets for 30 minutes each, 37.5 million inputs between them, and no
+    crash, on the code with #150's fix.
 
 ### 1.1.1: reports checked, and the site filled in
 
