@@ -49,7 +49,7 @@ The Rust snippets don't run on Vercel. CI runs them.
 Two things here name the crate's version, and a release updates both with the crate's own:
 
 - **`snippets/Cargo.lock`** records it, as `fuzz/Cargo.lock` and `apps/campaigns/Cargo.lock` do. CI runs the snippets with `--locked`, which fails on a lockfile that's a version behind. `cargo test --manifest-path snippets/Cargo.toml`, without `--locked`, brings it up.
-- **`content/docs/get-started.mdx`** has it in each `Cargo.toml` line it shows. The snippets' build fails on a page whose `cutup = …` line names another version.
+- **`content/docs/get-started.mdx`** has it in each `Cargo.toml` line it shows, and its minor in the `cutup = "~1.0"` it pins. The snippets' build fails on a page whose `cutup = …` names another version, or another minor after a `~`.
 
 CI checks both on a release branch that's pushed, as on a pull request.
 
