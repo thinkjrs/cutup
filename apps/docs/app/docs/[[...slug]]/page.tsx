@@ -44,6 +44,9 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   );
 }
 
+// other paths are 404s, never pages rendered and cached on request
+export const dynamicParams = false;
+
 export async function generateStaticParams() {
   return source.generateParams();
 }
