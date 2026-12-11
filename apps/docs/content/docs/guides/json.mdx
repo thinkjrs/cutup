@@ -43,6 +43,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weights = data.allocate(&method)?;
     let json = serde_json::to_string(&weights)?; // {"A":…,"B":…,"C":…}
     let back: Weights = serde_json::from_str(&json)?;
+    // Equal to the last digit with serde_json's `float_roundtrip` feature. Without it a
+    // weight can read back off in its last digit.
     assert_eq!(back, weights);
     Ok(())
 }
@@ -74,5 +76,6 @@ The forms:
 - **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Only an explicit `null` reads back as infinity, so an asset's or a group's missing `upper` is still an error.
 - **Nothing else that isn't finite is written:** serializing a setting, a bound or a value per asset that's NaN or `-f64::INFINITY` is an error, and so is a setting, or an asset's or a group's `lower`, that's `f64::INFINITY`, and a weight among `Weights`, or a frontier point's return or volatility, that isn't finite. JSON would write each as `null`, which reads back as not set, as no cap, or not at all. A value per asset of `f64::INFINITY` is `null`, as a cap is. An error's value is written as it is, so one that isn't finite is `null`.
 - **Weights are in the order of their keys:** read them with a reader that keeps it, as `serde_json::from_str`, `from_slice` and `from_reader` do. `serde_json::Value` sorts an object's keys unless serde_json's `preserve_order` feature is on, and weights read through it in another order than the data's are a `LabelMismatch` when used with the data.
+- **Exact round trips take `float_roundtrip`:** serde_json writes every `f64` with enough digits to read back as the same number, but its default reader is faster than it's exact, and can return one off in its last digit. Turn on serde_json's `float_roundtrip` feature where weights have to read back as they were written.
 - **Checks:** a given covariance matrix is checked as `CovarianceConfig::matrix` checks it. Everything else is checked when a method uses it, as for the builders.
 - **Formats:** values per asset take several forms and limits can be `null`, so this needs a self-describing format such as JSON, not one like bincode. It also needs one that writes an object's keys: MessagePack through `rmp_serde::to_vec` writes an object as an array of its values, which is an error to read, and `rmp_serde::to_vec_named` writes the keys. serde_json's `arbitrary_precision` feature, turned on anywhere in a build, hands numbers over in a form these don't read: a bound or a value per asset written as a decimal then fails to parse.
