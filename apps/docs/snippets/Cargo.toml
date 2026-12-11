@@ -1,0 +1,23 @@
+# Runs the Rust snippets in the site's pages as doctests, against the crate in this
+# repository: `cargo test` here fails when a page's code stops compiling or its assertions
+# stop holding. It isn't published, and cutup's `include` list leaves `apps/` out.
+[package]
+name = "cutup-docs-snippets"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85.0"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+# Dev-dependencies, since only the doctests use them.
+[dev-dependencies]
+# Every feature, since the pages show the JSON and the nalgebra constructors too.
+cutup = { path = "../../..", features = ["nalgebra", "serde"] }
+# What the README's doctests use, which the pages' snippets come from.
+nalgebra = { version = "0.33.2", features = ["macros"] }
+serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+
+# A workspace of its own, so cargo doesn't look for one above it.
+[workspace]
