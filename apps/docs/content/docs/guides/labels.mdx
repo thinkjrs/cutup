@@ -1,0 +1,37 @@
+---
+title: Labels
+description: Name the assets, and use the names in weights and settings.
+---
+
+Name the assets with `labeled`, for example with their tickers. The weights carry the labels, and every setting that takes an asset or a value per asset takes them too: bounds, Black-Litterman views and market weights, current weights, expected returns, risk budgets and transaction costs. Values per asset can be in column order, as before, or pairs of a label and a value, in any order, as an array, a `Vec` or a `HashMap`. Without labels, each asset's label is its column: `"0"`, `"1"`, and so on.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+
+    let weights = data.allocate(
+        &MinVariance::default()
+            // No asset above 60%, and at most 10% in C.
+            .bounds(WeightBounds::uniform(0.0, 0.6).asset("C", 0.0, 0.1))
+            // Current weights left out are 0.
+            .current_weights([("A", 0.6), ("B", 0.4)])
+            .max_turnover(0.2),
+    )?;
+    assert!(weights["C"] <= 0.1 + 1e-12);
+    for (ticker, weight) in weights.labeled() {
+        println!("{ticker}: {weight:.4}");
+    }
+    Ok(())
+}
+```
+
+`println!("{weights}")` prints the same labels and weights as a table, with 4 decimals, or `{weights:.2}` for 2. `weights.iter()`, `weights[i]` and `as_slice()` still go by column. A label that isn't in the data returns `CutupError::UnknownAsset`, and one given twice `CutupError::DuplicateAsset`. Errors about one asset, such as `ZeroVariance`, give both its label and its column.

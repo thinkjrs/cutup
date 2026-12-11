@@ -1,0 +1,44 @@
+---
+title: Group constraints
+description: Cap or floor the total weight of several assets at once.
+---
+
+`WeightBounds::group(members, lower, upper)` limits the total weight of several assets at once, such as every ad channel on one platform, every signal from one source or every fund in one asset class, on top of each asset's own bounds. Members are labels or columns. Groups can overlap, an asset listed twice in one counts once, and an upper limit of `f64::INFINITY` means no cap. `MinVariance`, `MeanVariance` with any objective, with or without rebalancing, `Returns::frontier`, `MinCvar`, `MinMad` and `MinCdar` take them.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?
+        .labeled(["search", "shopping", "video", "social", "display"])?;
+
+    // Alone, min variance puts 83% in search and shopping, the two steadiest, and 6% in
+    // video and social.
+    let bounds = WeightBounds::default()
+        // At most 40% in search and shopping together.
+        .group(["search", "shopping"], 0.0, 0.4)
+        // At least 30% in video and social together.
+        .group(["video", "social"], 0.3, 1.0);
+    let weights = data.allocate(&MinVariance::default().bounds(bounds))?;
+    assert!((weights["search"] + weights["shopping"] - 0.4).abs() < 1e-12);
+    assert!((weights["video"] + weights["social"] - 0.3).abs() < 1e-12);
+    println!("{weights}");
+    Ok(())
+}
+```
+
+A group holds to the rounding of its sum, as the weights sum to 1 to theirs, and limits within `1e-12` of what its members can hold together are taken as rounding. An empty group, a floor that isn't finite and nonnegative, or a cap that's NaN or below the floor returns `CutupError::InvalidConfig`, and a member that isn't one of the assets `CutupError::UnknownAsset`. A group no portfolio within the bounds can meet returns `CutupError::InfeasibleGroups`, naming it by its members' labels in column order, joined with `" + "`, and groups that can each be met but not all at once return it with no name. `WeightBounds::named_group(name, members, lower, upper)` gives a group a name, which the error calls it by instead: a group of fifty assets reads as `paid`. A name is given to one group only and isn't empty, or the bounds return `CutupError::DuplicateConstraint` or `CutupError::InvalidConfig`. With groups, a target return must lie in the range of returns the bounds and groups allow together. For a longer example, with the plain answer, a target return and the error, run:
+
+```bash
+cargo run --example groups
+```

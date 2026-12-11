@@ -1,0 +1,11 @@
+{
+  "title": "Estimators",
+  "pages": [
+    "exponentially-weighted-mean",
+    "capm-returns",
+    "shrinkage-means",
+    "ledoit-wolf",
+    "exponentially-weighted-covariance",
+    "own-covariance"
+  ]
+}

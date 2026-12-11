@@ -1,0 +1,13 @@
+---
+title: Upgrading from 0.3
+description: What 1.0 removed, and what replaces it.
+---
+
+1.0.0 breaks one thing: it removes the two names that 0.3.0 deprecated. Code that builds on 0.3.13 without deprecation warnings builds on 1.0.0 unchanged, and no weights change.
+
+| Removed | Replacement |
+| --- | --- |
+| `PortfolioAllocator` | `Returns` |
+| `Returns::from_returns(&rows)` | `Returns::new(&rows)` |
+
+Code written for 0.2 has more to change, since 0.3.0 made the methods values passed to `allocate`: [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md) maps each name it removed to its replacement.

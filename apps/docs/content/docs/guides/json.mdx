@@ -1,0 +1,62 @@
+---
+title: JSON with serde
+description: Read and write weights, settings, methods and reports as JSON.
+---
+
+With the `serde` feature, these all serialize and deserialize:
+- `Weights`, `Asset` and `PerAsset`;
+- `WeightBounds` and `CovarianceConfig`;
+- `Constraint` and `Side`;
+- a `Report` and its parts;
+- every method, plus `BlackLitterman` and `View`;
+- `FrontierPoint`.
+
+`CutupError` and rolling windows serialize, but don't deserialize. The format follows the API rather than cutup's internals: **each method or config is an object whose keys are its builders**, each with its argument. A builder without one, such as `allow_short` or `semicovariance`, takes `true`.
+
+```rust ignore
+use cutup::{MeanVariance, Returns, Weights};
+
+let method: MeanVariance = serde_json::from_str(r#"{
+    "risk_aversion": 50.0,
+    "bounds": {
+        "upper": 0.6,
+        "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.7}]
+    },
+    "covariance": {"shrinkage": 0.1}
+}"#)?;
+// The same as MeanVariance::risk_aversion(50.0)
+//     .bounds(WeightBounds::uniform(0.0, 0.6).group(["A", "B"], 0.0, 0.7))
+//     .shrinkage(0.1)
+let weights = data.allocate(&method)?;
+let json = serde_json::to_string(&weights)?; // {"A":…,"B":…,"C":…}
+let back: Weights = serde_json::from_str(&json)?;
+```
+
+The forms:
+
+| Type | JSON |
+| --- | --- |
+| `Asset` | its column, `2`, or its label, `"A"` |
+| `PerAsset` | `[0.6, 0.4]` in column order, `{"A": 0.6, "B": 0.4}` by label, or `[[0, 0.6], ["B", 0.4]]` pairs |
+| `Weights` | `{"A": 0.6, "B": 0.4}`, in column order |
+| `WeightBounds` | `{"lower": 0.0, "upper": 0.3, "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}], "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.4}]}`; a named group has its `"name"` too, `{"name": "paid", "members": …}` |
+| `Constraint` | `{"kind": "budget"}`, `{"kind": "bound", "asset": "A", "side": "upper"}` or `{"kind": "group", "name": "paid", "side": "lower"}`; the other kinds are `"target_return"`, `"target_volatility"` and `"turnover"` |
+| `CovarianceConfig` | `{"exponentially_weighted": 11.2, "shrinkage": 0.1}`, or `{"matrix": [[1e-4, 0.0], [0.0, 4e-4]]}`, `{"semicovariance": true}`, `{"ledoit_wolf": "constant_correlation"}` |
+| A method | `{"target_return": 0.001, "expected_returns": {"A": 0.0012, "B": 0.0004}, "allow_short": true}`; `{}` for `EqualWeight` or a method's defaults |
+| `View` | `{"absolute": "A", "q": 0.001}`, `{"relative": ["A", "B"], "q": 0.0005, "confidence": 0.5}` or `{"portfolio": [0.5, -0.5], "q": 0.0002, "variance": 1e-6}` |
+| A rolling window | `{"start": 0, "end": 60, "weights": {…}}`, or `"error"` in place of `"weights"` |
+| `Report` | `{"weights": {…}, "status": "rule", "binding": [], "warnings": []}`, with `"objective"`, `"iterations"` and `"kkt"` where it has them |
+| `CutupError` | `"no_assets"`, or `{"invalid_config": {"field": "risk_aversion", "value": -1.0}}` |
+
+**Rules:**
+- **Defaults:** a setting that's left out is the default, and a setting at its default is left out when writing.
+- **Errors:**
+  - An unknown key, such as `"uper"`.
+  - An array where an object is expected: a method, bounds, an asset's bounds, a group's limits, a covariance config, a Black-Litterman model, a view and a frontier point are each an object.
+  - Keys that exclude each other, such as `bounds` with `allow_short`, or two objectives.
+  - A missing required key, such as mean-variance's objective.
+- **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Only an explicit `null` reads back as infinity, so an asset's or a group's missing `upper` is still an error.
+- **Nothing else that isn't finite is written:** serializing a setting, a bound or a value per asset that's NaN or `-f64::INFINITY` is an error, and so is a setting, or an asset's or a group's `lower`, that's `f64::INFINITY`, and a weight among `Weights`, or a frontier point's return or volatility, that isn't finite. JSON would write each as `null`, which reads back as not set, as no cap, or not at all. A value per asset of `f64::INFINITY` is `null`, as a cap is. An error's value is written as it is, so one that isn't finite is `null`.
+- **Weights are in the order of their keys:** read them with a reader that keeps it, as `serde_json::from_str`, `from_slice` and `from_reader` do. `serde_json::Value` sorts an object's keys unless serde_json's `preserve_order` feature is on, and weights read through it in another order than the data's are a `LabelMismatch` when used with the data.
+- **Checks:** a given covariance matrix is checked as `CovarianceConfig::matrix` checks it. Everything else is checked when a method uses it, as for the builders.
+- **Formats:** values per asset take several forms and limits can be `null`, so this needs a self-describing format such as JSON, not one like bincode. It also needs one that writes an object's keys: MessagePack through `rmp_serde::to_vec` writes an object as an array of its values, which is an error to read, and `rmp_serde::to_vec_named` writes the keys. serde_json's `arbitrary_precision` feature, turned on anywhere in a build, hands numbers over in a form these don't read: a bound or a value per asset written as a decimal then fails to parse.

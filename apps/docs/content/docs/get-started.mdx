@@ -1,0 +1,113 @@
+---
+title: Get started
+description: Install cutup and compute your first weights in Rust.
+---
+
+## Install
+
+Add `cutup` to your `Cargo.toml`:
+
+```toml
+[dependencies]
+cutup = "1.0.5"
+```
+
+cutup 1.0 and 0.3 need Rust 1.85 or newer, and CI tests every change on 1.85 with every feature and with none. cutup 0.2 needs 1.78. The minimum supported Rust version (MSRV) changes only by these rules:
+
+- **Through 0.3.x and 1.0.0:** it stays at 1.85.
+- **After 1.0:** raising it is a minor release, never a patch, and the CHANGELOG says so.
+- **How far back:** it stays at least six months behind the latest stable Rust, so any toolchain from the last six months builds cutup.
+
+To pass nalgebra matrices in and get `DVector` weights out, turn on the `nalgebra` feature. It tracks the nalgebra version cutup depends on, currently 0.33:
+
+```toml
+[dependencies]
+cutup = { version = "1.0.5", features = ["nalgebra"] }
+```
+
+To read methods from JSON and write weights to it, turn on the `serde` feature: see [JSON with `serde`](/docs/guides/json).
+
+```toml
+[dependencies]
+cutup = { version = "1.0.5", features = ["serde"] }
+```
+
+For TypeScript types that match that JSON, turn on the `ts-rs` feature, which turns on `serde` too. Every type that serializes then implements [ts-rs](https://docs.rs/ts-rs)' `TS`. Exporting them takes ts-rs 12 as a dependency of your own, for its `TS` trait and its `Config`. A key that's left out is optional in TypeScript, and a value JSON writes as `null`, such as no cap, is `number | null`.
+
+```toml
+[dependencies]
+cutup = { version = "1.0.5", features = ["ts-rs"] }
+ts-rs = "12"
+```
+
+The `nalgebra` and `ts-rs` features follow those crates' versions. After 1.0, moving either to a version that breaks its own API is a minor cutup release, as raising the MSRV is, and the CHANGELOG says so. To stay on a nalgebra or ts-rs version, pin cutup's minor version, such as `cutup = "~1.0"`. The rest of the API, including the JSON the `serde` feature reads and writes, breaks only in 2.0.
+
+Then export each type, with the types it uses, from a build script or a test:
+
+```rust ignore
+use cutup::MeanVariance;
+use ts_rs::TS;
+
+MeanVariance::export_all(&ts_rs::Config::new().with_out_dir("bindings"))?;
+```
+
+## Your first weights
+
+Pass prices to `Returns::from_prices`, one row per period and one value per asset in each row. Rows can be arrays, `Vec`s or slices. Prices are converted to simple returns, and every covariance-based method works on the covariance of those returns. If you already have returns, use `Returns::new` instead. For log returns, convert either with `data.log_returns()`: see [Log returns](/docs/guides/log-returns).
+
+For data in one flat, row-major slice, such as a JavaScript `Float64Array` or a CSV read row by row, use `from_prices_flat(&values, assets)` or `new_flat(&values, assets)`. With the `nalgebra` feature, `from_prices_matrix` and `from_matrix` take a `DMatrix`.
+
+Build a method from `default()`, or for mean-variance from its objective, and chained settings, and pass it to `allocate`. Any type that implements the `Allocation` trait works, including your own. The `PortfolioAllocator` methods from 0.2, such as `min_variance_allocation`, were removed in 0.3.0: see [Upgrading from 0.2](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md).
+
+Allocation methods return `Weights`: one weight per asset, in the same order as the columns of your input, and labeled with the assets: see [Labels](/docs/guides/labels). Bad input (no assets, too few rows, NaN or infinite values, non-positive prices) returns a `CutupError` instead of producing meaningless weights.
+
+```rust
+use cutup::{
+    CutupError, EqualWeight, Hrp, InverseVolatility, MeanVariance, MinVariance,
+    Returns, WeightBounds,
+};
+
+fn main() -> Result<(), CutupError> {
+    let prices = [
+        [125.0, 1500.0, 210.0, 600.0],
+        [123.0, 1520.0, 215.0, 620.0],
+        [130.0, 1510.0, 220.0, 610.0],
+        [128.0, 1530.0, 225.0, 630.0],
+        [131.0, 1525.0, 223.0, 640.0],
+        [129.5, 1550.0, 228.0, 635.0],
+        [133.0, 1545.0, 226.0, 650.0],
+        [135.5, 1560.0, 231.0, 645.0],
+        [134.0, 1580.0, 229.0, 660.0],
+        [137.0, 1575.0, 234.0, 668.0],
+        [136.0, 1600.0, 238.0, 662.0],
+        [139.5, 1595.0, 236.0, 675.0],
+        [141.0, 1615.0, 241.0, 680.0],
+    ];
+
+    let data = Returns::from_prices(&prices)?;
+
+    let min_variance_weights = data.allocate(&MinVariance::default().allow_short())?;
+    // No asset above 40%.
+    let capped_weights =
+        data.allocate(&MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.4)))?;
+    // Risk aversion is in the units of your returns: per-period returns have small variances,
+    // so meaningful values are large. Shrinking the sample covariance toward its average
+    // variance reduces estimation error.
+    let mean_variance_weights =
+        data.allocate(&MeanVariance::risk_aversion(100.0).shrinkage(0.1))?;
+    let ew_weights = data.allocate(&EqualWeight)?;
+    let inverse_volatility_weights = data.allocate(&InverseVolatility)?;
+    let hrp_weights = data.allocate(&Hrp::default())?;
+
+    println!("Min Variance Weights: {:?}", min_variance_weights.as_slice());
+    println!("Capped Min Variance Weights: {:?}", capped_weights.as_slice());
+    println!("Mean-Variance Weights: {:?}", mean_variance_weights.as_slice());
+    println!("EW Weights: {:?}", ew_weights.as_slice());
+    println!("Inverse Volatility Weights: {:?}", inverse_volatility_weights.as_slice());
+    println!("HRP Weights: {:?}", hrp_weights.as_slice());
+
+    Ok(())
+}
+```
+
+Solvers can leave weights like 0.0003 on assets they barely use. `weights.clean(0.001)` sets every weight smaller in size than 0.001 to 0 and rescales the rest to sum to 1. Unlike PyPortfolioOpt's `clean_weights`, it rescales, so the result can be passed back as current weights. Rescaling can move a weight just past its bounds or a turnover cap.

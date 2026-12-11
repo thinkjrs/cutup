@@ -1,0 +1,39 @@
+---
+title: Drawdown risk
+description: The least conditional drawdown at risk, from the path of the returns.
+---
+
+`MinCdar` is the long-only portfolio with the lowest conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of its worst `1 − β` drawdowns, 5% by default. A drawdown is how far the running sum of the portfolio's returns, from 0 before the first period, is below its highest so far, one after each period; the returns are summed, not compounded, which keeps the program linear. With `(1 − β)T` under one period, CDaR is the maximum drawdown, so a confidence near 1 minimizes that.
+
+It's the one method that depends on the order of the rows, which must be in time order: losses in a row are a deeper drawdown than the same losses spread out, so it suits a budget or a book that mustn't fall far behind its best. It takes bounds, groups and a target return. The full linear program has rows for every period and takes over a minute at 1,000 periods, so `MinCdar` solves it by cutting planes, on a program with a row per cut that each round starts from where the last ended, in milliseconds at that size for tens of assets and a fraction of a second for hundreds. `data.cdar(&weights, β)` measures any portfolio, and `data.stats(&weights)` gives the maximum and average drawdowns too.
+
+```rust
+use cutup::{CutupError, MinCdar, MinCvar, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // Asset 0 loses three periods in a row; asset 1's losses are as large but spread out.
+    let returns = [
+        [ 0.012,  0.004, 0.002],
+        [-0.010, -0.010, 0.001],
+        [-0.010,  0.012, 0.001],
+        [-0.010, -0.010, 0.002],
+        [ 0.015,  0.012, 0.001],
+        [ 0.013, -0.010, 0.002],
+        [ 0.010,  0.012, 0.001],
+    ];
+    let data = Returns::new(&returns)?;
+
+    let cdar = data.allocate(&MinCdar::default().confidence(0.7))?;
+    let cvar = data.allocate(&MinCvar::default().confidence(0.7))?;
+    for (name, weights) in [("min CDaR", &cdar), ("min CVaR", &cvar)] {
+        let stats = data.stats(weights)?;
+        println!(
+            "{name}: {:.2?}, CDaR {:.4}, max drawdown {:.4}",
+            weights.as_slice(),
+            stats.cdar(0.7)?,
+            stats.max_drawdown(),
+        );
+    }
+    Ok(())
+}
+```

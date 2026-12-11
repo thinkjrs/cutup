@@ -1,0 +1,27 @@
+---
+title: Exponentially weighted mean
+description: Expected returns that weigh recent periods more.
+---
+
+In place of the sample mean, `data.exponentially_weighted_mean(half_life)` gives each asset's mean with recent periods weighted more: each period's weight halves every `half_life` periods back from the last row. `exponentially_weighted_mean_decay(λ)` takes the decay instead. It's pandas' `ewm().mean()`, the mean `CovarianceConfig::exponentially_weighted` uses, so the two go together:
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MaxSharpe, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.006,  0.008, -0.003],
+    ];
+    let data = Returns::new(&returns)?;
+    let method = MaxSharpe::default()
+        .expected_returns(data.exponentially_weighted_mean(3.0)?)
+        .covariance(CovarianceConfig::exponentially_weighted(3.0));
+    let weights = data.allocate(&method)?;
+    println!("Max Sharpe, recent: {:?}", weights.as_slice());
+    Ok(())
+}
+```

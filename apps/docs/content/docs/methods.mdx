@@ -1,0 +1,237 @@
+---
+title: Methods
+description: Every allocation method, with what it optimizes, how it's solved and what its report says.
+---
+
+Every method is a value you build and pass to `data.allocate(&method)`, which returns the weights, or to `data.run(&method).report()`, which returns them with a [report](/docs/reports). The weights $w$ sum to 1. Below, $\Sigma$ is the covariance of the returns, $\mu$ their expected returns and $\sigma$ the assets' volatilities, each estimated from the data unless you [give your own](/docs/estimators/own-covariance).
+
+```rust
+use cutup::{
+    Allocation, CutupError, EqualWeight, Herc, Hrp, InverseVariance, InverseVolatility,
+    MaxDiversification, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Returns,
+    RiskParity,
+};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    let methods: Vec<(&str, Box<dyn Allocation>)> = vec![
+        ("equal weight", Box::new(EqualWeight)),
+        ("inverse volatility", Box::new(InverseVolatility)),
+        ("inverse variance", Box::new(InverseVariance)),
+        ("min variance", Box::new(MinVariance::default())),
+        ("mean-variance", Box::new(MeanVariance::risk_aversion(50.0))),
+        ("max Sharpe", Box::new(MaxSharpe::default())),
+        ("max diversification", Box::new(MaxDiversification::default())),
+        ("risk parity", Box::new(RiskParity::default())),
+        ("HRP", Box::new(Hrp::default())),
+        ("HERC", Box::new(Herc::default())),
+        ("min CVaR", Box::new(MinCvar::default().confidence(0.75))),
+        ("min MAD", Box::new(MinMad::default())),
+        ("min CDaR", Box::new(MinCdar::default().confidence(0.75))),
+    ];
+    for (name, method) in &methods {
+        let weights = data.allocate(&**method)?;
+        assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+        println!("{name:<20} {weights}");
+    }
+    Ok(())
+}
+```
+
+## At a glance
+
+| Method | Uses | Solved by | Report's status |
+| --- | --- | --- | --- |
+| [`EqualWeight`](#equal-weight) | Nothing | A formula | `Rule` |
+| [`InverseVolatility`, `InverseVariance`](#inverse-volatility-and-inverse-variance) | Variances | A formula | `Rule` |
+| [`MinVariance`](#minimum-variance) | $\Sigma$ | Active set, or a closed form long-short | `Optimal` |
+| [`MeanVariance`](#mean-variance) | $\mu$, $\Sigma$ | Active set, or a closed form long-short | `Optimal` |
+| [`MaxSharpe`](#maximum-sharpe-ratio) | $\mu$, $\Sigma$ | Active set, or a closed form long-short | `Optimal` |
+| [`MaxDiversification`](#maximum-diversification) | $\Sigma$ | Active set | `Optimal` |
+| [`RiskParity`](#risk-parity) | $\Sigma$ | Newton's method | `Converged` |
+| [`Hrp`](#hierarchical-risk-parity) | $\Sigma$, correlations | Clustering and bisection | `Rule` |
+| [`Herc`](#hierarchical-equal-risk-contribution) | $\Sigma$, correlations | Clustering and splitting | `Rule` |
+| [`MinCvar`](#minimum-cvar) | The returns themselves | Simplex | `Optimal` |
+| [`MinMad`](#minimum-mad) | The returns themselves | Simplex | `Optimal` |
+| [`MinCdar`](#minimum-cdar) | The returns, in order | Cutting planes on simplex | `Optimal` |
+
+A method whose status can be `Optimal` reports `Inexact` instead where a residual of its optimality conditions is past `1e-9`. [Choosing a method](/docs/choosing-a-method) has which to use when, and how large a problem each takes.
+
+Every method that uses $\Sigma$ takes the covariance settings: `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)` and `.covariance(config)`. See [Estimators](/docs/estimators/ledoit-wolf).
+
+## Equal weight
+
+$$
+w_i = \frac{1}{n}
+$$
+
+`EqualWeight` needs no estimates, which makes it the baseline the others have to beat.
+
+## Inverse volatility and inverse variance
+
+$$
+w_i = \frac{1/\sigma_i}{\sum_j 1/\sigma_j}
+\qquad\text{or}\qquad
+w_i = \frac{1/\sigma_i^2}{\sum_j 1/\sigma_j^2}
+$$
+
+`InverseVolatility` and `InverseVariance` give riskier assets less and ignore correlations. Inverse volatility gives every asset the same share of the risk only when the assets are uncorrelated, and inverse variance is the minimum variance portfolio in that case. The weights are always positive.
+
+## Minimum variance
+
+$$
+\min_w \; w^\top \Sigma w
+\quad\text{subject to}\quad
+\mathbf{1}^\top w = 1,\;\; l \le w \le u
+$$
+
+`MinVariance` uses only the covariance. It's long-only by default, $w \ge 0$, and `.bounds(..)` sets each asset's floor and cap and the limits on [groups](/docs/guides/group-constraints) of them. There's no closed form with bounds, so the weights come from an active-set solver, which reaches the exact optimum in a finite number of steps.
+
+With `.allow_short()` there are no bounds, and for an invertible $\Sigma$ the answer is the global minimum variance portfolio:
+
+$$
+w = \frac{\Sigma^{-1}\mathbf{1}}{\mathbf{1}^\top \Sigma^{-1} \mathbf{1}}
+$$
+
+When $\Sigma$ is singular, as with no more periods than assets, many portfolios share the minimum. Long-short, the one with the smallest norm in correlation units is returned, and long-only it's whichever the solver's path reaches. Shrinkage gives a unique answer, and a report says `Warning::NotUnique` where the solver can tell.
+
+From [current weights](/docs/guides/rebalancing) it takes a turnover cap or a turnover penalty.
+
+## Mean-variance
+
+`MeanVariance` starts from one of three objectives, with no default, since a sensible risk aversion depends on the period of the returns:
+
+- **`MeanVariance::risk_aversion(γ)`** maximizes the utility
+  $$
+  \mu^\top w - \frac{\gamma}{2}\, w^\top \Sigma w
+  $$
+- **`MeanVariance::target_return(ρ)`** minimizes $w^\top \Sigma w$ subject to $\mu^\top w = \rho$.
+- **`MeanVariance::target_volatility(σ)`** maximizes $\mu^\top w$ subject to $w^\top \Sigma w \le \sigma^2$: see [Target volatility](/docs/mean-variance/target-volatility).
+
+Each is subject to $\mathbf{1}^\top w = 1$ and the bounds, long-only by default. The expected returns are the sample mean unless you set `.expected_returns(..)`, from one of the [estimators](/docs/estimators/exponentially-weighted-mean) or from [Black-Litterman](/docs/mean-variance/black-litterman).
+
+Risk aversion is in the units of your returns. Per-period returns have small variances, so meaningful values of $\gamma$ are large.
+
+Long-only, a target return has to lie between the lowest and the highest expected return any portfolio within the bounds reaches, or the method returns `CutupError::TargetReturnOutOfRange`.
+
+Long-short, with `.allow_short()`, the solutions for an invertible $\Sigma$ are Merton's (1972), and they're computed through the optimality conditions' linear system, so a singular $\Sigma$ gives an exact optimum or an error when there is none.
+
+From [current weights](/docs/guides/rebalancing) it takes a turnover cap, a turnover penalty $\kappa$ and transaction costs $c$, and with a risk aversion it maximizes
+
+$$
+\mu^\top w - \frac{\gamma}{2}\, w^\top \Sigma w - \kappa \lVert w - w_0 \rVert^2 - \sum_i c_i \lvert w_i - w_{0i} \rvert
+$$
+
+`data.frontier(..)` traces the [efficient frontier](/docs/mean-variance/efficient-frontier).
+
+## Maximum Sharpe ratio
+
+$$
+\max_w \; \frac{\mu^\top w - r_f}{\sqrt{w^\top \Sigma w}}
+\quad\text{subject to}\quad
+\mathbf{1}^\top w = 1
+$$
+
+`MaxSharpe` is the tangency portfolio, long-only by default, with a risk-free rate $r_f$ of 0 unless you set `.risk_free_rate(..)`.
+
+Long-only, the ratio isn't convex in $w$, but with $y = w / (\mu - r_f\mathbf{1})^\top w$ it's the convex problem of minimizing $y^\top \Sigma y$ subject to $(\mu - r_f\mathbf{1})^\top y = 1$ and $y \ge 0$ (Cornuejols and Tütüncü, 2007), which the active-set solver solves exactly. Then $w = y / \mathbf{1}^\top y$. It needs some asset's expected return above the risk-free rate, or it returns `CutupError::NoPositiveExcessReturn`.
+
+Long-short, with `.allow_short()`:
+
+$$
+w = \frac{\Sigma^{-1}(\mu - r_f\mathbf{1})}{\mathbf{1}^\top \Sigma^{-1} (\mu - r_f\mathbf{1})}
+$$
+
+That's the maximum only when the risk-free rate is below the minimum variance portfolio's expected return. At or above it, the method returns `CutupError::RiskFreeRateTooHigh`.
+
+A report has the ratio as its objective and the residuals of the scaled problem. Its `binding()` is empty: the prices of the ratio's constraints aren't reported yet.
+
+## Maximum diversification
+
+$$
+\max_w \; \frac{\sigma^\top w}{\sqrt{w^\top \Sigma w}}
+\quad\text{subject to}\quad
+\mathbf{1}^\top w = 1,\;\; w \ge 0
+$$
+
+`MaxDiversification` maximizes the diversification ratio (Choueifaty and Coignard, 2008): the weighted average volatility over the portfolio's volatility, which is at least 1, and 1 only when the held assets are perfectly correlated. It's the long-only max Sharpe problem with the volatilities in place of the excess returns, solved the same way. For uncorrelated assets it's inverse volatility weighting.
+
+## Risk parity
+
+$$
+\frac{w_i\,(\Sigma w)_i}{w^\top \Sigma w} = \frac{b_i}{\sum_j b_j}
+\quad\text{for every asset } i
+$$
+
+`RiskParity` gives long-only weights where asset $i$ contributes the share $b_i$ of the portfolio's variance: the same share each by default, or your own with `.risk_budgets(..)`. Unlike inverse volatility, it accounts for every correlation.
+
+The weights are the unique solution, found by minimizing
+
+$$
+\tfrac{1}{2}\, y^\top \Sigma y - \sum_i b_i \ln y_i
+$$
+
+over $y > 0$ with Newton's method and a backtracking line search (Spinu, 2013), then scaling $y$ to sum to 1. A report's status is `Converged`: the weights are where the iteration stopped, with one residual, how far another step would have moved any weight.
+
+## Hierarchical risk parity
+
+`Hrp` (López de Prado, 2016) works in two steps:
+
+1. **Cluster.** The assets are clustered on the correlation distance $\sqrt{(1 - \rho)/2}$, with single linkage by default or complete, average or Ward with `.linkage(..)`, and ordered so that correlated assets sit next to each other. `Hrp::cluster_order` returns that order.
+2. **Bisect.** The ordered list is split in half, repeatedly. At each split the halves share their parent's weight in inverse proportion to their risk: with $V_1$ and $V_2$ the variances of each half's own inverse-variance portfolio, the first half gets
+   $$
+   \alpha = 1 - \frac{V_1}{V_1 + V_2}
+   $$
+
+It never inverts the covariance matrix, so it works when $\Sigma$ is singular, and the weights are never negative. Results match PyPortfolioOpt's `HRPOpt` up to rounding.
+
+## Hierarchical equal risk contribution
+
+`Herc` (Raffinot, 2018) clusters the same way, then:
+
+1. **Cuts** the hierarchy into $k$ clusters: `.clusters(k)` if set, or the number a gap statistic chooses, from at most `.max_clusters(..)`, 10 by default.
+2. **Splits down the tree.** Each merge above the cut splits its weight between its two branches in inverse proportion to their risk, the sum of the variances of the clusters under each.
+3. **Shares within clusters** by inverse variance.
+
+Unlike HRP, it splits where the tree branches, not at the midpoint of the ordered list, so similar assets are never separated and the result doesn't depend on the order of the columns. Results match riskfolio-lib's `HCPortfolio` up to rounding.
+
+## Minimum CVaR
+
+For a confidence $\beta$, 0.95 by default, the conditional value at risk is the average loss over the worst $1 - \beta$ of the periods. `MinCvar` minimizes it over the historical returns $r_t$, each period equally likely (Rockafellar and Uryasev, 2000):
+
+$$
+\min_{w,\,\alpha} \;\; \alpha + \frac{1}{(1 - \beta)\,T} \sum_{t=1}^{T} \max\!\left(-r_t^\top w - \alpha,\; 0\right)
+$$
+
+subject to $\mathbf{1}^\top w = 1$, the bounds and groups, and a target return if you set `.target_return(..)`. It's a linear program, solved exactly by a built-in simplex solver. It looks only at the losses, not at a covariance, so it spreads weight differently when returns are skewed or fat-tailed, and it needs enough periods for a tail worth averaging: at 95%, at least 20.
+
+## Minimum MAD
+
+`MinMad` minimizes the mean absolute deviation of the portfolio's return around its mean (Konno and Yamazaki, 1991):
+
+$$
+\min_w \; \frac{1}{T} \sum_{t=1}^{T} \left\lvert (r_t - \bar r)^\top w \right\rvert
+$$
+
+or, with `.downside(τ)`, the mean shortfall below a threshold, $\frac{1}{T}\sum_t \max(\tau - r_t^\top w,\, 0)$. It's mean-variance without the squares, so a few large deviations count for less, and it's a linear program like min CVaR. See [Mean absolute deviation](/docs/risk-measures/mean-absolute-deviation).
+
+## Minimum CDaR
+
+A drawdown is how far the running sum of the portfolio's returns is below its highest so far. `MinCdar` minimizes the conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of the worst $1 - \beta$ of the drawdowns, and near $\beta = 1$ the maximum drawdown. Unlike every other method here, it depends on the order of the periods.
+
+The full linear program has a variable per period, so it's solved by cutting planes on the simplex solver, which stays fast however many periods there are. See [Drawdown risk](/docs/risk-measures/drawdown).
+
+## A method of your own
+
+Any type that implements the `Allocation` trait works with `allocate`, `run` and [rolling windows](/docs/guides/rolling). Its report says `Status::Uncertified` unless it implements `Allocation::solve` too.

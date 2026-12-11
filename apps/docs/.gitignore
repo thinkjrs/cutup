@@ -1,0 +1,12 @@
+# The frontend's dependencies and Next's output
+/node_modules
+/.next/
+/out/
+next-env.d.ts
+*.tsbuildinfo
+# The snippets crate's build
+/snippets/target
+# Vercel's local settings, from `vercel link`
+.vercel
+.env*.local
+.DS_Store

@@ -1,0 +1,31 @@
+---
+title: Your own covariance
+description: Give a covariance matrix in place of the one estimated from the returns.
+---
+
+Every covariance-based method uses the sample covariance of your returns unless you give it another estimate, such as one from a factor model or another library, with `CovarianceConfig::matrix`. It takes one row and one column per asset, in column order, and checks the matrix is symmetric and positive semidefinite, to rounding. Shrinkage and regularization still apply on top of it.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, RiskParity};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+    ];
+    let data = Returns::new(&returns)?;
+    let covariance = CovarianceConfig::matrix(&[
+        [1.0e-4, 2.0e-5, 0.0],
+        [2.0e-5, 4.0e-4, 1.0e-5],
+        [0.0, 1.0e-5, 9.0e-5],
+    ])?;
+
+    let min_variance = data.allocate(&MinVariance::default().covariance(covariance.clone()))?;
+    let risk_parity = data.allocate(&RiskParity::default().covariance(covariance.shrinkage(0.1)))?;
+    println!("Min variance: {:?}", min_variance.as_slice());
+    println!("Risk parity: {:?}", risk_parity.as_slice());
+    Ok(())
+}
+```

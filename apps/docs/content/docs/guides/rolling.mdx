@@ -1,0 +1,42 @@
+---
+title: Rolling allocation
+description: Recompute any method over rolling windows of the data.
+---
+
+`data.rolling(window)` gives windows of `window` periods each, and `.step(k)` moves each one `k` periods past the one before, 1 by default. `.allocate(method)` then allocates with any method, by value or by reference, over each window, oldest first. The result is weights over time. A period is a row of returns: from prices, period `t` is the return from row `t` to row `t + 1`.
+
+The last window ends at the last period, so with a step over 1 the first periods are the ones left out, not the latest. Each window is the method on its own rows alone, with its own covariance and expected returns and the data's labels. It's pure computation, not a backtest: no window's weights feed the next's current weights.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+        [ 0.004, -0.008,  0.003],
+        [-0.006,  0.011, -0.002],
+        [ 0.001,  0.002, -0.004],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+
+    // Windows of 4 periods, 2 apart: 0..4, 2..6 and 4..8.
+    let method = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.6));
+    for window in data.rolling(4).step(2).allocate(method)? {
+        match window.weights() {
+            Ok(weights) => println!("{:?}: {weights:.2}", window.periods()),
+            Err(error) => println!("{:?}: {error}", window.periods()),
+        }
+    }
+    Ok(())
+}
+```
+
+Each window has its own `Result`, so a window the method can't allocate doesn't stop the others. An example is `ZeroVariance`, where an asset's returns don't move over a stretch. To stop at the first window that fails instead, collect into a `Result`, as in `let weights: Result<Vec<_>, _> = windows.map(Window::into_weights).collect();`. A window under 2 periods or longer than the data, or a step of 0, is `CutupError::InvalidConfig` from `allocate`, before any window runs. For a longer example, run:
+
+```bash
+cargo run --example rolling
+```

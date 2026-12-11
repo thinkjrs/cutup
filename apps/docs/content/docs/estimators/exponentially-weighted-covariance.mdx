@@ -1,0 +1,31 @@
+---
+title: Exponentially weighted covariance and semicovariance
+description: Covariances that weigh recent periods more, or count only the downside.
+---
+
+In place of the sample covariance, `CovarianceConfig::exponentially_weighted(half_life)` weights recent periods more: each period's weight halves every `half_life` periods back from the last row. `exponentially_weighted_decay(λ)` takes the decay instead, such as RiskMetrics' daily 0.94, a half-life of about 11.2 periods. It's pandas' `ewm().cov()`, so a long half-life gives the sample covariance.
+
+For downside risk, `CovarianceConfig::semicovariance()` counts only the returns below each asset's mean, and `semicovariance_below(threshold)` only those below a threshold such as 0 or a risk-free rate per period. Shrinkage and regularization apply on top of each.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, RiskParity};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.006,  0.008, -0.003],
+    ];
+    let data = Returns::new(&returns)?;
+    let recent = CovarianceConfig::exponentially_weighted(3.0);
+    let downside = CovarianceConfig::semicovariance_below(0.0).shrinkage(0.1);
+
+    let min_variance = data.allocate(&MinVariance::default().covariance(recent))?;
+    let risk_parity = data.allocate(&RiskParity::default().covariance(downside))?;
+    println!("Min variance, recent: {:?}", min_variance.as_slice());
+    println!("Risk parity, downside: {:?}", risk_parity.as_slice());
+    Ok(())
+}
+```

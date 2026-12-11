@@ -1,0 +1,20 @@
+{
+  "title": "cutup",
+  "pages": [
+    "index",
+    "get-started",
+    "choosing-a-method",
+    "---Reference---",
+    "methods",
+    "mean-variance",
+    "risk-measures",
+    "estimators",
+    "reports",
+    "---Guides---",
+    "...guides",
+    "examples",
+    "upgrading",
+    "---Verification---",
+    "validation"
+  ]
+}

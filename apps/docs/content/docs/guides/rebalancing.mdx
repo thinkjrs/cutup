@@ -1,0 +1,36 @@
+---
+title: Rebalancing
+description: Trade from current weights under a turnover cap, a penalty or transaction costs.
+---
+
+Give `MinVariance` or `MeanVariance` your current weights to rebalance from them. Turnover is the total weight bought and sold, `Σ|wᵢ − w₀ᵢ|`. Transaction costs are in units of return, so only mean-variance takes them; for min variance with costs, use mean-variance with zero expected returns.
+
+```rust
+use cutup::{CutupError, MeanVariance, MinVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?;
+    let current = [0.5, 0.3, 0.2];
+
+    // The lowest-variance portfolio within 10% turnover of the current one.
+    let capped = data.allocate(&MinVariance::default().current_weights(current).max_turnover(0.1))?;
+    let turnover: f64 = capped.iter().zip(current).map(|(w, c)| (w - c).abs()).sum();
+    assert!(turnover <= 0.1 + 1e-12);
+
+    // Mean-variance net of 10 basis points a trade.
+    let net = data.allocate(
+        &MeanVariance::risk_aversion(100.0)
+            .current_weights(current)
+            .transaction_costs(0.001),
+    )?;
+    println!("Rebalanced weights: {:?}", net.as_slice());
+    Ok(())
+}
+```

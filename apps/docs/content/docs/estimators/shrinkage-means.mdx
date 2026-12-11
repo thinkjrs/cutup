@@ -1,0 +1,26 @@
+---
+title: James-Stein and Bayes-Stein means
+description: Sample means shrunk toward a common value.
+---
+
+Sample means are noisy, and mean-variance and max Sharpe amplify their differences. `data.james_stein_mean()` shrinks them toward their average, and `data.bayes_stein_mean()` toward the minimum variance portfolio's mean (Jorion, 1986), each by an intensity estimated from the data: the closer the means are next to their noise, the more they're shrunk. James-Stein keeps the average of the means, and Bayes-Stein the minimum variance portfolio's return.
+
+```rust
+use cutup::{CutupError, MeanVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005,  0.003],
+        [-0.004,  0.015,  0.002, -0.001],
+        [ 0.007,  0.003, -0.006,  0.004],
+        [ 0.002, -0.001,  0.004,  0.000],
+        [-0.006,  0.008, -0.003,  0.002],
+        [ 0.004, -0.002,  0.001, -0.003],
+    ];
+    let data = Returns::new(&returns)?;
+    let method = MeanVariance::risk_aversion(3.0).expected_returns(data.bayes_stein_mean()?);
+    let weights = data.allocate(&method)?;
+    println!("Mean-variance, Bayes-Stein: {:?}", weights.as_slice());
+    Ok(())
+}
+```

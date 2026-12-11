@@ -1,0 +1,56 @@
+---
+title: Introduction
+description: What cutup is, and where to start.
+---
+
+cutup is a Rust library that splits a budget across anything with a series of returns: stocks and funds, ad channels, trading signals, forecasts to combine. You give it the returns, or the prices, and a method, and it gives back one weight per series.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // One row per period, one column per asset.
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?;
+    let weights = data.allocate(&MinVariance::default())?;
+    assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    println!("{weights}");
+    Ok(())
+}
+```
+
+## What's in it
+
+- **Thirteen methods:** minimum variance, mean-variance, maximum Sharpe ratio, equal weight, inverse volatility and inverse variance, maximum diversification, risk parity, HRP, HERC, and minimum CVaR, MAD and CDaR. [Methods](/docs/methods) has each one's math.
+- **Constraints:** floors and caps on each asset and on [groups](/docs/guides/group-constraints) of them, target returns and volatilities, and [rebalancing](/docs/guides/rebalancing) from current weights under a turnover cap, a penalty or transaction costs.
+- **Estimators:** exponentially weighted, CAPM, James-Stein and Bayes-Stein means, [Black-Litterman](/docs/mean-variance/black-litterman) views, and Ledoit-Wolf, exponentially weighted and semi covariances, or a covariance of your own.
+- **Exact solvers, built in:** an active-set solver for the quadratic programs and a simplex solver for the linear ones. There's no solver to install, and the same code builds for WebAssembly.
+- **[Reports](/docs/reports):** whether the weights are optimal, how nearly the optimality conditions hold, and the [shadow price](/docs/reports/shadow-prices) of each constraint that binds.
+- **[Validation](/docs/validation):** every method and estimator is checked against independent Python implementations, on fixed datasets that include singular and ill-conditioned ones.
+
+Inputs are plain Rust slices, so you don't need a matrix library. With the `serde` feature, every method and result reads and writes as [JSON](/docs/guides/json).
+
+## Where to start
+
+<Cards>
+  <Card title="Get started" href="/docs/get-started">
+    Install cutup and compute your first weights.
+  </Card>
+  <Card title="Choosing a method" href="/docs/choosing-a-method">
+    Which method answers which question.
+  </Card>
+  <Card title="Methods" href="/docs/methods">
+    What each method optimizes, and how it's solved.
+  </Card>
+  <Card title="Reports" href="/docs/reports">
+    What a run can say about its weights.
+  </Card>
+</Cards>
+
+The API reference is on [docs.rs](https://docs.rs/cutup), and the source is on [GitHub](https://github.com/thinkjrs/cutup).

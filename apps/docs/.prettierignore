@@ -1,0 +1,6 @@
+# Next's output and the snippets crate's.
+.next
+snippets/target
+# The pages keep their own style: prettier would rewrap the tables and the math.
+*.md
+*.mdx

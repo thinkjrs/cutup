@@ -1,0 +1,111 @@
+---
+title: Shadow prices
+description: What each binding constraint costs, how to read its price, and how the prices are checked.
+---
+
+A constraint that binds holds the weights somewhere the objective would rather not be. Its shadow price says how much: what the objective would gain if the constraint were relaxed by a unit. A report lists each binding constraint with its price, so you can see what a limit costs before you renegotiate it.
+
+## Reading one
+
+```rust
+use cutup::{Constraint, CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?
+        .labeled(["search", "shopping", "video", "social", "display"])?;
+
+    // At most half the budget on search and shopping's platform.
+    let limits = |cap: f64| {
+        WeightBounds::default().named_group("search platform", ["search", "shopping"], 0.0, cap)
+    };
+    let report = data.run(&MinVariance::default().bounds(limits(0.5))).report()?;
+
+    let cap = Constraint::group_upper("search platform");
+    let price = report.shadow_price(&cap).expect("the cap binds");
+    assert!(price > 0.0);
+
+    // The price is the slope of the least variance against the cap. Raising the cap by a
+    // hundredth takes about a hundredth of the price off the variance, and no more.
+    let variance = |cap: f64| -> Result<f64, CutupError> {
+        let report = data.run(&MinVariance::default().bounds(limits(cap))).report()?;
+        Ok(report.objective().expect("min variance has an objective").value())
+    };
+    let gain = variance(0.5)? - variance(0.51)?;
+    assert!(gain > 0.0 && gain <= price * 0.01);
+    assert!(gain > 0.9 * price * 0.01);
+    Ok(())
+}
+```
+
+`report.binding()` lists every binding constraint with its price, in a fixed order: the budget, a target, a turnover cap, each group in the order it was added, and each asset's floor and cap in the assets' order. `report.shadow_price(&constraint)` looks one up, and is `None` for a constraint that doesn't bind.
+
+## Naming a constraint
+
+| Constraint | Names |
+| --- | --- |
+| `Constraint::Budget` | The weights summing to 1 |
+| `Constraint::lower(label)`, `Constraint::upper(label)` | An asset's floor or cap, by its [label](/docs/guides/labels), or `"0"`, `"1"`, … for unlabeled assets |
+| `Constraint::group_lower(name)`, `Constraint::group_upper(name)` | A [group](/docs/guides/group-constraints)'s floor or cap |
+| `Constraint::TargetReturn` | A target return |
+| `Constraint::TargetVolatility` | A target volatility |
+| `Constraint::Turnover` | A turnover cap |
+
+A group added with `WeightBounds::named_group` goes by its name. One added with `WeightBounds::group` goes by its members' labels joined with `" + "`, such as `"search + shopping"`.
+
+## Units and signs
+
+A price is in the objective's units per unit of the constraint's quantity.
+
+| Method | Objective's units |
+| --- | --- |
+| `MinVariance`, `MeanVariance::target_return` | Variance |
+| `MeanVariance::risk_aversion` | Utility, which is in units of return |
+| `MeanVariance::target_volatility` | Expected return |
+| `MinCvar`, `MinMad`, `MinCdar` | CVaR, MAD or CDaR, each in units of return |
+
+The constraint's quantity is weight for a bound, a group, the budget and a turnover cap, return for a target return, and volatility for a target volatility.
+
+- **An inequality's price is never negative.** It's the improvement in the objective per unit the limit is relaxed: a lower variance, a higher utility. A limit that holds without pushing on the weights binds at a price of zero.
+- **An equality's price has a sign.** For the budget or a target return, it's the change in the objective per unit the target rises. A target return above what the minimum variance portfolio earns has a positive price in variance: asking for more return costs variance. One below it has a negative price.
+- **A price is a slope.** It prices a small change. The objective is convex in a limit, so each further unit of relaxing gains no more than the last, and past some point the constraint stops binding and the price is zero.
+
+## When there's more than one price
+
+Some optima have more than one set of prices: a vertex of a linear program that more constraints hold than it takes to pin it down, or weights that transaction costs hold where they are. The slope to one side of the limit then differs from the slope to the other. The price reported is one of those the constraint can have: no less than what a unit of relaxing gains, and no more than what a unit of tightening loses.
+
+Two cases are priced from one side only:
+
+- **A target return at the highest or the lowest its bounds allow** can move one way, and its price is the change per unit from inside that range.
+- **A turnover cap of 0** leaves the current weights and nothing to solve, and is priced by the least that holds every weight where it is.
+
+## What isn't priced
+
+- **`MaxSharpe` and `MaxDiversification`:** their `binding()` is empty, whatever binds. Each solves a scaled problem, and its multipliers aren't prices in the ratio. Their prices are planned for 1.1.1.
+- **A cap the bounds didn't give an asset:** with the default bounds an asset at 100% isn't at a cap of its own. What holds it there is the budget and the other assets' floors.
+- **A target volatility the weights don't reach:** short of it, the weights are the most return the bounds allow, and it isn't listed.
+- **`RiskParity`, and the rules:** nothing is optimized against constraints, so nothing binds.
+
+## How the prices are checked
+
+The reference suite checks 1,100 prices, on 133 cases of `MinVariance` and `MeanVariance` long-only and of `MinCvar`, `MinMad` and `MinCdar`:
+
+- **Against the slope.** Each case is solved again by the independent Python reference with the limit moved a step either way, and the price has to lie between the two slopes.
+- **Against HiGHS's duals.** For the linear programs, where the two slopes agree, the price also has to equal the dual HiGHS reports.
+
+[Validation](/docs/validation#shadow-prices) has the method in full.
+
+To see prices on five methods, and one checked by relaxing its constraint:
+
+```bash
+cargo run --example report
+```

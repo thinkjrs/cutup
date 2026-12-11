@@ -1,0 +1,28 @@
+---
+title: Target volatility
+description: The most expected return at a volatility you choose.
+---
+
+`MeanVariance::target_volatility(σ)` gives the highest expected return at a volatility of at most `σ`, the efficient frontier portfolio at that risk, like PyPortfolioOpt's `efficient_risk`. `σ` is a standard deviation per period, in the units of the returns. Below the minimum variance portfolio's volatility no portfolio is that safe, and it returns `CutupError::TargetVolatilityOutOfRange` with that minimum. Long-only, from the volatility of the highest-return portfolio within the bounds up, the limit doesn't bind and that portfolio is returned.
+
+```rust
+use cutup::{CutupError, MeanVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?;
+    let method = MeanVariance::target_volatility(0.006)
+        .expected_returns([0.004, 0.006, 0.002])
+        .bounds(WeightBounds::uniform(0.0, 0.6));
+    let weights = data.allocate(&method)?;
+    let stats = data.stats(&weights)?;
+    println!("{:.4} at a volatility of {:.4}", stats.expected_return(), stats.volatility());
+    Ok(())
+}
+```

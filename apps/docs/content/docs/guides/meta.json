@@ -1,0 +1,12 @@
+{
+  "title": "Guides",
+  "pages": [
+    "labels",
+    "group-constraints",
+    "rebalancing",
+    "log-returns",
+    "rolling",
+    "statistics",
+    "json"
+  ]
+}

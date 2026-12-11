@@ -1,0 +1,25 @@
+---
+title: Examples
+description: Programs to run, and a sample app.
+---
+
+Each runs with `cargo run --example <name>` and prints a table to compare.
+
+| Example | What it shows |
+| --- | --- |
+| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices. |
+| [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) | Every method's weights on the same prices, side by side. |
+| [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) | Caps and a floor on single assets and on groups of them, with min variance, mean-variance and min CVaR, and the errors for groups no portfolio can meet. |
+| [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) | Trading from current weights: min variance with no limit, a turnover cap and a turnover penalty, and mean-variance net of transaction costs. |
+| [`black_litterman`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) | The sample mean, the market-implied returns and both blended with views, and mean-variance on each. |
+| [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) | Min CVaR against min variance on an asset with rare large losses, at two confidences and with a target return. |
+| [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. |
+| [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) | Min variance weights over rolling windows as one asset turns volatile. |
+| [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) | Reports on five methods' weights under the `groups` example's limits: the status, the objective, the solvers' steps, the residuals and each binding constraint's shadow price, and one price checked by relaxing its constraint. |
+
+## Sample app
+
+[`apps/campaigns`](https://github.com/thinkjrs/cutup/tree/main/apps/campaigns) is a Next.js app that splits an ad budget across six ad platforms with cutup. Each platform is an asset, and its return on a day is what a unit of spend bought there: impressions, clicks, link clicks or views.
+- **Two engines:** the same Rust runs on Vercel as native serverless functions or in the browser as WebAssembly, and a switch picks which. Each result says which engine answered and how long it took.
+- **The features it uses:** requests and replies are JSON through the `serde` feature, and the frontend's TypeScript types come from the `ts-rs` feature.
+- **Packaging:** it isn't part of the published crate.

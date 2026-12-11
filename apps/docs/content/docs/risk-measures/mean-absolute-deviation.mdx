@@ -1,0 +1,30 @@
+---
+title: Mean absolute deviation
+description: The least mean absolute deviation, or the least shortfall below a threshold.
+---
+
+`MinMad` is the long-only portfolio with the lowest mean absolute deviation of its returns around their mean, `(1/T) Σₜ |rₜ − r̄|` (Konno and Yamazaki, 1991). It's the variance's role without the squares, so a few large deviations count for less, and it needs no covariance. With `.downside(threshold)`, it's the lowest mean shortfall below a minimum acceptable return instead, `(1/T) Σₜ max(τ − rₜ, 0)`: only returns below `τ` count. The threshold is fixed, since below the portfolio's own mean the shortfalls would be half the MAD, with the same weights. Both are linear programs, solved exactly like `MinCvar`, and take bounds, groups and a target return. `data.mad(&weights)` and `data.downside_mad(&weights, threshold)` measure any portfolio.
+
+```rust
+use cutup::{CutupError, MinMad, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    let data = Returns::new(&returns)?;
+
+    let least = data.allocate(&MinMad::default().bounds(WeightBounds::uniform(0.0, 0.6)))?;
+    let variance = data.allocate(&MinVariance::default())?;
+    println!("MAD {:.5} for min MAD, {:.5} for min variance", data.mad(&least)?, data.mad(&variance)?);
+
+    // The least average shortfall below a loss of 0.1% a period.
+    let downside = data.allocate(&MinMad::default().downside(-0.001))?;
+    println!("short of -0.1% by {:.5} a period", data.downside_mad(&downside, -0.001)?);
+    Ok(())
+}
+```
