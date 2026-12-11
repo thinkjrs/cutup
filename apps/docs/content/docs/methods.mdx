@@ -86,7 +86,7 @@ w_i = \frac{1/\sigma_i}{\sum_j 1/\sigma_j}
 w_i = \frac{1/\sigma_i^2}{\sum_j 1/\sigma_j^2}
 $$
 
-`InverseVolatility` and `InverseVariance` give riskier assets less and ignore correlations. Inverse volatility gives every asset the same share of the risk only when the assets are uncorrelated, and inverse variance is the minimum variance portfolio in that case. The weights are always positive.
+`InverseVolatility` and `InverseVariance` give riskier assets less and ignore correlations. Inverse volatility gives every asset the same share of the risk when the assets are uncorrelated, or when every pair of them is equally correlated, and inverse variance is the minimum variance portfolio when they're uncorrelated. The weights are always positive.
 
 ## Minimum variance
 
