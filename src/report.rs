@@ -238,9 +238,19 @@ impl Solution {
     }
 
     /// `weights` with the `certificate` of the program they solve: optimal where its residuals
-    /// are within the tolerance policy, and inexact where they aren't.
+    /// are within the tolerance policy, and inexact where they aren't, or where its objective
+    /// or a shadow price isn't a number.
+    ///
+    /// At weights past about `1e150` an objective's terms overflow, and two that do cancel to
+    /// NaN, though the residuals, which are relative, can still be within the policy. An
+    /// optimum that can't say what it reached isn't certified.
     pub(crate) fn certified(weights: Weights, certificate: Certificate) -> Self {
-        let status = if certificate.kkt.within_tolerance() {
+        let unstated = certificate.objective.value().is_nan()
+            || certificate
+                .binding
+                .iter()
+                .any(|binding| binding.shadow_price.is_nan());
+        let status = if certificate.kkt.within_tolerance() && !unstated {
             Status::Optimal
         } else {
             Status::Inexact
@@ -450,12 +460,14 @@ impl Report {
 #[non_exhaustive]
 pub enum Status {
     /// A quadratic or linear program solved exactly, with its optimality conditions holding
-    /// within the tolerance policy: [`Kkt::within_tolerance`].
+    /// within the tolerance policy: [`Kkt::within_tolerance`]. Its objective and its shadow
+    /// prices are numbers, though one past `f64::MAX` is infinite.
     Optimal,
     /// A quadratic or linear program whose solver finished with residuals past the tolerance
-    /// policy, as an ill-conditioned covariance can leave them. The weights are still the ones
-    /// [`Returns::allocate`] returns. The rest is reported as found, and is good only to the
-    /// residuals [`Report::kkt`] shows.
+    /// policy, as an ill-conditioned covariance can leave them, or whose objective or a shadow
+    /// price overflowed to NaN, as weights past about `1e150` can leave them. The weights are
+    /// still the ones [`Returns::allocate`] returns. The rest is reported as found, and is
+    /// good only to the residuals [`Report::kkt`] shows.
     Inexact,
     /// An iterative method stopped at its tolerance: [`RiskParity`](crate::RiskParity). The
     /// weights aren't a program's optimum, so the report has no objective and nothing binds.
@@ -625,7 +637,8 @@ impl Kkt {
     }
 
     /// Whether all four are within the tolerance policy, `1e-9`: what makes a solve
-    /// [`Status::Optimal`]. A residual that's NaN isn't.
+    /// [`Status::Optimal`], where its objective and its shadow prices are numbers. A residual
+    /// that's NaN isn't.
     #[must_use]
     pub fn within_tolerance(&self) -> bool {
         [
@@ -998,6 +1011,49 @@ mod tests {
             (past.iterations(), past.warnings()),
             (full().iterations(), full().warnings())
         );
+    }
+
+    #[test]
+    fn an_optimum_states_its_objective_and_its_prices() {
+        /// A method with residuals within the policy, this objective and this price of the
+        /// budget.
+        struct Stated(f64, f64);
+
+        impl Allocation for Stated {
+            fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+                Ok(data.weights(vec![0.5, 0.3, 0.2]))
+            }
+
+            fn solve(&self, data: &Returns, _: &mut Context<'_>) -> Result<Solution, CutupError> {
+                let report = full();
+                let certificate = Certificate {
+                    objective: Objective::Utility(self.0),
+                    steps: Steps::default(),
+                    kkt: report.kkt.unwrap(),
+                    binding: vec![
+                        Binding::new(Constraint::Budget, self.1),
+                        Binding::new(Constraint::lower("A"), 0.0),
+                    ],
+                    warnings: Vec::new(),
+                };
+                Ok(Solution::certified(self.allocate(data)?, certificate))
+            }
+        }
+
+        let data = data();
+        let status = |objective, price| {
+            let report = data.run(&Stated(objective, price)).report().unwrap();
+            assert!(report.kkt().unwrap().within_tolerance());
+            report.status()
+        };
+        // Numbers, and ones past `f64::MAX`, are an optimum's to state.
+        assert_eq!(status(0.25, -1.5), Status::Optimal);
+        assert_eq!(status(f64::INFINITY, f64::NEG_INFINITY), Status::Optimal);
+        // An objective that isn't a number isn't, and neither is one price that isn't, with
+        // the residuals as they were.
+        assert_eq!(status(f64::NAN, -1.5), Status::Inexact);
+        assert_eq!(status(0.25, f64::NAN), Status::Inexact);
+        assert_eq!(status(f64::NAN, f64::NAN), Status::Inexact);
     }
 
     #[test]
