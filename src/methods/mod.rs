@@ -25,9 +25,9 @@ use crate::certificate::{self, Named, Solve, certify};
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
-use crate::report::{Certificate, Objective};
+use crate::report::{Binding, Certificate, Objective};
 use crate::solver::{Steps, active_set};
-use crate::{CovarianceConfig, CutupError, Returns};
+use crate::{Constraint, CovarianceConfig, CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
 
 /// Splits a covariance into the correlation matrix `C` and the volatilities `σ`, with
@@ -221,9 +221,21 @@ impl Ratio {
     /// variance is past `f64::MAX` leave the ratio to `y`, where the numerator is 1 and the
     /// ratio one over the root of the variance `yᵀΣy`.
     ///
-    /// Nothing is priced: the scaled problem's multipliers are in its own units, of variance
-    /// for each unit of `y`, and what a limit on `w` is worth in the ratio isn't one of them.
-    /// The `covariance` is the method's, for what the report warns of.
+    /// # Shadow prices
+    ///
+    /// The scaled problem's multipliers are in its own units, of variance for each unit of
+    /// `y`, and what a limit on `w` is worth in the ratio comes from them. Its conditions are
+    /// `Σy = λa + ν`, with `ν` the floors' multipliers, zero off the floors, so `yᵀΣy = λ`.
+    /// At `w = y / 1ᵀy` the ratio is `R = 1 / √λ` and its numerator `aᵀw = 1 / 1ᵀy`, and its
+    /// gradient `a / σ − (aᵀw) Σw / σ³` comes to `−ν · R³ · 1ᵀy`. So:
+    ///
+    /// - **a floor's price** is its multiplier times `R³ · 1ᵀy`: what the ratio gains for
+    ///   each unit of weight the asset may go below it, which is never negative;
+    /// - **the budget's price** is 0. The ratio is the same at any multiple of the weights,
+    ///   so its gradient has no part along them, and a unit more to invest changes nothing.
+    ///
+    /// Both are in the reported ratio's units, `unit` times those of the `a` it was solved
+    /// with. The `covariance` is the method's, for what the report warns of.
     pub(crate) fn certificate(
         &self,
         data: &Returns,
@@ -235,22 +247,37 @@ impl Ratio {
             labels: data.labels(),
             bounds: None,
         };
-        let certified = certify(&self.solve, named, 2.0);
+        // At a scale of 1, so that each floor's price is its multiplier `ν`.
+        let certified = certify(&self.solve, named, 1.0);
         let form = self.solve.problem.objective.quadratic.as_ref();
         let form = form.expect("the scaled problem is a least variance");
         let a = self.solve.problem.constraints.equalities.e.column(0);
         let w = DVector::from_column_slice(&self.weights);
         let variance = variance::at(form, &w);
         let ratio = if variance.is_finite() {
-            unit * variance::along(&a.into_owned(), &w) / variance.sqrt()
+            variance::along(&a.into_owned(), &w) / variance.sqrt()
         } else {
-            unit / variance::at(form, &self.solve.weights).sqrt()
+            1.0 / variance::at(form, &self.solve.weights).sqrt()
         };
+        // The scaled problem has no budget and no caps, so what it holds are floors.
+        let slope = unit * ratio.powi(3) * self.solve.weights.sum();
+        // A floor that isn't pushed on is priced at nothing, whatever the slope: a ratio past
+        // the largest number's cube root has an infinite one, and none of nothing is nothing.
+        let floors = certified.binding.iter().map(|floor| {
+            let price = match floor.shadow_price() {
+                0.0 => 0.0,
+                multiplier => slope * multiplier,
+            };
+            Binding::new(floor.constraint().clone(), price)
+        });
+        let binding = std::iter::once(Binding::new(Constraint::Budget, 0.0))
+            .chain(floors)
+            .collect();
         Certificate {
-            objective: objective(ratio),
+            objective: objective(unit * ratio),
             steps,
             kkt: certified.kkt,
-            binding: Vec::new(),
+            binding,
             warnings: certificate::warnings(data, covariance, certified.several),
         }
     }
@@ -364,6 +391,7 @@ pub(crate) fn inverse_variance_weights(cov: &DMatrix<f64>, cluster: &[usize]) ->
 mod tests {
     use super::*;
     use crate::WeightBounds;
+    use crate::problem::Rows;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -407,6 +435,140 @@ mod tests {
         // scaled problem's: one over the root of a half, in units of 3.
         let scaled = Objective::SharpeRatio(3.0 / 0.5f64.sqrt());
         assert_eq!(ratio(&[1e200, 1e200]), scaled);
+    }
+
+    /// What a report on `ratio` lists as binding, in units of `unit`, on assets "0", "1", …
+    fn priced(ratio: &Ratio, unit: f64) -> Vec<Binding> {
+        let data = Returns::new(&vec![vec![0.0; ratio.weights.len()]; 3]).unwrap();
+        let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
+        let covariance = CovarianceConfig::default();
+        ratio
+            .certificate(&data, &covariance, Steps::default(), reported)
+            .binding
+    }
+
+    #[test]
+    fn a_ratios_floor_is_priced_by_the_ratios_slope_and_its_budget_at_nothing() {
+        // Three uncorrelated assets of variance 1 that add 1, a half and minus a half to the
+        // numerator for a unit of weight. The last is left out, and the scaled problem's
+        // optimum is y = (0.8, 0.4, 0), by λ = 0.8 and a multiplier of 0.4 on its floor: the
+        // weights are (2/3, 1/3, 0), and the ratio (5/6) / (√5/3), √1.25.
+        let a = DVector::from_column_slice(&[1.0, 0.5, -0.5]);
+        let cov = DMatrix::identity(3, 3);
+        let ratio = long_only_max_ratio(&cov, &a, 0, &mut Steps::default())
+            .unwrap()
+            .unwrap();
+        // The ratio's slope in the last weight is a₃ / σ, since Σw has none of it: −0.5 over
+        // √5/3. A floor that low by a unit gains that much, in units of 3.
+        let slope = 0.5 / (5f64.sqrt() / 3.0);
+        // Which is the floor's multiplier times the cube of the ratio and the sum of y.
+        assert!((slope - 0.4 * 1.25f64.sqrt().powi(3) * 1.2).abs() < 1e-15);
+        let binding = priced(&ratio, 3.0);
+        assert_eq!(binding.len(), 2, "{binding:?}");
+        // The budget binds, and prices nothing: twice the weights reach the same ratio.
+        assert_eq!(binding[0], Binding::new(Constraint::Budget, 0.0));
+        assert_eq!(binding[1].constraint(), &Constraint::lower("2"));
+        let price = binding[1].shadow_price();
+        assert!((price - 3.0 * slope).abs() < 1e-14, "{price} {slope}");
+    }
+
+    #[test]
+    fn a_ratios_floor_that_isnt_pushed_on_is_priced_at_nothing_whatever_the_ratio() {
+        // Two uncorrelated assets, the second adding nothing to the numerator: it's left out
+        // with nothing on its floor. The first's variance is 1e-220, so the ratio is 1e110,
+        // and its cube, which a floor's multiplier is scaled by, is past the largest number.
+        let a = DVector::from_column_slice(&[1.0, 0.0]);
+        let cov = DMatrix::from_diagonal(&DVector::from_column_slice(&[1e-220, 1.0]));
+        let ratio = long_only_max_ratio(&cov, &a, 0, &mut Steps::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(ratio.weights, [1.0, 0.0]);
+        let binding = priced(&ratio, 1.0);
+        let floor = Binding::new(Constraint::lower("1"), 0.0);
+        assert_eq!(binding, [Binding::new(Constraint::Budget, 0.0), floor]);
+    }
+
+    /// The most of `aᵀw / sqrt(wᵀΣw)` over portfolios that sum to 1, each weight at least 0
+    /// but `asset`'s, which is at least `floor`: as a row of the scaled problem,
+    /// `yᵢ − floor · 1ᵀy ≥ 0`, solved from `start`.
+    fn most_with_floor(
+        cov: &DMatrix<f64>,
+        a: &DVector<f64>,
+        (asset, floor): (usize, f64),
+        start: &DVector<f64>,
+    ) -> f64 {
+        let n = cov.ncols();
+        let mut lower = DVector::zeros(n);
+        lower[asset] = f64::NEG_INFINITY;
+        let mut row = DVector::from_element(n, -floor);
+        row[asset] += 1.0;
+        let constraints = Constraints {
+            equalities: Equalities {
+                e: DMatrix::from_column_slice(n, 1, a.as_slice()),
+                b: DVector::from_element(1, 1.0),
+                origins: vec![Origin::Formulation],
+            },
+            rows: Rows {
+                a: DMatrix::from_column_slice(n, 1, row.as_slice()),
+                lower: DVector::from_element(1, 0.0),
+                upper: DVector::from_element(1, f64::INFINITY),
+                origins: vec![Origin::Formulation],
+            },
+            ..Constraints::bounds(lower, DVector::from_element(n, f64::INFINITY))
+        };
+        let problem = variance::least(cov, constraints);
+        let solved = active_set::solve(&problem, start.clone(), &mut Steps::default()).unwrap();
+        let w = DVector::from_vec(normalized(solved.x));
+        a.dot(&w) / w.dot(&(cov * &w)).sqrt()
+    }
+
+    #[test]
+    fn a_ratios_floor_is_priced_by_what_lowering_it_gains() {
+        // Factor returns of eight assets, with the numerator their mean less the fourth
+        // highest, so that about half are left out. Each floor that binds is lowered by a
+        // millionth, the problem solved again from where it was, and the gain for each unit
+        // compared with the price: the two differ by the step's own order.
+        let step = 1e-6;
+        let (mut floors, mut pushing) = (0, 0);
+        for seed in 0..12 {
+            let returns = crate::test_support::factor_returns(8, 60, 0xf100 + seed);
+            let data = Returns::returns_matrix(returns).unwrap();
+            let cov = data.cov_matrix.clone();
+            let mean = crate::test_support::sample_mean(&data);
+            let mut sorted: Vec<f64> = mean.iter().copied().collect();
+            sorted.sort_by(f64::total_cmp);
+            let excess = mean.add_scalar(-sorted[4]);
+            let (best, most) = excess.argmax();
+            let a = &excess / most;
+            let ratio = long_only_max_ratio(&cov, &a, best, &mut Steps::default())
+                .unwrap()
+                .unwrap();
+            let w = DVector::from_column_slice(&ratio.weights);
+            let at = a.dot(&w) / w.dot(&(&cov * &w)).sqrt();
+            let binding = priced(&ratio, 1.0);
+            assert_eq!(binding[0], Binding::new(Constraint::Budget, 0.0));
+            for floor in &binding[1..] {
+                let Constraint::Bound { asset, side } = floor.constraint() else {
+                    panic!("{floor:?}");
+                };
+                assert_eq!(*side, crate::Side::Lower);
+                let asset: usize = asset.parse().unwrap();
+                assert_eq!(ratio.weights[asset], 0.0, "{seed}: {floor:?}");
+                let lowered = most_with_floor(&cov, &a, (asset, -step), &ratio.solve.weights);
+                let gained = (lowered - at) / step;
+                let price = floor.shadow_price();
+                assert!(
+                    price >= 0.0 && (gained - price).abs() <= 1e-4 * price + 1e-7,
+                    "{seed}: {floor:?} gains {gained}"
+                );
+                floors += 1;
+                pushing += usize::from(price > 1e-3);
+            }
+            // An asset that's held is at its floor, and every one at its floor is listed.
+            let held = ratio.weights.iter().filter(|&&w| w == 0.0).count();
+            assert_eq!(binding.len() - 1, held, "{seed}: {binding:?}");
+        }
+        assert!(floors >= 24 && pushing >= 20, "{pushing} of {floors}");
     }
 
     /// Bounds `lower ≤ w ≤ upper` with no groups, for [`within_bounds`].

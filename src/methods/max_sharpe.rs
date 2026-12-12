@@ -445,7 +445,10 @@ mod tests {
         assert_weights_close, collinear_returns, full_rank_prices, min_variance_return,
         portfolio_variance, rank_one_returns, sample_mean, sharpe,
     };
-    use crate::{EqualWeight, Hrp, InverseVariance, InverseVolatility, MeanVariance, MinVariance};
+    use crate::{
+        Constraint, EqualWeight, Hrp, InverseVariance, InverseVolatility, MeanVariance,
+        MinVariance, Side,
+    };
     use nalgebra::{dmatrix, dvector};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -1009,8 +1012,22 @@ mod tests {
         // them by.
         let mu = sample_mean(&data);
         let scaled: Vec<f64> = mu.iter().map(|m| 1000.0 * m).collect();
+        // And at a rate between the two highest returns, which leaves all but the best asset
+        // out, long-only.
+        let mut sorted: Vec<f64> = mu.iter().copied().collect();
+        sorted.sort_by(f64::total_cmp);
+        let high = (sorted[sorted.len() - 1] + sorted[sorted.len() - 2]) / 2.0;
+        let mut priced = 0;
         for (method, rate, unit) in [
             (MaxSharpe::default(), 0.0, 1.0),
+            (MaxSharpe::default().risk_free_rate(high), high, 1.0),
+            (
+                MaxSharpe::default()
+                    .risk_free_rate(1000.0 * high)
+                    .expected_returns(scaled.clone()),
+                1000.0 * high,
+                1000.0,
+            ),
             (MaxSharpe::default().risk_free_rate(-0.004), -0.004, 1.0),
             (MaxSharpe::default().allow_short(), 0.0, 1.0),
             (
@@ -1048,8 +1065,39 @@ mod tests {
             // Long-only is the active set's, and long-short a closed form, in no steps.
             let steps = report.iterations().unwrap().active_set();
             assert_eq!(steps > 0, method.long_only, "{report:?}");
-            assert!(report.binding().is_empty() && report.warnings().is_empty());
+            assert!(report.warnings().is_empty(), "{report:?}");
+            // The budget binds and prices nothing. Long-short nothing else does, and long-only
+            // each asset left out is at its floor, priced by the ratio's slope in its weight:
+            // moving a millionth of the portfolio into it loses that much for each unit.
+            let binding = report.binding();
+            assert_eq!(report.shadow_price(&Constraint::Budget), Some(0.0));
+            assert_eq!(binding[0].constraint(), &Constraint::Budget);
+            let left_out = report.weights().iter().filter(|&&w| w == 0.0).count();
+            let floors = if method.long_only { left_out } else { 0 };
+            assert_eq!(binding.len() - 1, floors, "{report:?}");
+            let sharpe = |w: &DVector<f64>| {
+                (unit * mu.dot(w) - rate) / w.dot(&(&data.cov_matrix * w)).sqrt()
+            };
+            for floor in &binding[1..] {
+                let Constraint::Bound { asset, side } = floor.constraint() else {
+                    panic!("{floor:?}");
+                };
+                assert_eq!(*side, Side::Lower);
+                let column = data.labels().iter().position(|label| label == asset);
+                let step = 1e-6;
+                let mut moved = &w * (1.0 - step);
+                moved[column.unwrap()] += step;
+                let lost = (sharpe(&w) - sharpe(&moved)) / step;
+                let price = floor.shadow_price();
+                assert!(
+                    price > 0.0 && (lost - price).abs() <= 1e-4 * price,
+                    "{floor:?} loses {lost}"
+                );
+                priced += 1;
+            }
         }
+        // The high rate leaves assets out, in the returns' units and in a thousand times them.
+        assert!(priced >= 2, "{priced}");
     }
 
     #[test]

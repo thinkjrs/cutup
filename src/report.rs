@@ -427,16 +427,15 @@ impl Report {
     /// where the bounds give it one: what the other assets' floors leave it of the budget is
     /// no limit of its own to relax.
     ///
-    /// It's empty for [`MaxSharpe`](crate::MaxSharpe) and
-    /// [`MaxDiversification`](crate::MaxDiversification), whatever binds: their shadow prices
-    /// aren't reported yet.
+    /// [`MaxSharpe`](crate::MaxSharpe) and [`MaxDiversification`](crate::MaxDiversification)
+    /// list the budget at a price of zero, since a ratio is the same at any multiple of the
+    /// weights, and long-only, each asset at its floor of 0, priced in the ratio.
     #[must_use]
     pub fn binding(&self) -> &[Binding] {
         &self.binding
     }
 
-    /// The shadow price of `constraint`, or `None` if it doesn't bind, and always `None` for
-    /// the two methods whose [`binding`](Report::binding) is empty.
+    /// The shadow price of `constraint`, or `None` if it doesn't bind.
     #[must_use]
     pub fn shadow_price(&self, constraint: &Constraint) -> Option<f64> {
         self.binding

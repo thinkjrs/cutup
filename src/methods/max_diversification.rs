@@ -325,10 +325,15 @@ mod tests {
             "{reported} {ratio}"
         );
         assert!(ratio > 1.0);
-        // The active set's steps are counted, nothing is priced yet, and nothing is warned of.
+        // The active set's steps are counted, and nothing is warned of.
         let iterations = report.iterations().unwrap();
         assert!(iterations.active_set() > 0, "{iterations:?}");
-        assert!(report.binding().is_empty() && report.warnings().is_empty());
+        assert!(report.warnings().is_empty(), "{report:?}");
+        // The budget binds and prices nothing, and each asset left out is at its floor.
+        let binding = report.binding();
+        assert_eq!(report.shadow_price(&crate::Constraint::Budget), Some(0.0));
+        let left_out = report.weights().iter().filter(|&&w| w == 0.0).count();
+        assert_eq!(binding.len() - 1, left_out, "{report:?}");
     }
 
     #[test]
