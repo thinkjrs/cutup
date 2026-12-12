@@ -5,7 +5,7 @@
 
 Writes tests/fixtures/shadow_prices.json, which tests/reference.rs checks each report's
 shadow prices against. The cases are generate.py's own, with their weights in
-tests/fixtures/expected.json: the long-only quadratic programs and the linear ones.
+tests/fixtures/expected.json: the long-only quadratic programs, the linear ones and the ratios.
 
 A shadow price is what a unit of a constraint's limit is worth in the objective, so the
 reference is the slope of the optimal objective against that limit: each case is solved again
@@ -22,7 +22,14 @@ the budget, and HiGHS may put a multiplier on such a cap that a caller's limits 
 Each price is in cutup's convention. For a bound, a group's limit or any other inequality,
 the improvement in the objective per unit the limit is relaxed. For the budget or a target,
 the change in the objective per unit it rises: the objective a report states, so for the
-utility, which is maximized, the utility's own change.
+utility or a ratio, which is maximized, its own change.
+
+A ratio's limits are the budget and, long-only, each asset's floor of 0. Its most with one
+moved is found in the weights less the floor, v = w − l·eᵢ ≥ 0, which sum to b − l: the
+ratio's numerator and volatility are those of w = (I + t·eᵢ1ᵀ)v with t = l / (b − l), so it's
+the long-only ratio problem generate.py solves, on a covariance and a numerator seen through
+that matrix. The Sharpe ratio's rate isn't scaled with the budget: its numerator for weights
+summing to b is (μ − r_f/b)ᵀw. No multiplier of any problem is read.
 """
 
 import importlib.metadata
@@ -40,6 +47,9 @@ OUTPUT = FIXTURES / "shadow_prices.json"
 
 LINEAR = {"min_cvar": generate.min_cvar, "min_mad": generate.min_mad, "min_cdar": generate.min_cdar}
 QUADRATIC = ("long_only_min_variance", "long_only_mean_variance")
+# The ratios: the Sharpe ratio long-short, with a budget alone, and long-only, and the
+# diversification ratio, which is long-only.
+RATIOS = ("max_sharpe", "long_only_max_sharpe", "max_diversification")
 
 # The first step a limit is moved by, as a share of its unit: a weight for a bound, a group
 # or the budget, and for a target the spread of the expected returns. It's halved until two
@@ -71,6 +81,8 @@ class Case:
         caps every weight of a long-only portfolio there."""
         n = len(self.lower)
         out: list[tuple[str, int | None]] = [("budget", None)]
+        if self.method == "max_sharpe":
+            return out
         # With every expected return the same, a target is the budget again.
         if self.target is not None and np.ptp(self.mu) > 0.0:
             out.append(("target_return", None))
@@ -107,6 +119,8 @@ class Case:
         """The optimal objective with a limit moved, as a quantity to minimize: the utility is
         negated. None where no portfolio meets the limits."""
         lower, upper, groups, target, budget = self.moved(kind, index, by)
+        if self.method in RATIOS:
+            return self.ratio(lower, budget)
         if self.method in LINEAR:
             return self.linear(lower, upper, groups, target, budget, detail)
         return self.quadratic(lower, upper, groups, target, budget)
@@ -144,6 +158,30 @@ class Case:
         variance = float(w @ self.cov @ w)
         return variance if gamma is None else -(float(self.mu @ w) - 0.5 * gamma * variance)
 
+    def ratio(self, lower, budget) -> float | None:
+        """The most of the ratio over weights summing to `budget`, each at least its floor,
+        of which one at most isn't 0, negated. Long-short there are no floors, and the most at
+        a budget of b is the most at a rate of r_f / b, of b times the weights."""
+        rate = self.params.get("risk_free_rate", 0.0)
+        a = np.sqrt(np.diag(self.cov)) if self.method == "max_diversification" else self.mu - rate / budget
+        if self.method == "max_sharpe":
+            w = generate.max_sharpe(self.cov, self.mu, rate / budget)
+            if isinstance(w, str):
+                return None
+        else:
+            n = len(lower)
+            moved = np.flatnonzero(lower)
+            through = np.eye(n)
+            if len(moved) > 0:
+                (i,) = moved
+                through[i] += lower[i] / (budget - lower[i])
+            v = generate.long_only(through.T @ self.cov @ through, np.zeros(n), (through.T @ a)[:, None], np.array([1.0]))
+            if v is None:
+                return None
+            w = through @ v
+        w = budget * w / w.sum()
+        return -float(a @ w) / float(np.sqrt(w @ self.cov @ w))
+
     def supports(self) -> int:
         states = np.prod([1 if u <= l else 2 if np.isinf(u) else 3 for l, u in zip(self.lower, self.upper)])
         return int(states) * 3 ** len(self.groups)
@@ -165,7 +203,7 @@ class Case:
         return not lowest + margin < self.target < highest - margin
 
     def maximized(self) -> bool:
-        return "risk_aversion" in self.params and self.method in QUADRATIC
+        return self.method in RATIOS or ("risk_aversion" in self.params and self.method in QUADRATIC)
 
 
 def slope(case: Case, base: float, kind: str, index: int | None, sign: float, agree: float) -> tuple[bool, float | None]:
@@ -241,7 +279,7 @@ def cases() -> list[dict]:
     out = []
     for expected in json.loads(EXPECTED.read_text())["cases"]:
         params = expected.get("params", {})
-        if expected["method"] not in (*LINEAR, *QUADRATIC) or "error" in expected or "target_volatility" in params:
+        if expected["method"] not in (*LINEAR, *QUADRATIC, *RATIOS) or "error" in expected or "target_volatility" in params:
             continue
         # scales4's variances span sixteen orders of magnitude, which a step of a weight
         # doesn't resolve.
@@ -250,7 +288,7 @@ def cases() -> list[dict]:
         case = Case(expected, returns[expected["dataset"]])
         if case.at_an_end():
             continue
-        if expected["method"] in QUADRATIC and case.supports() > SUPPORTS:
+        if expected["method"] in (*QUADRATIC, *RATIOS) and case.supports() > SUPPORTS:
             continue
         found = prices(case)
         if found is None:

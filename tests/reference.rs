@@ -530,6 +530,12 @@ fn report(allocator: &Returns, method: &str, params: &Value) -> Result<Report, C
         "min_cvar" => allocator.run(&min_cvar(params)).report(),
         "min_mad" => allocator.run(&min_mad(params)).report(),
         "min_cdar" => allocator.run(&min_cdar(params)).report(),
+        "max_sharpe" => allocator.run(&max_sharpe(params).allow_short()).report(),
+        "long_only_max_sharpe" => allocator.run(&max_sharpe(params)).report(),
+        "max_diversification" => {
+            let method = MaxDiversification::default().covariance(covariance_config(params));
+            allocator.run(&method).report()
+        }
         other => panic!("no reference shadow prices for {other}"),
     }
 }
@@ -559,7 +565,8 @@ fn priced(kind: &str, index: &Value, params: &Value) -> Constraint {
 
 /// Each report's shadow prices against `tests/fixtures/shadow_prices.json`, from
 /// `reference/shadow_prices.py`: the slope of the reference's optimal objective against each
-/// limit, on either side of it, and for the linear programs HiGHS's own duals.
+/// limit, on either side of it, and for the linear programs HiGHS's own duals. A ratio's
+/// limits are its budget and, long-only, each asset's floor.
 ///
 /// A price is a pair, the least and the most it can be: they differ at a degenerate vertex,
 /// where cutup's multipliers are one set of several, and a side with no portfolio is open. A
@@ -576,6 +583,8 @@ fn shadow_prices_match_python_reference() {
     let mut failures = Vec::new();
     // How many prices were checked, how many of them weren't 0, and how many against HiGHS.
     let (mut checked, mut priced_above_zero, mut against_duals) = (0, 0, 0);
+    // And how many of a ratio's weren't 0: of a floor, or of a Sharpe ratio's budget.
+    let mut ratios_priced = 0;
     for case in cases {
         let dataset = case["dataset"].as_str().unwrap();
         let method = case["method"].as_str().unwrap();
@@ -625,6 +634,8 @@ fn shadow_prices_match_python_reference() {
             }
             checked += 1;
             priced_above_zero += usize::from(got.abs() > tolerance);
+            let ratio = method.ends_with("max_sharpe") || method == "max_diversification";
+            ratios_priced += usize::from(ratio && got.abs() > tolerance);
         }
     }
     assert!(
@@ -634,7 +645,8 @@ fn shadow_prices_match_python_reference() {
         failures.join("\n")
     );
     // The check isn't of constraints that don't bind alone.
-    assert!(checked >= 1000, "{checked}");
+    assert!(checked >= 1200, "{checked}");
+    assert!(ratios_priced >= 40, "{ratios_priced}");
     assert!(priced_above_zero >= 400, "{priced_above_zero}");
     assert!(against_duals >= 700, "{against_duals}");
 }
