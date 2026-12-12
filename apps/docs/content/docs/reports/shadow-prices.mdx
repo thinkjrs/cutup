@@ -92,7 +92,8 @@ Two cases are priced from one side only:
 
 `MaxSharpe` and `MaxDiversification` each solve a scaled problem, the least variance with the ratio's numerator held at 1, and its multipliers are mapped back to prices in the ratio.
 
-- **The budget binds at a price of zero.** A ratio is the same at any multiple of the weights, so a unit more to invest changes nothing.
+- **`MaxDiversification`'s budget binds at a price of zero.** Its ratio is the same at any multiple of the weights, so a unit more to invest changes nothing.
+- **`MaxSharpe`'s budget is priced at the risk-free rate over the portfolio's volatility.** The excess return's part of the ratio is the same at any multiple of the weights, but the rate is taken off once: a unit more to invest isn't charged it again. With a rate of 0, the price is zero.
 - **An asset left out binds at its floor of 0,** long-only. Its price is what the ratio gains per unit of weight the asset may go below 0, which is the ratio's downward slope in that weight.
 - **Long-short, only the budget is listed:** no weight has a floor.
 

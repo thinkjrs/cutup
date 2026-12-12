@@ -9,11 +9,12 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **`MaxSharpe` and `MaxDiversification` reports price what binds.** Their `binding()` was
-  empty, whatever bound. It now lists the budget, at a price of zero since a ratio is the same
-  at any multiple of the weights, and long-only, each asset left out at its floor of 0, with
-  what the ratio gains per unit of weight the asset may go below it. The prices are mapped
-  from the scaled problem's multipliers and checked against the ratio's slope as each floor
-  moves. No weights change.
+  empty, whatever bound. It now lists the budget and, long-only, each asset left out at its
+  floor of 0, with what the ratio gains per unit of weight the asset may go below it. The
+  budget's price is the risk-free rate over the portfolio's volatility for `MaxSharpe`, and
+  zero for `MaxDiversification`, whose ratio is the same at any multiple of the weights. The
+  prices are mapped from the scaled problem's multipliers and checked against the ratio's
+  slope as each floor, or the budget, moves. No weights change.
 
 ### Fixed
 

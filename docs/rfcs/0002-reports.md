@@ -86,7 +86,7 @@ Opaque, with getters, and serde and ts-rs behind their features:
 | `objective()` | `Option<Objective>` | The objective's value at the weights, for the methods that optimize one |
 | `iterations()` | `Option<Iterations>` | The solvers' steps, in all and by solver, summed over every program the method solved |
 | `kkt()` | `Option<Kkt>` | The optimality conditions' residuals |
-| `binding()` | `&[Binding]` | The binding constraints, each with its shadow price. Until 1.1.1, empty for `MaxSharpe` and `MaxDiversification`, whatever binds; from 1.1.1 they list the budget at a price of zero and each asset at its floor, priced in the ratio |
+| `binding()` | `&[Binding]` | The binding constraints, each with its shadow price. Until 1.1.1, empty for `MaxSharpe` and `MaxDiversification`, whatever binds; from 1.1.1 they list the budget, at the risk-free rate over the volatility for `MaxSharpe` and at zero for `MaxDiversification`, and each asset at its floor, priced in the ratio |
 | `shadow_price(&Constraint)` | `Option<f64>` | One constraint's, or `None` if it doesn't bind. Always `None` for those two methods before 1.1.1 |
 | `warnings()` | `&[Warning]` | What the caller should know about the data or the solution |
 
