@@ -13,9 +13,13 @@ for the methods that run a solver or a clustering step:
 | `Herc` | Single-linkage clustering, the gap statistic and equal risk contribution across clusters |
 | `RiskParity` | Newton's method on `½yᵀΣy − Σᵢ bᵢ ln yᵢ` |
 
+It then times a report on each, `data.run(&method).report()`, at the same sizes
+under `report/`.
+
 ```bash
 cargo bench
 cargo bench -- MinVariance/100
+cargo bench -- report/
 ```
 
 ## Data
@@ -150,11 +154,61 @@ since their programs grow with the periods.
 - **`MinCvar`** takes 1.9 s at 500 assets, where the table of its starting point
   above has 11 s.
 
+## A report's cost
+
+Measured on 2026-12-12, on the same machine with Rust 1.92, after 1.1.0 added
+reports. Two questions: what `allocate` pays for the solvers now returning
+their multipliers and counting their steps, and what a report costs over the
+weights alone. 1.0.5 was run before and after this code, from a copy of its
+tag, and its two runs differ by up to 8%, so a few percent either way is the
+machine.
+
+`allocate` is as fast as 1.0.5's: each of the 42 benchmarks is between 6%
+faster and 3% slower than the mean of 1.0.5's two runs, within what those two
+differ by. Nothing a report needs is paid for by a caller who doesn't ask for
+one.
+
+A report, as a multiple of `allocate` in the same run:
+
+| Method | 10 assets | 100 assets | 500 assets |
+| --- | --- | --- | --- |
+| `MinVariance` | 1.15 | 1.02 | 1.01 |
+| `MinVarianceGroups` | 1.14 | 1.16 | 1.15 |
+| `MeanVariance` | 1.11 | 1.00 | 1.02 |
+| `MaxSharpe` | 1.38 | 1.20 | 1.17 |
+| `MaxDiversification` | 1.38 | 1.16 | 1.02 |
+| `MinCvar` | 1.05 | 1.01 | 1.00 |
+| `MinMad` | 1.04 | 1.00 | 1.02 |
+| `MinCdar` | 1.12 | 1.01 | 1.01 |
+| `Hrp` | 1.00 | 1.00 | 1.02 |
+| `Herc` | 0.99 | 1.00 | 1.00 |
+| `RiskParity` | 1.04 | 1.00 | 1.00 |
+
+| At 20 assets | 250 periods | 1,000 periods | 5,000 periods |
+| --- | --- | --- | --- |
+| `MinCvar` | 1.04 | 1.04 | 1.00 |
+| `MinMad` | 1.03 | 1.01 | 1.00 |
+| `MinCdar` | 1.02 | 1.02 | 1.03 |
+
+- **Where the solve dominates,** from 100 assets for most methods, a report is
+  within 2% of the weights alone.
+- **At 10 assets** a solve takes microseconds, and the report's own work shows:
+  2 µs on `MinVariance`'s 13 µs, for the optimality conditions, the binding
+  constraints and their names.
+- **`MaxSharpe` and `MinVarianceGroups`** solve quickly at every size, 3.9 ms
+  and 5.7 ms at 500 assets, and the report's share doesn't fall away: 0.7 ms
+  on `MaxSharpe`'s 3.9 ms, and 15% of `MinVarianceGroups` at every size.
+  `MaxDiversification`'s falls from 38% at 10 assets to 2% at 500. Which part
+  of a report's work that is hasn't been profiled.
+
+A report's own cost is paid only by a caller who asks for one.
+
 ## Running time
 
-- **`cargo bench`:** about ten minutes, most of it the solver methods at 500
-  assets and the periods benchmarks at 1,000 and 5,000. Those sizes get
-  criterion's minimum of 10 samples rather than its default of 100.
+- **`cargo bench`:** about fifteen minutes, most of it the solver methods at
+  500 assets and the periods benchmarks at 1,000 and 5,000, each timed for the
+  weights and for a report. Those sizes get criterion's minimum of 10 samples
+  rather than its default of 100.
 - **`cargo test --all-targets`:** runs each benchmark once, unoptimized, at the
   smallest size only, so CI checks that the benchmarks build and run without
   timing them. Timings on shared CI runners are too noisy to compare.
