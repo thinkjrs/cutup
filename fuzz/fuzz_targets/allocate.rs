@@ -15,15 +15,25 @@
 //! weights. Rolling windows of an arbitrary length and step either fail at once for a window or
 //! step out of range, or are as many as fit, each as long as asked, `step` apart and ending at
 //! the last period, and the windows that allocate have weights as above.
+//!
+//! A report on the same run fails as the weights alone do, with the same error, and otherwise
+//! has the same weights, to the bit. It says how they were found, as the method documents, and
+//! `Optimal` exactly where its residuals are within the tolerance policy and its objective and
+//! shadow prices are numbers, which past `f64::MAX` are infinite. No residual and no
+//! inequality's price is negative, and each binding constraint is one the method carries, by
+//! its name, listed once and in the documented order. Its warnings are the method's, with the
+//! data's own counts, and its JSON reads back equal, unless a number in it isn't finite, which
+//! can't be written.
 
 #![no_main]
 
 use arbitrary::Arbitrary;
 use cutup::{
-    Allocation, Asset, BlackLitterman, CovarianceConfig, CutupError, EqualWeight, FrontierPoint,
-    Herc, Hrp, InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe,
-    MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, PerAsset, Returns, RiskParity,
-    ShrinkageTarget, View, WeightBounds, Weights,
+    Allocation, Asset, BlackLitterman, Constraint, CovarianceConfig, CutupError, EqualWeight,
+    FrontierPoint, Herc, Hrp, InverseVariance, InverseVolatility, Linkage, MaxDiversification,
+    MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Objective as Reported,
+    PerAsset, Report, Returns, RiskParity, ShrinkageTarget, Status, View, Warning, WeightBounds,
+    Weights,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::Serialize;
@@ -143,18 +153,7 @@ fn groups(method: &Method) -> Vec<Group> {
 /// total within its limits, to 1e-9.
 fn check_groups(data: &Returns, weights: &[f64], groups: &[Group]) {
     for group in groups {
-        let mut members: Vec<usize> = group
-            .members
-            .iter()
-            .map(|key| match key {
-                Key::Column(column) => usize::from(*column),
-                Key::Label(label) => data
-                    .labels()
-                    .iter()
-                    .position(|l| l == label)
-                    .expect("weights from allocate have every member"),
-            })
-            .collect();
+        let mut members: Vec<usize> = group.members.iter().map(|key| column(data, key)).collect();
         members.sort_unstable();
         members.dedup();
         let total: f64 = members.iter().map(|&i| weights[i]).sum();
@@ -163,6 +162,382 @@ fn check_groups(data: &Returns, weights: &[f64], groups: &[Group]) {
             "{group:?} holds {total}: {weights:?}"
         );
     }
+}
+
+/// The column of `data` that `key` names, in a group of a method that allocated.
+fn column(data: &Returns, key: &Key) -> usize {
+    match key {
+        Key::Column(column) => usize::from(*column),
+        Key::Label(label) => data
+            .labels()
+            .iter()
+            .position(|l| l == label)
+            .expect("weights from allocate have every member"),
+    }
+}
+
+/// The name a report gives each of `groups`, none of which was given one: its members' labels
+/// joined with `" + "` in column order, and numbered from the second of the same members on.
+fn group_names(data: &Returns, groups: &[Group]) -> Vec<String> {
+    let labels = data.labels();
+    let mut names: Vec<String> = Vec::with_capacity(groups.len());
+    for group in groups {
+        let mut member = vec![false; labels.len()];
+        for key in &group.members {
+            member[column(data, key)] = true;
+        }
+        let members: Vec<&str> = labels
+            .iter()
+            .zip(&member)
+            .filter(|&(_, &member)| member)
+            .map(|(label, _)| label.as_str())
+            .collect();
+        let derived = members.join(" + ");
+        let mut name = derived.clone();
+        let mut number = 1;
+        while names.contains(&name) {
+            number += 1;
+            name = format!("{derived} ({number})");
+        }
+        names.push(name);
+    }
+    names
+}
+
+/// How a method's weights are found, which its report says: by a rule, where Newton's method
+/// stopped, or as the optimum of what it optimizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Found {
+    Rule,
+    Converged,
+    Variance,
+    Utility,
+    ExpectedReturn,
+    SharpeRatio,
+    DiversificationRatio,
+    Cvar,
+    Mad,
+    Cdar,
+}
+
+impl Found {
+    /// Whether it's a quadratic program's optimum, which can be one of several and say so.
+    fn quadratic(self) -> bool {
+        matches!(
+            self,
+            Found::Variance
+                | Found::Utility
+                | Found::ExpectedReturn
+                | Found::SharpeRatio
+                | Found::DiversificationRatio
+        )
+    }
+
+    /// Whether it's a linear program's optimum, by the simplex method alone.
+    fn linear(self) -> bool {
+        matches!(self, Found::Cvar | Found::Mad | Found::Cdar)
+    }
+
+    /// Whether `objective` is the one it reports.
+    fn reports(self, objective: Reported) -> bool {
+        matches!(
+            (self, objective),
+            (Found::Variance, Reported::Variance(_))
+                | (Found::Utility, Reported::Utility(_))
+                | (Found::ExpectedReturn, Reported::ExpectedReturn(_))
+                | (Found::SharpeRatio, Reported::SharpeRatio(_))
+                | (
+                    Found::DiversificationRatio,
+                    Reported::DiversificationRatio(_)
+                )
+                | (Found::Cvar, Reported::Cvar(_))
+                | (Found::Mad, Reported::Mad(_))
+                | (Found::Cdar, Reported::Cdar(_))
+        )
+    }
+}
+
+/// What a report on a method's weights may say: how they were found, and which constraints
+/// the method carries beside the budget, the bounds and its groups.
+#[derive(Clone, Copy, Debug)]
+struct Expected {
+    found: Found,
+    target_return: bool,
+    target_volatility: bool,
+    turnover: bool,
+}
+
+impl Expected {
+    fn of(found: Found) -> Self {
+        Expected {
+            found,
+            target_return: false,
+            target_volatility: false,
+            turnover: false,
+        }
+    }
+}
+
+/// What a report on `method`'s weights may say.
+fn expected(method: &Method) -> Expected {
+    match method {
+        Method::EqualWeight
+        | Method::InverseVolatility
+        | Method::InverseVariance
+        | Method::Hrp { .. }
+        | Method::Herc { .. } => Expected::of(Found::Rule),
+        Method::MinVariance { trading, .. } => Expected {
+            turnover: trading.max_turnover.is_some(),
+            ..Expected::of(Found::Variance)
+        },
+        Method::MeanVariance {
+            objective, trading, ..
+        } => {
+            let found = match objective {
+                Objective::RiskAversion(_) => Found::Utility,
+                Objective::TargetReturn(_) => Found::Variance,
+                Objective::TargetVolatility(_) => Found::ExpectedReturn,
+            };
+            Expected {
+                target_return: found == Found::Variance,
+                target_volatility: found == Found::ExpectedReturn,
+                turnover: trading.max_turnover.is_some(),
+                ..Expected::of(found)
+            }
+        }
+        Method::MaxDiversification { .. } => Expected::of(Found::DiversificationRatio),
+        Method::RiskParity { .. } => Expected::of(Found::Converged),
+        Method::MinCvar { target_return, .. } => Expected {
+            target_return: target_return.is_some(),
+            ..Expected::of(Found::Cvar)
+        },
+        Method::MinMad { target_return, .. } => Expected {
+            target_return: target_return.is_some(),
+            ..Expected::of(Found::Mad)
+        },
+        Method::MinCdar { target_return, .. } => Expected {
+            target_return: target_return.is_some(),
+            ..Expected::of(Found::Cdar)
+        },
+        Method::MaxSharpe { .. } => Expected::of(Found::SharpeRatio),
+        Method::BlackLitterman { max_sharpe, .. } | Method::Estimated { max_sharpe, .. } => {
+            Expected::of(if *max_sharpe {
+                Found::SharpeRatio
+            } else {
+                Found::Utility
+            })
+        }
+    }
+}
+
+/// Where `constraint` comes in a report's order: the budget, a target, the turnover cap, each
+/// group in the order it was added, and each asset's bounds in the assets' order. Panics for a
+/// constraint the method doesn't carry.
+fn place(
+    constraint: &Constraint,
+    data: &Returns,
+    expected: Expected,
+    groups: &[String],
+) -> (u8, usize) {
+    match constraint {
+        Constraint::Budget => (0, 0),
+        Constraint::TargetReturn => {
+            assert!(expected.target_return, "{expected:?} has no target return");
+            (1, 0)
+        }
+        Constraint::TargetVolatility => {
+            assert!(
+                expected.target_volatility,
+                "{expected:?} has no target volatility"
+            );
+            (1, 0)
+        }
+        Constraint::Turnover => {
+            assert!(expected.turnover, "{expected:?} has no turnover cap");
+            (2, 0)
+        }
+        Constraint::Group { name, .. } => {
+            let group = groups.iter().position(|group| group == name);
+            (
+                3,
+                group.unwrap_or_else(|| panic!("no group {name:?}: {groups:?}")),
+            )
+        }
+        Constraint::Bound { asset, .. } => {
+            let column = data.labels().iter().position(|label| label == asset);
+            (4, column.unwrap_or_else(|| panic!("no asset {asset:?}")))
+        }
+        other => panic!("{other:?} isn't a constraint this target knows"),
+    }
+}
+
+/// Checks a report on the run that gave `weights`: the same weights, the status and the parts
+/// `expected` has, every number finite, each binding constraint one the method carries, and
+/// JSON that reads back equal.
+fn check_report(
+    data: &Returns,
+    periods: usize,
+    weights: &Weights,
+    report: &Report,
+    expected: Expected,
+    groups: &[Group],
+) {
+    assert_eq!(report.weights().labels(), weights.labels());
+    assert!(
+        report
+            .weights()
+            .iter()
+            .zip(weights.iter())
+            .all(|(reported, allocated)| reported.to_bits() == allocated.to_bits()),
+        "{report:?} isn't of {weights:?}"
+    );
+
+    let status = report.status();
+    // Every number the report states beside its weights: the objective, the residuals and the
+    // shadow prices.
+    let mut numbers: Vec<f64> = report
+        .objective()
+        .map(Reported::value)
+        .into_iter()
+        .collect();
+    match expected.found {
+        Found::Rule => {
+            assert_eq!(status, Status::Rule, "{report:?}");
+            assert!(report.objective().is_none(), "{report:?}");
+            assert!(report.iterations().is_none(), "{report:?}");
+            assert!(report.kkt().is_none(), "{report:?}");
+            assert!(report.warnings().is_empty(), "{report:?}");
+        }
+        Found::Converged => {
+            assert_eq!(status, Status::Converged, "{report:?}");
+            assert!(report.objective().is_none(), "{report:?}");
+            let kkt = report.kkt().expect("an iteration's residual");
+            let others = [kkt.primal(), kkt.dual(), kkt.complementarity()];
+            assert!(others.iter().all(|&residual| residual == 0.0), "{report:?}");
+            let steps = report.iterations().expect("an iteration's steps");
+            assert_eq!(steps.total(), steps.newton(), "{report:?}");
+        }
+        found => {
+            let kkt = report.kkt().expect("a program's residuals");
+            assert!(
+                matches!(status, Status::Optimal | Status::Inexact),
+                "{report:?}"
+            );
+            let objective = report.objective().expect("a program's objective");
+            assert!(found.reports(objective), "{found:?}: {report:?}");
+            // Optimal where the residuals are within the policy and the report can say what
+            // the weights reach: a value past `f64::MAX` is infinite, as the statistics' is,
+            // and one that isn't a number leaves them inexact.
+            let mut prices = report
+                .binding()
+                .iter()
+                .map(|binding| binding.shadow_price());
+            let unstated = objective.value().is_nan() || prices.any(f64::is_nan);
+            assert_eq!(
+                status.is_optimal(),
+                kkt.within_tolerance() && !unstated,
+                "{report:?}"
+            );
+            let steps = report.iterations().expect("a program's steps");
+            assert_eq!(steps.newton(), 0, "{report:?}");
+            if found.linear() {
+                assert_eq!(steps.active_set(), 0, "{report:?}");
+            }
+        }
+    }
+    if let Some(kkt) = report.kkt() {
+        let residuals = [
+            kkt.primal(),
+            kkt.stationarity(),
+            kkt.dual(),
+            kkt.complementarity(),
+        ];
+        // One that isn't a number is past the tolerance, so the weights aren't `Optimal`.
+        assert!(
+            residuals.iter().all(|r| r.is_nan() || *r >= 0.0),
+            "{report:?}"
+        );
+        numbers.extend(residuals);
+    }
+    if let Some(steps) = report.iterations() {
+        let sum = steps.active_set() + steps.simplex() + steps.newton();
+        assert_eq!(steps.total(), sum, "{report:?}");
+    }
+
+    // The two ratios' prices aren't reported, and neither a rule nor an iteration has any.
+    let priced = matches!(
+        expected.found,
+        Found::Variance
+            | Found::Utility
+            | Found::ExpectedReturn
+            | Found::Cvar
+            | Found::Mad
+            | Found::Cdar
+    );
+    assert!(priced || report.binding().is_empty(), "{report:?}");
+    let names = group_names(data, groups);
+    let mut last = (0, 0);
+    for (index, binding) in report.binding().iter().enumerate() {
+        let constraint = binding.constraint();
+        let place = place(constraint, data, expected, &names);
+        assert!(last <= place, "{constraint} is out of order: {report:?}");
+        last = place;
+        assert!(
+            !report.binding()[..index]
+                .iter()
+                .any(|earlier| earlier.constraint() == constraint),
+            "{constraint} is listed twice: {report:?}"
+        );
+        let price = binding.shadow_price();
+        // An equality's price has either sign: the budget's, and a target return's.
+        let equality = matches!(constraint, Constraint::Budget | Constraint::TargetReturn);
+        assert!(
+            equality || price.is_nan() || price >= 0.0,
+            "{constraint}: {report:?}"
+        );
+        numbers.push(price);
+        assert_eq!(
+            report.shadow_price(constraint).map(f64::to_bits),
+            Some(price.to_bits())
+        );
+    }
+
+    for (index, warning) in report.warnings().iter().enumerate() {
+        assert!(
+            !report.warnings()[..index].contains(warning),
+            "{warning:?} is given twice: {report:?}"
+        );
+        match warning {
+            Warning::TooFewPeriods {
+                periods: counted,
+                assets,
+            } => {
+                assert!(!expected.found.linear(), "{report:?}");
+                assert_eq!((*counted, *assets), (periods, data.labels().len()));
+                assert!(counted <= assets, "{report:?}");
+            }
+            Warning::NotUnique => assert!(expected.found.quadratic(), "{report:?}"),
+            other => panic!("{other:?} isn't a warning this target knows"),
+        }
+    }
+
+    // Only a number that isn't finite keeps a report from being written.
+    let json = match serde_json::to_string(report) {
+        Ok(json) => json,
+        Err(e) => {
+            assert!(
+                e.to_string().contains("can't be written"),
+                "{report:?}: {e}"
+            );
+            assert!(
+                numbers.iter().any(|number| !number.is_finite()),
+                "{report:?}: {e}"
+            );
+            return;
+        }
+    };
+    let back: Report = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
+    assert_eq!(&back, report, "{json}");
 }
 
 #[derive(Arbitrary, Debug)]
@@ -864,6 +1239,7 @@ fuzz_target!(|input: Input| {
         return;
     };
     let groups = groups(&input.method);
+    let expected = expected(&input.method);
     let Some(method) = method(input.method, &data) else {
         return;
     };
@@ -871,11 +1247,20 @@ fuzz_target!(|input: Input| {
         let (window, step) = (usize::from(window), usize::from(step) % 8);
         check_rolling(&data, periods, method.as_ref(), window, step);
     }
-    let Ok(weights) = data.allocate(method.as_ref()) else {
-        return;
+    let report = data.run(method.as_ref()).report();
+    let weights = match data.allocate(method.as_ref()) {
+        Ok(weights) => weights,
+        Err(e) => {
+            // A report fails where the weights alone do, and as they do.
+            let reported = report.expect_err("no report of weights there aren't");
+            assert_eq!(format!("{reported:?}"), format!("{e:?}"));
+            return;
+        }
     };
     check_weights(&data, &weights);
     check_groups(&data, weights.as_slice(), &groups);
+    let report = report.unwrap_or_else(|e| panic!("{weights:?} have no report: {e:?}"));
+    check_report(&data, periods, &weights, &report, expected, &groups);
     let json = serde_json::to_string(&weights).expect("weights serialize");
     let back: Weights = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{json}: {e}"));
     assert_eq!(back, weights);
