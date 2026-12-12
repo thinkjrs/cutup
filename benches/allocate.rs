@@ -1,14 +1,21 @@
 //! Times `allocate` for the methods that run a solver or a clustering step, at 10, 100 and
 //! 500 assets, and for those whose programs grow with the periods, at 250 to 5,000 periods.
-//! Then times a report on each, `data.run(&method).report()`, at the same sizes under
-//! `report/`, so that what a report costs over the weights alone is each pair's difference.
+//! After each method's weights it times a report on them, `data.run(&method).report()`, at
+//! the same sizes under `report/`, so that what a report costs over the weights alone is each
+//! pair's difference.
 //!
 //! ```bash
 //! cargo bench
-//! cargo bench -- MinCvar/100
-//! cargo bench -- periods
+//! cargo bench -- 'MinCvar/100$'
+//! cargo bench -- '^MinCvar/100$'
+//! cargo bench -- '^periods'
 //! cargo bench -- report/
 //! ```
+//!
+//! A filter is a regular expression that matches anywhere in a benchmark's name, so
+//! `MinCvar/100$` selects the weights and the report, and `^MinCvar/100$` the weights alone.
+//! Without the `$` it selects `periods/MinCvar/1000` too, and `periods` without the `^`
+//! selects the reports' as well.
 //!
 //! The solvers are private, so each one is measured through the methods that use it:
 //! `MinVariance`, `MeanVariance`, `MaxSharpe` and `MaxDiversification` for the active-set QP
@@ -162,7 +169,7 @@ mod native {
 
     /// Times the `method` at [`PERIODS_ASSETS`] assets for each of [`PERIODS`], under
     /// `periods/name/periods`, after `T`'s prefix.
-    fn bench_periods<T: Timed, M: Allocation>(c: &mut Criterion, name: &str, method: M) {
+    fn bench_periods<T: Timed, M: Allocation>(c: &mut Criterion, name: &str, method: &M) {
         let periods = if benchmarking() {
             &PERIODS[..]
         } else {
@@ -174,7 +181,7 @@ mod native {
             group.bench_function(BenchmarkId::from_parameter(count), |b| {
                 let data = returns(PERIODS_ASSETS, count);
                 b.iter(|| {
-                    T::run(black_box(&data), &method)
+                    T::run(black_box(&data), method)
                         .unwrap_or_else(|e| panic!("{name} failed at {count} periods: {e}"))
                 });
             });
@@ -192,41 +199,50 @@ mod native {
         MinVariance::default().bounds(bounds)
     }
 
-    /// Every method's benchmarks, of its weights alone or of a report.
-    fn methods<T: Timed>(c: &mut Criterion) {
-        bench_method::<T, _>(c, "MinVariance", |_| MinVariance::default(), &SLOW_SIZES);
-        bench_method::<T, _>(c, "MinVarianceGroups", grouped, &SLOW_SIZES);
-        bench_method::<T, _>(
+    /// Times the `method`'s weights for each of `sizes`, and then a report of them: one after
+    /// the other, so that the two are measured on the machine as it was for both.
+    fn bench_both<M: Allocation>(
+        c: &mut Criterion,
+        name: &str,
+        method: impl Fn(usize) -> M,
+        sizes: &[(usize, usize)],
+    ) {
+        bench_method::<Weighed, M>(c, name, &method, sizes);
+        bench_method::<Reported, M>(c, name, &method, sizes);
+    }
+
+    /// Times the `method`'s weights for each of [`PERIODS`], and then a report of them.
+    fn bench_periods_both<M: Allocation>(c: &mut Criterion, name: &str, method: M) {
+        bench_periods::<Weighed, M>(c, name, &method);
+        bench_periods::<Reported, M>(c, name, &method);
+    }
+
+    fn allocate(c: &mut Criterion) {
+        bench_both(c, "MinVariance", |_| MinVariance::default(), &SLOW_SIZES);
+        bench_both(c, "MinVarianceGroups", grouped, &SLOW_SIZES);
+        bench_both(
             c,
             "MeanVariance",
             |_| MeanVariance::risk_aversion(10.0),
             &SLOW_SIZES,
         );
-        bench_method::<T, _>(c, "MaxSharpe", |_| MaxSharpe::default(), &SLOW_SIZES);
-        bench_method::<T, _>(
+        bench_both(c, "MaxSharpe", |_| MaxSharpe::default(), &SLOW_SIZES);
+        bench_both(
             c,
             "MaxDiversification",
             |_| MaxDiversification::default(),
             &SLOW_SIZES,
         );
-        bench_method::<T, _>(c, "MinCvar", |_| MinCvar::default(), &SLOW_SIZES);
-        bench_method::<T, _>(c, "MinMad", |_| MinMad::default(), &SLOW_SIZES);
-        bench_method::<T, _>(c, "MinCdar", |_| MinCdar::default(), &SLOW_SIZES);
-        bench_method::<T, _>(c, "Hrp", |_| Hrp::default(), &SIZES);
-        bench_method::<T, _>(c, "Herc", |_| Herc::default(), &SIZES);
-        bench_method::<T, _>(c, "RiskParity", |_| RiskParity::default(), &SIZES);
-        bench_periods::<T, _>(c, "MinCvar", MinCvar::default());
-        bench_periods::<T, _>(c, "MinMad", MinMad::default());
-        bench_periods::<T, _>(c, "MinCdar", MinCdar::default());
+        bench_both(c, "MinCvar", |_| MinCvar::default(), &SLOW_SIZES);
+        bench_both(c, "MinMad", |_| MinMad::default(), &SLOW_SIZES);
+        bench_both(c, "MinCdar", |_| MinCdar::default(), &SLOW_SIZES);
+        bench_both(c, "Hrp", |_| Hrp::default(), &SIZES);
+        bench_both(c, "Herc", |_| Herc::default(), &SIZES);
+        bench_both(c, "RiskParity", |_| RiskParity::default(), &SIZES);
+        bench_periods_both(c, "MinCvar", MinCvar::default());
+        bench_periods_both(c, "MinMad", MinMad::default());
+        bench_periods_both(c, "MinCdar", MinCdar::default());
     }
 
-    fn allocate(c: &mut Criterion) {
-        methods::<Weighed>(c);
-    }
-
-    fn report(c: &mut Criterion) {
-        methods::<Reported>(c);
-    }
-
-    criterion_group!(benches, allocate, report);
+    criterion_group!(benches, allocate);
 }
