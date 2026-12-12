@@ -50,13 +50,20 @@ QUADRATIC = ("long_only_min_variance", "long_only_mean_variance")
 # The ratios: the Sharpe ratio long-short, with a budget alone, and long-only, and the
 # diversification ratio, which is long-only.
 RATIOS = ("max_sharpe", "long_only_max_sharpe", "max_diversification")
+# The methods solved by enumerating supports: the long-short Sharpe ratio is a closed form.
+ENUMERATED = (*QUADRATIC, "long_only_max_sharpe", "max_diversification")
 
 # The first step a limit is moved by, as a share of its unit: a weight for a bound, a group
 # or the budget, and for a target the spread of the expected returns. It's halved until two
 # steps give the same slope, which they do once no kink is within two steps of the limit.
 STEP = 1e-3
 HALVINGS = 6
-# The most supports a quadratic case's enumeration may have. Each price takes a dozen solves.
+# A ratio isn't a quadratic in a limit, so its slope from three points is off by about the
+# step's square, a quarter as much at each halving, and two steps take more halvings to
+# agree. At six, a slope's last two steps differed by as little as 1.0007 times what they
+# may, which rounding on another platform decides either way. At eight, by under half.
+RATIO_HALVINGS = 8
+# The most supports a case's enumeration may have. Each price takes a dozen solves.
 SUPPORTS = 3000
 
 
@@ -116,8 +123,8 @@ class Case:
         return lower, upper, groups, target, budget
 
     def value(self, kind: str | None = None, index: int | None = None, by: float = 0.0, detail: dict | None = None) -> float | None:
-        """The optimal objective with a limit moved, as a quantity to minimize: the utility is
-        negated. None where no portfolio meets the limits."""
+        """The optimal objective with a limit moved, as a quantity to minimize: the utility or
+        a ratio is negated. None where no portfolio meets the limits."""
         lower, upper, groups, target, budget = self.moved(kind, index, by)
         if self.method in RATIOS:
             return self.ratio(lower, budget)
@@ -208,10 +215,11 @@ class Case:
 
 def slope(case: Case, base: float, kind: str, index: int | None, sign: float, agree: float) -> tuple[bool, float | None]:
     """The slope of the objective against a limit on one side of it, from the three points
-    at 0, h and 2h, which a quadratic's slope at 0 is exact from, as a line's is. (True, None)
-    where that side has no portfolio, and (False, None) where no two steps agree."""
+    at 0, h and 2h, which a quadratic's slope at 0 is exact from, as a line's is, and a
+    ratio's is to about the step's square. (True, None) where that side has no portfolio, and
+    (False, None) where no two steps agree."""
     last = None
-    for halving in range(HALVINGS):
+    for halving in range(RATIO_HALVINGS if case.method in RATIOS else HALVINGS):
         h = sign * STEP * case.unit(kind) / 2**halving
         near, far = case.value(kind, index, h), case.value(kind, index, 2 * h)
         if near is None or far is None:
@@ -285,10 +293,15 @@ def cases() -> list[dict]:
         # doesn't resolve.
         if expected["dataset"] == "scales4":
             continue
+        # near_singular4's long-short Sharpe optimum is good to about 1e-6 of its slope, a
+        # closed form through a covariance that's nearly singular, so whether two steps
+        # agree to 1e-8 is chance, and differs between platforms.
+        if expected["dataset"] == "near_singular4" and expected["method"] == "max_sharpe":
+            continue
         case = Case(expected, returns[expected["dataset"]])
         if case.at_an_end():
             continue
-        if expected["method"] in (*QUADRATIC, *RATIOS) and case.supports() > SUPPORTS:
+        if expected["method"] in ENUMERATED and case.supports() > SUPPORTS:
             continue
         found = prices(case)
         if found is None:
