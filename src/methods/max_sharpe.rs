@@ -250,7 +250,8 @@ impl Allocation for MaxSharpe {
         let mut steps = Steps::default();
         let (ratio, unit) = self.tangency(data, &mut steps)?;
         let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
-        let certificate = ratio.certificate(data, &self.covariance, steps, reported);
+        let rate = self.risk_free_rate;
+        let certificate = ratio.certificate(data, &self.covariance, steps, reported, rate);
         Ok(Solution::certified(
             data.weights(ratio.weights),
             certificate,
@@ -1017,7 +1018,7 @@ mod tests {
         let mut sorted: Vec<f64> = mu.iter().copied().collect();
         sorted.sort_by(f64::total_cmp);
         let high = (sorted[sorted.len() - 1] + sorted[sorted.len() - 2]) / 2.0;
-        let mut priced = 0;
+        let (mut priced, mut budgets) = (0, 0);
         for (method, rate, unit) in [
             (MaxSharpe::default(), 0.0, 1.0),
             (MaxSharpe::default().risk_free_rate(high), high, 1.0),
@@ -1066,11 +1067,33 @@ mod tests {
             let steps = report.iterations().unwrap().active_set();
             assert_eq!(steps > 0, method.long_only, "{report:?}");
             assert!(report.warnings().is_empty(), "{report:?}");
-            // The budget binds and prices nothing. Long-short nothing else does, and long-only
+            // The budget binds. Long-short nothing else does, and long-only
             // each asset left out is at its floor, priced by the ratio's slope in its weight:
             // moving a millionth of the portfolio into it loses that much for each unit.
             let binding = report.binding();
-            assert_eq!(report.shadow_price(&Constraint::Budget), Some(0.0));
+            // The budget's price is what the ratio gains for each unit more to invest, at the
+            // same rate. The most at a budget of `b` is the most at a rate of `rate / b`:
+            // `(b·μᵀw − rate) / (b·σ)` for weights `w` that sum to 1. With no rate it's 0.
+            let budget = report.shadow_price(&Constraint::Budget).unwrap();
+            if rate == 0.0 {
+                assert_eq!(budget, 0.0);
+            } else {
+                let step = 1e-6;
+                let most = |budget: f64| {
+                    let method = method.clone().risk_free_rate(rate / budget);
+                    let report = data.run(&method).report().unwrap();
+                    let Some(crate::Objective::SharpeRatio(most)) = report.objective() else {
+                        panic!("{report:?}");
+                    };
+                    most
+                };
+                let gained = (most(1.0 + step) - most(1.0 - step)) / (2.0 * step);
+                assert!(
+                    (gained - budget).abs() <= 1e-6 * budget.abs(),
+                    "{budget} {gained}"
+                );
+                budgets += 1;
+            }
             assert_eq!(binding[0].constraint(), &Constraint::Budget);
             let left_out = report.weights().iter().filter(|&&w| w == 0.0).count();
             let floors = if method.long_only { left_out } else { 0 };
@@ -1096,8 +1119,10 @@ mod tests {
                 priced += 1;
             }
         }
-        // The high rate leaves assets out, in the returns' units and in a thousand times them.
-        assert!(priced >= 2, "{priced}");
+        // The high rate leaves two assets out, in the returns' units and in a thousand times
+        // them: two floors priced for each.
+        assert_eq!(budgets, 4);
+        assert!(priced >= 4, "{priced}");
     }
 
     #[test]

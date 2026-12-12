@@ -231,17 +231,24 @@ impl Ratio {
     ///
     /// - **a floor's price** is its multiplier times `R³ · 1ᵀy`: what the ratio gains for
     ///   each unit of weight the asset may go below it, which is never negative;
-    /// - **the budget's price** is 0. The ratio is the same at any multiple of the weights,
-    ///   so its gradient has no part along them, and a unit more to invest changes nothing.
+    /// - **the budget's price** is `rate / σ`, for a ratio `(μᵀw − rate) / σ` whose `a` is
+    ///   `μ − rate`, and 0 for one with no rate. `aᵀw / σ` is the same at any multiple of the
+    ///   weights, so its gradient has no part along them. But it's the ratio only at a budget
+    ///   of 1, where `aᵀw` is `μᵀw − rate`: at a budget of `b` the ratio is
+    ///   `(aᵀw + rate · (b − 1)) / σ`, a unit more to invest isn't charged the rate again,
+    ///   and the ratio rises by `rate / σ`, which is `rate · (R / unit) · 1ᵀy`. A floor's
+    ///   price is the same either way: moving one keeps the budget at 1.
     ///
     /// Both are in the reported ratio's units, `unit` times those of the `a` it was solved
-    /// with. The `covariance` is the method's, for what the report warns of.
+    /// with, and `rate` is in the returns' own. The `covariance` is the method's, for what
+    /// the report warns of.
     pub(crate) fn certificate(
         &self,
         data: &Returns,
         covariance: &CovarianceConfig,
         steps: Steps,
         (objective, unit): (fn(f64) -> Objective, f64),
+        rate: f64,
     ) -> Certificate {
         let named = Named {
             labels: data.labels(),
@@ -259,22 +266,32 @@ impl Ratio {
         } else {
             1.0 / variance::at(form, &self.solve.weights).sqrt()
         };
-        // The scaled problem has no budget and no caps, so what it holds are floors.
-        let slope = unit * ratio.powi(3) * self.solve.weights.sum();
-        // A floor that isn't pushed on is priced at nothing, whatever the slope: a ratio past
-        // the largest number's cube root has an infinite one, and none of nothing is nothing.
+        // The scaled problem has no budget and no caps, so what it holds are floors. Each is
+        // priced a factor at a time, and never by the ratio's cube: a multiplier is of the
+        // size of `1 / R²`, so `ν · R · R` stays in range where `R³` is past the largest
+        // number, as it is for returns below about 1e-103, or under the smallest, as it is
+        // for returns above about 1e103. The ratio and its prices are the same at any scale
+        // of the returns.
+        let (reported, total) = (unit * ratio, self.solve.weights.sum());
         let floors = certified.binding.iter().map(|floor| {
+            // A floor that isn't pushed on is priced at nothing, whatever it's scaled by:
+            // none of nothing is nothing, though the ratio or the sum of `y` be infinite.
             let price = match floor.shadow_price() {
                 0.0 => 0.0,
-                multiplier => slope * multiplier,
+                multiplier => multiplier * ratio * ratio * reported * total,
             };
             Binding::new(floor.constraint().clone(), price)
         });
-        let binding = std::iter::once(Binding::new(Constraint::Budget, 0.0))
+        // With no rate the budget prices nothing, whatever the ratio.
+        let budget = match rate {
+            0.0 => 0.0,
+            rate => rate * ratio * total,
+        };
+        let binding = std::iter::once(Binding::new(Constraint::Budget, budget))
             .chain(floors)
             .collect();
         Certificate {
-            objective: objective(unit * ratio),
+            objective: objective(reported),
             steps,
             kkt: certified.kkt,
             binding,
@@ -425,7 +442,7 @@ mod tests {
             let unit = (Objective::SharpeRatio as fn(f64) -> Objective, 3.0);
             let covariance = CovarianceConfig::default();
             ratio
-                .certificate(&data, &covariance, Steps::default(), unit)
+                .certificate(&data, &covariance, Steps::default(), unit, 0.0)
                 .objective
         };
         // Weights of 1 and 3 reach 4 over the root of 10, in units of 3.
@@ -439,16 +456,21 @@ mod tests {
 
     /// What a report on `ratio` lists as binding, in units of `unit`, on assets "0", "1", …
     fn priced(ratio: &Ratio, unit: f64) -> Vec<Binding> {
+        priced_at(ratio, unit, 0.0)
+    }
+
+    /// [`priced`], for a ratio whose numerator has `rate` taken off it.
+    fn priced_at(ratio: &Ratio, unit: f64, rate: f64) -> Vec<Binding> {
         let data = Returns::new(&vec![vec![0.0; ratio.weights.len()]; 3]).unwrap();
         let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
         let covariance = CovarianceConfig::default();
         ratio
-            .certificate(&data, &covariance, Steps::default(), reported)
+            .certificate(&data, &covariance, Steps::default(), reported, rate)
             .binding
     }
 
     #[test]
-    fn a_ratios_floor_is_priced_by_the_ratios_slope_and_its_budget_at_nothing() {
+    fn a_ratios_floor_is_priced_by_the_ratios_slope_and_its_budget_by_its_rate() {
         // Three uncorrelated assets of variance 1 that add 1, a half and minus a half to the
         // numerator for a unit of weight. The last is left out, and the scaled problem's
         // optimum is y = (0.8, 0.4, 0), by λ = 0.8 and a multiplier of 0.4 on its floor: the
@@ -463,9 +485,20 @@ mod tests {
         let slope = 0.5 / (5f64.sqrt() / 3.0);
         // Which is the floor's multiplier times the cube of the ratio and the sum of y.
         assert!((slope - 0.4 * 1.25f64.sqrt().powi(3) * 1.2).abs() < 1e-15);
+        // With a rate of 0.3 taken off the numerator, a unit more to invest isn't charged it
+        // again: the budget's price is the rate over the volatility, whatever the unit, and
+        // the floor's is the same.
+        let charged = priced_at(&ratio, 3.0, 0.3);
+        let budget = charged[0].shadow_price();
+        assert_eq!(charged[0].constraint(), &Constraint::Budget);
+        assert!(
+            (budget - 0.3 / (5f64.sqrt() / 3.0)).abs() < 1e-15,
+            "{budget}"
+        );
         let binding = priced(&ratio, 3.0);
+        assert_eq!(charged[1..], binding[1..]);
         assert_eq!(binding.len(), 2, "{binding:?}");
-        // The budget binds, and prices nothing: twice the weights reach the same ratio.
+        // With no rate the budget prices nothing: twice the weights reach the same ratio.
         assert_eq!(binding[0], Binding::new(Constraint::Budget, 0.0));
         assert_eq!(binding[1].constraint(), &Constraint::lower("2"));
         let price = binding[1].shadow_price();
@@ -486,6 +519,32 @@ mod tests {
         let binding = priced(&ratio, 1.0);
         let floor = Binding::new(Constraint::lower("1"), 0.0);
         assert_eq!(binding, [Binding::new(Constraint::Budget, 0.0), floor]);
+    }
+
+    #[test]
+    fn a_ratios_floor_that_is_pushed_on_is_priced_where_the_ratios_cube_is_out_of_range() {
+        // The case worked by hand, at variances of 1e-220 and of 1e220 in place of 1. The
+        // weights are the same, and the ratio and the floor's price are those over the root
+        // of the variance: about 1e110 and 1e-110. The floor's multiplier is 0.4 of the
+        // variance, and the cube it's scaled by, past the largest number for the first and
+        // under the smallest for the second, left a price of infinity and one of 0.
+        let a = DVector::from_column_slice(&[1.0, 0.5, -0.5]);
+        let slope = 0.5 / (5f64.sqrt() / 3.0);
+        for variance in [1e-220, 1e220] {
+            let cov = DMatrix::identity(3, 3) * variance;
+            let ratio = long_only_max_ratio(&cov, &a, 0, &mut Steps::default())
+                .unwrap()
+                .unwrap();
+            let binding = priced(&ratio, 3.0);
+            assert_eq!(binding.len(), 2, "{variance}: {binding:?}");
+            assert_eq!(binding[1].constraint(), &Constraint::lower("2"));
+            let price = binding[1].shadow_price();
+            let expected = 3.0 * slope / variance.sqrt();
+            assert!(
+                (price - expected).abs() <= 1e-13 * expected,
+                "{variance}: {price} {expected}"
+            );
+        }
     }
 
     /// The most of `aᵀw / sqrt(wᵀΣw)` over portfolios that sum to 1, each weight at least 0
@@ -564,9 +623,9 @@ mod tests {
                 floors += 1;
                 pushing += usize::from(price > 1e-3);
             }
-            // An asset that's held is at its floor, and every one at its floor is listed.
-            let held = ratio.weights.iter().filter(|&&w| w == 0.0).count();
-            assert_eq!(binding.len() - 1, held, "{seed}: {binding:?}");
+            // An asset that's listed is left out, and every one that's left out is listed.
+            let left_out = ratio.weights.iter().filter(|&&w| w == 0.0).count();
+            assert_eq!(binding.len() - 1, left_out, "{seed}: {binding:?}");
         }
         assert!(floors >= 24 && pushing >= 20, "{pushing} of {floors}");
     }

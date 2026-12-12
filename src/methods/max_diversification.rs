@@ -95,7 +95,8 @@ impl Allocation for MaxDiversification {
             Objective::DiversificationRatio as fn(f64) -> Objective,
             highest,
         );
-        let certificate = ratio.certificate(data, &self.covariance, steps, reported);
+        // The weighted volatilities have no rate taken off them.
+        let certificate = ratio.certificate(data, &self.covariance, steps, reported, 0.0);
         Ok(Solution::certified(
             data.weights(ratio.weights),
             certificate,

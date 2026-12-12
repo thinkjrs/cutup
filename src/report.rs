@@ -428,8 +428,10 @@ impl Report {
     /// no limit of its own to relax.
     ///
     /// [`MaxSharpe`](crate::MaxSharpe) and [`MaxDiversification`](crate::MaxDiversification)
-    /// list the budget at a price of zero, since a ratio is the same at any multiple of the
-    /// weights, and long-only, each asset at its floor of 0, priced in the ratio.
+    /// list the budget and, long-only, each asset at its floor of 0, priced in the ratio. A
+    /// diversification ratio is the same at any multiple of the weights, so its budget's
+    /// price is zero. A Sharpe ratio's is the risk-free rate over the portfolio's volatility:
+    /// a unit more to invest isn't charged the rate again.
     #[must_use]
     pub fn binding(&self) -> &[Binding] {
         &self.binding
