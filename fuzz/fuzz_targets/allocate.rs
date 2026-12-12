@@ -467,15 +467,18 @@ fn check_report(
     // Neither a rule nor an iteration prices anything.
     let priced = expected.found.quadratic() || expected.found.linear();
     assert!(priced || report.binding().is_empty(), "{report:?}");
-    // A ratio is the same at any multiple of the weights, so its budget binds at a price of
-    // exactly zero, and all else it lists is an asset's floor.
+    // A ratio lists its budget first, and all else it lists is an asset's floor. A
+    // diversification ratio is the same at any multiple of the weights, so its budget's price
+    // is exactly zero; a Sharpe ratio's is its rate over the volatility.
     if matches!(
         expected.found,
         Found::SharpeRatio | Found::DiversificationRatio
     ) {
         let (budget, floors) = report.binding().split_first().expect("a ratio's budget");
         assert_eq!(budget.constraint(), &Constraint::Budget, "{report:?}");
-        assert_eq!(budget.shadow_price().to_bits(), 0, "{report:?}");
+        if matches!(expected.found, Found::DiversificationRatio) {
+            assert_eq!(budget.shadow_price().to_bits(), 0, "{report:?}");
+        }
         for floor in floors {
             let lower = matches!(
                 floor.constraint(),
