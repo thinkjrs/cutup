@@ -32,8 +32,8 @@ use cutup::{
     Allocation, Asset, BlackLitterman, Constraint, CovarianceConfig, CutupError, EqualWeight,
     FrontierPoint, Herc, Hrp, InverseVariance, InverseVolatility, Linkage, MaxDiversification,
     MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance, Objective as Reported,
-    PerAsset, Report, Returns, RiskParity, ShrinkageTarget, Status, View, Warning, WeightBounds,
-    Weights,
+    PerAsset, Report, Returns, RiskParity, ShrinkageTarget, Side, Status, View, Warning,
+    WeightBounds, Weights,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::Serialize;
@@ -464,17 +464,29 @@ fn check_report(
         assert_eq!(steps.total(), sum, "{report:?}");
     }
 
-    // The two ratios' prices aren't reported, and neither a rule nor an iteration has any.
-    let priced = matches!(
-        expected.found,
-        Found::Variance
-            | Found::Utility
-            | Found::ExpectedReturn
-            | Found::Cvar
-            | Found::Mad
-            | Found::Cdar
-    );
+    // Neither a rule nor an iteration prices anything.
+    let priced = expected.found.quadratic() || expected.found.linear();
     assert!(priced || report.binding().is_empty(), "{report:?}");
+    // A ratio is the same at any multiple of the weights, so its budget binds at a price of
+    // exactly zero, and all else it lists is an asset's floor.
+    if matches!(
+        expected.found,
+        Found::SharpeRatio | Found::DiversificationRatio
+    ) {
+        let (budget, floors) = report.binding().split_first().expect("a ratio's budget");
+        assert_eq!(budget.constraint(), &Constraint::Budget, "{report:?}");
+        assert_eq!(budget.shadow_price().to_bits(), 0, "{report:?}");
+        for floor in floors {
+            let lower = matches!(
+                floor.constraint(),
+                Constraint::Bound {
+                    side: Side::Lower,
+                    ..
+                }
+            );
+            assert!(lower, "{report:?}");
+        }
+    }
     let names = group_names(data, groups);
     let mut last = (0, 0);
     for (index, binding) in report.binding().iter().enumerate() {
