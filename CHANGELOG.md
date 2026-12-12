@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`MaxSharpe` and `MaxDiversification` reports price what binds.** Their `binding()` was
+  empty, whatever bound. It now lists the budget, at a price of zero since a ratio is the same
+  at any multiple of the weights, and long-only, each asset left out at its floor of 0, with
+  what the ratio gains per unit of weight the asset may go below it. The prices are mapped
+  from the scaled problem's multipliers and checked against the ratio's slope as each floor
+  moves. No weights change.
+
 ### Fixed
 
 - **A report that said `Status::Optimal` of an objective that was NaN.** At weights past about

@@ -88,9 +88,16 @@ Two cases are priced from one side only:
 - **A target return at the highest or the lowest its bounds allow** can move one way, and its price is the change per unit from inside that range.
 - **A turnover cap of 0** leaves the current weights and nothing to solve, and is priced by the least that holds every weight where it is.
 
+## The ratios
+
+`MaxSharpe` and `MaxDiversification` each solve a scaled problem, the least variance with the ratio's numerator held at 1, and its multipliers are mapped back to prices in the ratio.
+
+- **The budget binds at a price of zero.** A ratio is the same at any multiple of the weights, so a unit more to invest changes nothing.
+- **An asset left out binds at its floor of 0,** long-only. Its price is what the ratio gains per unit of weight the asset may go below 0, which is the ratio's downward slope in that weight.
+- **Long-short, only the budget is listed:** no weight has a floor.
+
 ## What isn't priced
 
-- **`MaxSharpe` and `MaxDiversification`:** their `binding()` is empty, whatever binds. Each solves a scaled problem, and its multipliers aren't prices in the ratio. Their prices are planned for 1.1.1.
 - **A cap the bounds didn't give an asset:** with the default bounds an asset at 100% isn't at a cap of its own. What holds it there is the budget and the other assets' floors.
 - **A target volatility the weights don't reach:** short of it, the weights are the most return the bounds allow, and it isn't listed.
 - **`RiskParity`, and the rules:** nothing is optimized against constraints, so nothing binds.
