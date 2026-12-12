@@ -1003,7 +1003,7 @@ cargo test
 
 Besides unit tests and doctests, `tests/reference.rs` and the solvers' unit tests check every method and estimator against independent Python implementations, on fixed datasets that include singular and ill-conditioned ones.
 
-`cargo bench` times the solver and clustering methods at 10, 100 and 500 assets, and the linear programs at 250 to 5,000 periods: [size limits](#size-limits) sums them up. [`docs/BENCHMARKS.md`](https://github.com/thinkjrs/cutup/blob/main/docs/BENCHMARKS.md) has the baseline numbers.
+`cargo bench` times the solver and clustering methods at 10, 100 and 500 assets, and the linear programs at 250 to 5,000 periods, then a report on each: [size limits](#size-limits) sums up the weights' times. [`docs/BENCHMARKS.md`](https://github.com/thinkjrs/cutup/blob/main/docs/BENCHMARKS.md) has the baseline numbers.
 
 `fuzz/` holds fuzz targets for the constructors, every allocation method, `Weights` and the JSON every type reads, run with `cargo +nightly fuzz run <target>`. [`docs/FUZZING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/FUZZING.md) describes them.
 

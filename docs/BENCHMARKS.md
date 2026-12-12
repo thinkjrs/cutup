@@ -7,7 +7,11 @@ for the methods that run a solver or a clustering step:
 | --- | --- |
 | `MinVariance` | The active-set QP solver, long-only |
 | `MinVarianceGroups` | The same with two overlapping groups that bind: the first half of the assets at most 30% together, and every third asset at least 40% |
+| `MeanVariance` | The active-set QP solver, at a risk aversion of 10 |
+| `MaxSharpe` | The active-set QP solver, on the ratio's scaled problem: the least variance at a numerator of 1 |
+| `MaxDiversification` | The same scaled problem, for the diversification ratio |
 | `MinCvar` | The two-phase simplex LP |
+| `MinMad` | The two-phase simplex LP, for the mean absolute deviation |
 | `MinCdar` | Cutting planes, each round a simplex LP with a row per cut |
 | `Hrp` | Single-linkage clustering and recursive bisection |
 | `Herc` | Single-linkage clustering, the gap statistic and equal risk contribution across clusters |
@@ -18,9 +22,14 @@ under `report/`.
 
 ```bash
 cargo bench
-cargo bench -- MinVariance/100
+cargo bench -- 'MinVariance/100$'
+cargo bench -- '^MinVariance/100$'
 cargo bench -- report/
 ```
+
+A filter is a regular expression that matches anywhere in a benchmark's name:
+`MinVariance/100$` runs the weights and the report, and `^MinVariance/100$` the
+weights alone.
 
 ## Data
 
@@ -31,7 +40,8 @@ The returns are generated from a fixed seed, so every run sees the same inputs:
 - noise with a standard deviation between 0.5% and 2%;
 - two periods per asset, which keeps the sample covariance well conditioned.
 
-Each timing covers the whole of `allocate`, including the sample covariance.
+Each timing covers the whole of `allocate`, or of the report, including the
+sample covariance.
 
 ## Baseline
 
@@ -160,46 +170,50 @@ Measured on 2026-12-12, on the same machine with Rust 1.92, after 1.1.0 added
 reports. Two questions: what `allocate` pays for the solvers now returning
 their multipliers and counting their steps, and what a report costs over the
 weights alone. 1.0.5 was run before and after this code, from a copy of its
-tag, and its two runs differ by up to 8%, so a few percent either way is the
-machine.
+tag, and its two runs differ by up to 5%.
 
-`allocate` is as fast as 1.0.5's: each of the 42 benchmarks is between 6%
-faster and 3% slower than the mean of 1.0.5's two runs, within what those two
-differ by. Nothing a report needs is paid for by a caller who doesn't ask for
-one.
+`allocate` is no slower than 1.0.5's. Of the 42 benchmarks, none is more than
+3% slower than the mean of 1.0.5's two runs, which is less than those two
+differ by, and 34 are within 2% either way. Two are faster than both of
+1.0.5's runs by more than that spread, at 500 assets: `MinVarianceGroups` by
+9% and `MaxDiversification` by 5%. Nothing a report needs is paid for by a
+caller who doesn't ask for one.
 
-A report, as a multiple of `allocate` in the same run:
+A report, as a multiple of `allocate`. Each method's report is timed straight
+after its weights, so the two see the machine as it was for both:
 
 | Method | 10 assets | 100 assets | 500 assets |
 | --- | --- | --- | --- |
-| `MinVariance` | 1.15 | 1.02 | 1.01 |
-| `MinVarianceGroups` | 1.14 | 1.16 | 1.15 |
-| `MeanVariance` | 1.11 | 1.00 | 1.02 |
-| `MaxSharpe` | 1.38 | 1.20 | 1.17 |
-| `MaxDiversification` | 1.38 | 1.16 | 1.02 |
+| `MinVariance` | 1.18 | 1.03 | 1.00 |
+| `MinVarianceGroups` | 1.14 | 1.18 | 1.11 |
+| `MeanVariance` | 1.12 | 1.01 | 1.00 |
+| `MaxSharpe` | 1.43 | 1.23 | 1.16 |
+| `MaxDiversification` | 1.39 | 1.21 | 1.09 |
 | `MinCvar` | 1.05 | 1.01 | 1.00 |
-| `MinMad` | 1.04 | 1.00 | 1.02 |
-| `MinCdar` | 1.12 | 1.01 | 1.01 |
-| `Hrp` | 1.00 | 1.00 | 1.02 |
-| `Herc` | 0.99 | 1.00 | 1.00 |
-| `RiskParity` | 1.04 | 1.00 | 1.00 |
+| `MinMad` | 1.04 | 1.00 | 1.00 |
+| `MinCdar` | 1.11 | 1.00 | 1.01 |
+| `Hrp` | 1.02 | 1.00 | 0.98 |
+| `Herc` | 1.00 | 0.99 | 0.99 |
+| `RiskParity` | 1.01 | 1.02 | 0.99 |
 
 | At 20 assets | 250 periods | 1,000 periods | 5,000 periods |
 | --- | --- | --- | --- |
-| `MinCvar` | 1.04 | 1.04 | 1.00 |
-| `MinMad` | 1.03 | 1.01 | 1.00 |
-| `MinCdar` | 1.02 | 1.02 | 1.03 |
+| `MinCvar` | 1.05 | 1.04 | 1.02 |
+| `MinMad` | 1.03 | 1.02 | 1.01 |
+| `MinCdar` | 1.03 | 1.03 | 1.04 |
 
-- **Where the solve dominates,** from 100 assets for most methods, a report is
-  within 2% of the weights alone.
+- **Where the solve dominates,** from 100 assets for `MinVariance`,
+  `MeanVariance` and the linear programs, a report is within 3% of the weights
+  alone. The rules and `RiskParity` have nothing to certify, and theirs is
+  within 2% at every size, which is the measurement's own spread.
 - **At 10 assets** a solve takes microseconds, and the report's own work shows:
-  2 µs on `MinVariance`'s 13 µs, for the optimality conditions, the binding
-  constraints and their names.
-- **`MaxSharpe` and `MinVarianceGroups`** solve quickly at every size, 3.9 ms
-  and 5.7 ms at 500 assets, and the report's share doesn't fall away: 0.7 ms
-  on `MaxSharpe`'s 3.9 ms, and 15% of `MinVarianceGroups` at every size.
-  `MaxDiversification`'s falls from 38% at 10 assets to 2% at 500. Which part
-  of a report's work that is hasn't been profiled.
+  2.3 µs on `MinVariance`'s 12.5 µs, for the optimality conditions, the
+  binding constraints and their names.
+- **`MaxSharpe`, `MaxDiversification` and `MinVarianceGroups`** solve quickly at
+  every size, 3.9 ms, 10 ms and 5.7 ms at 500 assets, and the report's share
+  stays visible: 0.6 ms on `MaxSharpe`'s 3.9 ms, 0.9 ms on
+  `MaxDiversification`'s 10 ms, and 11% to 18% of `MinVarianceGroups`. Which
+  part of a report's work that is hasn't been profiled.
 
 A report's own cost is paid only by a caller who asks for one.
 
