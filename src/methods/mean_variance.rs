@@ -4048,4 +4048,28 @@ mod tests {
         // And the group on some, whose multiplier is the frontier's over the return's too.
         assert!(grouped >= 1, "{grouped}");
     }
+
+    #[test]
+    fn a_utility_that_overflows_to_nan_isnt_certified() {
+        // Found by the fuzzer: returns near 1e136 at a risk aversion of 1.2e-319 put the
+        // weights near 1e183, where the return and the variance's term both overflow and the
+        // utility is their difference, NaN. The residuals are relative, and within the policy.
+        let values = [
+            17753.0, 14649.0, -13011.0, 4352.0, -256.0, -132.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
+            -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -219.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0,
+            -1.0,
+        ]
+        .map(|value| value * 1e132);
+        let data = Returns::new_flat(&values, 3).unwrap();
+        let method = MeanVariance::risk_aversion(1.2142e-319).allow_short();
+        let report = data.run(&method).report().unwrap();
+        assert_eq!(report.weights(), &data.allocate(&method).unwrap());
+        assert!(
+            report.weights().iter().all(|w| w.abs() > 1e150),
+            "{report:?}"
+        );
+        let utility = report.objective().unwrap().value();
+        assert!(utility.is_nan(), "{report:?}");
+        assert_eq!(report.status(), Status::Inexact, "{report:?}");
+    }
 }

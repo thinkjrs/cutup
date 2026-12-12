@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A report that said `Status::Optimal` of an objective that was NaN.** At weights past about
+  `1e150`, as long-short mean-variance reaches on returns near `1e136` at a risk aversion near
+  `1e-319`, the return and the variance's term both overflow and the utility, their difference,
+  is NaN, while the residuals, which are relative, stay within the tolerance. A report whose
+  objective or a shadow price isn't a number is now `Status::Inexact`. One past `f64::MAX` is
+  infinite, as the statistics' are, and still an optimum's. No weights change. The fuzzer
+  found it, once its `allocate` target checked reports.
+
 ## [1.1.0] - 2026-12-10
 
 Reports and shadow prices. A run ends in a report: the weights with their status, the
