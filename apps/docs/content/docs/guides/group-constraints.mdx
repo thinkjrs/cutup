@@ -1,43 +1,200 @@
 ---
 title: Group constraints
-description: Cap or floor the total weight of several assets at once.
+description: Cap or floor the total weight of several assets at once, and read what the limit costs.
 ---
 
-`WeightBounds::group(members, lower, upper)` limits the total weight of several assets at once, such as every ad channel on one platform, every signal from one source or every fund in one asset class, on top of each asset's own bounds. Members are labels or columns. Groups can overlap, an asset listed twice in one counts once, and an upper limit of `f64::INFINITY` means no cap. `MinVariance`, `MeanVariance` with any objective, with or without rebalancing, `Returns::frontier`, `MinCvar`, `MinMad` and `MinCdar` take them.
+A group constraint limits the total weight of several assets at once: every ad channel on one platform, every signal from one source, every fund in one asset class. It's a floor and a cap on the sum of the members' weights, on top of each asset's own bounds.
+
+Reach for a group when the limit is on a total and you don't mind how it's split among the members. For a limit on one asset, use that asset's own bounds, `WeightBounds::asset` or `WeightBounds::uniform`. For a limit on how far the weights move from the ones you hold, use a [turnover cap](/docs/guides/rebalancing).
+
+## Adding a group
+
+Groups are part of `WeightBounds`, which a method takes with `.bounds(..)`.
+
+```rust
+use cutup::{Constraint, CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    // Three assets that move independently of each other. B and C move twice as far
+    // as A, so each has four times A's variance.
+    let returns = [
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+    // A's variance: 0.0004 / 3.
+    let variance_a = 0.0004 / 3.0;
+
+    // Alone, min variance puts 5/6 in A and B together, for 2/3 of A's variance.
+    let free = data.run(&MinVariance::default()).report()?;
+    assert!((free.weights()["A"] + free.weights()["B"] - 5.0 / 6.0).abs() < 1e-12);
+    let least = free.objective().expect("min variance has an objective").value();
+    assert!((least - 2.0 / 3.0 * variance_a).abs() < 1e-15);
+
+    // At most 50% in A and B together.
+    let bounds = WeightBounds::default().group(["A", "B"], 0.0, 0.5);
+    let report = data.run(&MinVariance::default().bounds(bounds)).report()?;
+    let weights = report.weights();
+    assert!((weights["A"] - 0.4).abs() < 1e-12);
+    assert!((weights["B"] - 0.1).abs() < 1e-12);
+    assert!((weights["C"] - 0.5).abs() < 1e-12);
+
+    // The variance is 1.2 times A's, up from 2/3 of it without the group.
+    let variance = report.objective().expect("min variance has an objective").value();
+    assert!((variance - 1.2 * variance_a).abs() < 1e-15);
+    assert!((variance - 0.00016).abs() < 1e-15);
+
+    // The report lists the group's cap as binding, at a price of 3.2 times A's variance.
+    let cap = Constraint::group_upper("A + B");
+    let price = report.shadow_price(&cap).expect("the cap binds");
+    assert!((price - 3.2 * variance_a).abs() < 1e-15);
+    assert!((price - 0.000427).abs() < 1e-6);
+    assert_eq!(report.shadow_price(&Constraint::group_lower("A + B")), None);
+    Ok(())
+}
+```
+
+The numbers follow from the data. The assets are uncorrelated, so without the group each is weighted in inverse proportion to its variance: $\tfrac23$, $\tfrac16$ and $\tfrac16$, which puts $\tfrac56$ in A and B. The cap of 50% takes a third of the portfolio out of them and gives it to C. Inside the group nothing has changed between A and B, so they keep their ratio of 4 to 1: 40% and 10%.
+
+With A's variance $\sigma^2$ and a cap of $u$, the weights are $0.8u$, $0.2u$ and $1 - u$, and the variance is
+
+$$
+\sigma^2\left(0.8u^2 + 4(1 - u)^2\right)
+$$
+
+which is $1.2\sigma^2$ at $u = 0.5$, or 0.00016. Its slope there is $-3.2\sigma^2$: each unit the cap is raised takes $3.2\sigma^2$ off the variance. That's the cap's shadow price, 0.000427.
+
+## What the report says
+
+`data.run(&method).report()` lists a group's floor or cap among `report.binding()` when it holds the weights, with its shadow price: what the objective would gain per unit of weight the limit is relaxed. A group whose limits don't hold the weights isn't listed, and `report.shadow_price(..)` returns `None` for it. Groups come after the budget, a target and a turnover cap, in the order they were added, and before the assets' own bounds.
+
+You name the limit with `Constraint::group_upper(name)` or `Constraint::group_lower(name)`. [Shadow prices](/docs/reports/shadow-prices) explains the price's units and sign, and what happens when there's more than one.
+
+## Options
+
+| Call | What it sets |
+| --- | --- |
+| `WeightBounds::group(members, lower, upper)` | A floor and a cap on the members' total weight |
+| `WeightBounds::named_group(name, members, lower, upper)` | The same, with a name that errors and reports call it by |
+
+There are no defaults: each group states both limits.
+
+- **`members`:** the assets, by [label](/docs/guides/labels) or by column. An asset listed twice in one group counts once. Groups can overlap, so one asset can be in several.
+- **`lower`:** the floor, finite and at least 0. A floor of 0 is no floor.
+- **`upper`:** the cap, at least the floor. `f64::INFINITY` is no cap.
+- **`name`:** not empty, and given to one group only. Without one, a group goes by its members' labels in column order, whatever order you listed them in, joined with `" + "`: `"A + B"`. A second unnamed group with the same members is `"A + B (2)"`.
+
+A group adds to the bounds it's built on, so `WeightBounds::uniform(0.0, 0.3).group(..)` keeps every asset under 30% and limits the group too. A limit the assets' own bounds and the budget already guarantee changes nothing and never binds: a cap of 80% on two assets that are each capped at 30%, for one.
+
+Limits hold to rounding. A group's total meets its limit to the rounding of the sum, as the weights sum to 1 to theirs, and a limit within `1e-12` of the least or the most its members can hold together is taken as that.
+
+### Which methods take groups
+
+| Method | Groups |
+| --- | --- |
+| `MinVariance` | Yes, with or without [rebalancing](/docs/guides/rebalancing) |
+| `MeanVariance`, with a risk aversion, a target return or a [target volatility](/docs/mean-variance/target-volatility) | Yes, with or without rebalancing |
+| [`Returns::frontier`](/docs/mean-variance/efficient-frontier) | Yes |
+| `MinCvar`, `MinMad`, `MinCdar` | Yes |
+| `MaxSharpe`, `MaxDiversification`, `RiskParity`, `Hrp`, `Herc`, `EqualWeight`, `InverseVolatility`, `InverseVariance` | No: none of them takes bounds |
+
+Groups are for long-only portfolios. `.allow_short()` on `MinVariance` or `MeanVariance` replaces the bounds, and the groups with them. [Methods](/docs/methods) has what each method optimizes.
+
+With a target return, the target has to lie in the range of returns the bounds and the groups allow together, which can be narrower than the range the assets span.
+
+## Several groups, and a floor
+
+```rust
+use cutup::{Constraint, CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+
+    let bounds = WeightBounds::default()
+        // At most 50% in A and B together, by name.
+        .named_group("core", ["A", "B"], 0.0, 0.5)
+        // At least 70% in B and C together. B is in both groups.
+        .group(["C", "B"], 0.7, f64::INFINITY);
+    let report = data.run(&MinVariance::default().bounds(bounds)).report()?;
+    let weights = report.weights();
+    assert!((weights["A"] - 0.3).abs() < 1e-12);
+    assert!((weights["B"] - 0.2).abs() < 1e-12);
+    assert!((weights["C"] - 0.5).abs() < 1e-12);
+
+    // Both limits bind. The unnamed group goes by its members in column order.
+    assert!(report.shadow_price(&Constraint::group_upper("core")).is_some());
+    assert!(report.shadow_price(&Constraint::group_lower("B + C")).is_some());
+    Ok(())
+}
+```
+
+The cap alone gave 40%, 10% and 50%. The floor needs 70% in B and C, and C can't go above 50% without breaking the cap, so B rises from 10% to 20% and A gives up the difference.
+
+## Errors
+
+A group is checked when a method uses the bounds, not when you build them. Every group's own limits and members are checked before any group is found impossible to meet, so a mistake in one isn't hidden behind another.
+
+| Error | When |
+| --- | --- |
+| `CutupError::InvalidConfig` | A group has no members (`field` is `"group"`), its floor is negative or not finite (`"group_lower_bound"`), its cap is NaN or below its floor (`"group_upper_bound"`), or its name is empty (`"group_name"`) |
+| `CutupError::UnknownAsset` | A member isn't one of the assets |
+| `CutupError::DuplicateConstraint` | Two groups were given the same name |
+| `CutupError::InfeasibleGroups` | No portfolio summing to 1 within the bounds meets the groups. Its `group` is the name of a group that can't be met even on its own, or `None` when each can be met but not all at once |
+| `CutupError::TargetReturnOutOfRange` | A target return is outside what the bounds and the groups allow together |
+| `CutupError::InfeasibleTurnover` | When rebalancing, the turnover cap is below what it takes to move the current weights within the bounds and the groups |
 
 ```rust
 use cutup::{CutupError, MinVariance, Returns, WeightBounds};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
-        [ 0.004,  0.002,  0.030, -0.020,  0.015],
-        [-0.002,  0.003, -0.025,  0.030, -0.010],
-        [ 0.003, -0.001,  0.040, -0.015,  0.020],
-        [-0.001,  0.004, -0.030,  0.025, -0.012],
-        [ 0.002, -0.002,  0.020, -0.010,  0.008],
-        [ 0.003,  0.001, -0.015,  0.020, -0.005],
-        [-0.003,  0.002,  0.035, -0.025,  0.018],
-        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
     ];
-    let data = Returns::new(&returns)?
-        .labeled(["search", "shopping", "video", "social", "display"])?;
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+    let min_variance = |bounds| data.allocate(&MinVariance::default().bounds(bounds));
 
-    // Alone, min variance puts 83% in search and shopping, the two steadiest, and 6% in
-    // video and social.
-    let bounds = WeightBounds::default()
-        // At most 40% in search and shopping together.
-        .group(["search", "shopping"], 0.0, 0.4)
-        // At least 30% in video and social together.
-        .group(["video", "social"], 0.3, 1.0);
-    let weights = data.allocate(&MinVariance::default().bounds(bounds))?;
-    assert!((weights["search"] + weights["shopping"] - 0.4).abs() < 1e-12);
-    assert!((weights["video"] + weights["social"] - 0.3).abs() < 1e-12);
-    println!("{weights}");
+    // With C at most 60%, A and B hold at least 40%, so they can't stay within 30%.
+    let one = WeightBounds::uniform(0.0, 0.6).named_group("core", ["A", "B"], 0.0, 0.3);
+    assert_eq!(
+        min_variance(one),
+        Err(CutupError::InfeasibleGroups { group: Some("core".into()) }),
+    );
+
+    // Each of these can be met, but together they leave room for only 80%.
+    let both = WeightBounds::default().group(["A", "B"], 0.0, 0.5).group(["C"], 0.0, 0.3);
+    assert_eq!(min_variance(both), Err(CutupError::InfeasibleGroups { group: None }));
+
+    // A cap below the floor.
+    let inverted = WeightBounds::default().group(["A"], 0.4, 0.3);
+    assert_eq!(
+        min_variance(inverted),
+        Err(CutupError::InvalidConfig { field: "group_upper_bound", value: 0.3 }),
+    );
+
+    // One name for two groups.
+    let twice = WeightBounds::default()
+        .named_group("core", ["A"], 0.0, 0.5)
+        .named_group("core", ["B"], 0.0, 0.5);
+    assert_eq!(
+        min_variance(twice),
+        Err(CutupError::DuplicateConstraint { name: "core".into() }),
+    );
     Ok(())
 }
 ```
 
-A group holds to the rounding of its sum, as the weights sum to 1 to theirs, and limits within `1e-12` of what its members can hold together are taken as rounding. An empty group, a floor that isn't finite and nonnegative, or a cap that's NaN or below the floor returns `CutupError::InvalidConfig`, and a member that isn't one of the assets `CutupError::UnknownAsset`. A group no portfolio within the bounds can meet returns `CutupError::InfeasibleGroups`, naming it by its members' labels in column order, joined with `" + "`, and groups that can each be met but not all at once return it with no name. `WeightBounds::named_group(name, members, lower, upper)` gives a group a name, which the error calls it by instead: a group of fifty assets reads as `paid`. A name is given to one group only and isn't empty, or the bounds return `CutupError::DuplicateConstraint` or `CutupError::InvalidConfig`. With groups, a target return must lie in the range of returns the bounds and groups allow together. For a longer example, with the plain answer, a target return and the error, run:
+For a longer example on five assets, with the plain answer, a target return and the error, run:
 
 ```bash
 cargo run --example groups
