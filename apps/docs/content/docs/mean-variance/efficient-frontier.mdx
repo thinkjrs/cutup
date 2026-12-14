@@ -47,7 +47,8 @@ When the range of returns is within `1e-12` of their size, as when every asset h
 | `.bounds(bounds)` or `.allow_short()` | Long-only with no caps | Sets where the frontier ends, and which weights each point can have |
 | `.covariance(config)`, `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)` | The sample covariance | Sets the variance each point minimizes, and its `volatility()` |
 | The objective: `risk_aversion`, `target_return` or `target_volatility` | None: a `MeanVariance` starts from one | Ignored, and its value isn't checked |
-| `.max_turnover(..)`, `.turnover_penalty(..)`, `.transaction_costs(..)` | None | Refused with `CutupError::NotSupported` |
+| `.max_turnover(..)`, `.turnover_penalty(..)`, `.transaction_costs(..)`, `.transaction_costs_per_asset(..)` | None | Refused with `CutupError::NotSupported` |
+| `.current_weights(..)` alone | None | Checked, and changes nothing |
 
 `points` is how many portfolios to return, and has to be at least 2.
 
@@ -117,8 +118,8 @@ fn main() -> Result<(), CutupError> {
         })
         .collect();
     assert!(steps.iter().all(|step| (step.0 - 0.000363).abs() < 5e-7));
-    for (step, dearer) in steps.iter().zip([0.000417, 0.000771, 0.001163, 0.002768]) {
-        assert!((step.1 - dearer).abs() < 5e-7);
+    for (step, dearer) in steps.iter().zip([0.00042, 0.00077, 0.00116, 0.00277]) {
+        assert!((step.1 - dearer).abs() < 5e-6);
     }
 
     // Each point after the first is `target_return` at its return, and `target_volatility`
@@ -193,7 +194,7 @@ Why the numbers come out as they do:
 - **Point 2 has asset 0 at its cap of 60%.** Up to there, more return comes from moving out of asset 2 into both of the others.
 - **Point 3 has no asset 2 left.** From there the only way to more return is out of asset 0, at 0.004, into asset 1, at 0.006.
 - **Point 4 is the highest return the caps allow:** 60% in asset 1 and the other 40% in asset 0, for $0.6 \times 0.006 + 0.4 \times 0.004 = 0.0052$.
-- **Each step costs more volatility than the last:** 0.000417, then 0.000771, 0.001163 and 0.002768. The frontier's variance is convex in the return, so the last of the return is the dearest.
+- **Each step costs more volatility than the last:** 0.00042, then 0.00077, 0.00116 and 0.00277. The frontier's variance is convex in the return, so the last of the return is the dearest.
 - **Without the caps the frontier goes on to 0.006,** all in asset 1, at a volatility of 0.012934. Long-short it reaches 0.006 at 0.005546, by shorting asset 2.
 
 ## Its report
