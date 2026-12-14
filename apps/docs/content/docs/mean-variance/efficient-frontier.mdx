@@ -1,12 +1,70 @@
 ---
 title: Efficient frontier
-description: The least-variance portfolio at each of a range of returns.
+description: The least-variance portfolio at each of a range of returns, with what it takes from a method, its errors and a worked case.
 ---
 
-`data.frontier(&method, n)` traces the efficient frontier: `n` portfolios with the least variance for their expected return, at returns evenly spaced from the minimum variance portfolio's to the highest reachable, each with its expected return, volatility and weights. It uses the method's expected returns, covariance settings and bounds, and ignores its objective. Long-only, it ends at the highest-return portfolio within the bounds; long-short, where the return has no limit, at the highest expected return of any one asset. When there's no range of returns to cover, as when every expected return is the same, it's the minimum variance portfolio alone.
+`data.frontier(&method, points)` traces the efficient frontier: the portfolios with the least variance for their expected return, at returns evenly spaced from the minimum variance portfolio's to the highest reachable. Each comes with its expected return, its volatility and its weights.
+
+## When to use it
+
+- **Use it to see the trade-off before you choose a point on it:** how much volatility each step up in expected return costs, and which assets come in and drop out on the way.
+- **Use `MeanVariance::target_return` or [`MeanVariance::target_volatility`](/docs/mean-variance/target-volatility) for one portfolio.** A frontier solves a problem per point, and each point is one of those two methods' answers.
+- **Use `MaxSharpe` for the one point with the best return per unit of risk.** See [Methods](/docs/methods#maximum-sharpe-ratio).
+- **It doesn't rebalance.** A method with a turnover cap, a turnover penalty or transaction costs is refused. Trade toward a point with [rebalancing](/docs/guides/rebalancing) instead.
+- **It isn't a method.** It returns points, not weights, so it doesn't go to `data.allocate`, `data.run` or [rolling windows](/docs/guides/rolling).
+
+## The problem
+
+With $\mu$ the expected returns, $\Sigma$ the covariance, $l$ and $u$ the bounds and $n$ the number of points, the first point is the minimum variance portfolio, and point $k$ after it solves
+
+$$
+\min_w \; w^\top \Sigma w
+\quad\text{subject to}\quad
+\mu^\top w = \rho_k,\;\;
+\mathbf{1}^\top w = 1,\;\;
+l \le w \le u
+$$
+
+$$
+\rho_k = \rho_{\min} + \frac{k}{n - 1}\,\left(\rho_{\max} - \rho_{\min}\right),
+\qquad k = 1, \dots, n - 1
+$$
+
+$\rho_{\min}$ is the minimum variance portfolio's expected return. $\rho_{\max}$ depends on the bounds:
+
+- **Long-only, or within bounds,** it's the highest expected return of any portfolio within them: the bounds filled in order of expected return, highest first.
+- **Long-short,** the expected return has no limit, so the frontier stops at the highest expected return of any one asset. If the minimum variance portfolio already returns that much, the frontier is that one point.
+
+When the range of returns is within `1e-12` of their size, as when every asset has the same expected return, the frontier is the minimum variance portfolio alone, whatever `points` is.
+
+## Options
+
+`frontier` takes a `MeanVariance` and uses three things from it:
+
+| From the method | Default | What the frontier does with it |
+| --- | --- | --- |
+| `.expected_returns(μ)` | The sample mean of the returns | Sets each point's target and its `expected_return()` |
+| `.bounds(bounds)` or `.allow_short()` | Long-only with no caps | Sets where the frontier ends, and which weights each point can have |
+| `.covariance(config)`, `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)` | The sample covariance | Sets the variance each point minimizes, and its `volatility()` |
+| The objective: `risk_aversion`, `target_return` or `target_volatility` | None: a `MeanVariance` starts from one | Ignored, and its value isn't checked |
+| `.max_turnover(..)`, `.turnover_penalty(..)`, `.transaction_costs(..)` | None | Refused with `CutupError::NotSupported` |
+
+`points` is how many portfolios to return, and has to be at least 2.
+
+Each `FrontierPoint` has:
+
+- **`expected_return()`:** $\mu^\top w$ under the method's expected returns.
+- **`volatility()`:** $\sqrt{w^\top \Sigma w}$ under the method's adjusted covariance.
+- **`weights()`:** the portfolio, labeled as the data is.
+
+`data.stats` measures by the sample mean and covariance, so its numbers for a point's weights differ from the point's own wherever the method has expected returns or covariance settings of its own. With the `serde` feature a point reads and writes as [JSON](/docs/guides/json).
+
+## A worked case
+
+Three assets over five periods, with expected returns of your own and at most 60% in any asset, traced at five points:
 
 ```rust
-use cutup::{CutupError, MeanVariance, Returns, WeightBounds};
+use cutup::{Constraint, CutupError, MeanVariance, MinVariance, Returns, WeightBounds};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
@@ -17,17 +75,145 @@ fn main() -> Result<(), CutupError> {
         [-0.003,  0.006,  0.001],
     ];
     let data = Returns::new(&returns)?;
+    let expected = [0.004, 0.006, 0.002];
+    let caps = WeightBounds::uniform(0.0, 0.6);
+    // The risk aversion is ignored: the frontier covers every one.
     let method = MeanVariance::risk_aversion(1.0)
-        .expected_returns([0.004, 0.006, 0.002])
-        .bounds(WeightBounds::uniform(0.0, 0.6));
-    for point in data.frontier(&method, 5)? {
-        println!(
-            "{:.4} at a volatility of {:.4}: {:?}",
-            point.expected_return(),
-            point.volatility(),
-            point.weights().as_slice()
-        );
+        .expected_returns(expected)
+        .bounds(caps.clone());
+
+    let frontier = data.frontier(&method, 5)?;
+    assert_eq!(frontier.len(), 5);
+
+    // Each point's expected return, volatility and weights, as the table below has them.
+    let table = [
+        (0.003747, 0.000732, [0.4310, 0.2212, 0.3478]),
+        (0.004110, 0.001150, [0.5199, 0.2676, 0.2125]),
+        (0.004473, 0.001921, [0.6000, 0.3183, 0.0817]),
+        (0.004837, 0.003084, [0.5817, 0.4183, 0.0000]),
+        (0.005200, 0.005853, [0.4000, 0.6000, 0.0000]),
+    ];
+    for (point, (expected_return, volatility, weights)) in frontier.iter().zip(table) {
+        assert!((point.expected_return() - expected_return).abs() < 5e-7);
+        assert!((point.volatility() - volatility).abs() < 5e-7);
+        for (weight, listed) in point.weights().iter().zip(weights) {
+            assert!((weight - listed).abs() < 5e-5);
+        }
     }
+
+    // The first point is the minimum variance portfolio within the same caps.
+    let minimum = data.allocate(&MinVariance::default().bounds(caps.clone()))?;
+    assert_eq!(frontier[0].weights(), &minimum);
+
+    // The returns are evenly spaced, 0.000363 apart, and each step costs more volatility
+    // than the one before it.
+    let steps: Vec<(f64, f64)> = frontier
+        .windows(2)
+        .map(|pair| {
+            (
+                pair[1].expected_return() - pair[0].expected_return(),
+                pair[1].volatility() - pair[0].volatility(),
+            )
+        })
+        .collect();
+    assert!(steps.iter().all(|step| (step.0 - 0.000363).abs() < 5e-7));
+    for (step, dearer) in steps.iter().zip([0.000417, 0.000771, 0.001163, 0.002768]) {
+        assert!((step.1 - dearer).abs() < 5e-7);
+    }
+
+    // Each point after the first is `target_return` at its return, and `target_volatility`
+    // at its volatility.
+    for point in &frontier[1..] {
+        let base = |method: MeanVariance| method.expected_returns(expected).bounds(caps.clone());
+        let by_return = base(MeanVariance::target_return(point.expected_return()));
+        let by_volatility = base(MeanVariance::target_volatility(point.volatility()));
+        for method in [by_return, by_volatility] {
+            let weights = data.allocate(&method)?;
+            for (weight, on_frontier) in weights.iter().zip(point.weights()) {
+                assert!((weight - on_frontier).abs() < 1e-9);
+            }
+        }
+    }
+
+    // A point's report comes from running `target_return` at its return: the objective is
+    // the point's variance, and the target's price is the variance a unit more return costs.
+    let middle = &frontier[2];
+    let at_middle = MeanVariance::target_return(middle.expected_return())
+        .expected_returns(expected)
+        .bounds(caps);
+    let report = data.run(&at_middle).report()?;
+    let variance = report.objective().expect("a variance").value();
+    assert!((variance - middle.volatility().powi(2)).abs() < 1e-15);
+    let price = report.shadow_price(&Constraint::TargetReturn).expect("the target binds");
+    assert!((price - 0.00926).abs() < 5e-6);
+
+    // Long-short, the frontier stops at the highest expected return of any one asset,
+    // 0.006, which it reaches at less than half the volatility of holding that asset alone.
+    let short = data.frontier(&method.clone().allow_short(), 5)?;
+    assert!((short[4].expected_return() - 0.006).abs() < 1e-12);
+    assert!((short[4].volatility() - 0.005546).abs() < 5e-7);
+    assert!(short[4].weights()[2] < 0.0);
+    let uncapped = data.frontier(&method.clone().bounds(WeightBounds::default()), 5)?;
+    assert_eq!(uncapped[4].weights().as_slice(), [0.0, 1.0, 0.0]);
+    assert!((uncapped[4].volatility() - 0.012934).abs() < 5e-7);
+    assert!(short[4].volatility() < uncapped[4].volatility() / 2.0);
+
+    // With every expected return the same, there's no range to cover: one point.
+    let flat = MeanVariance::risk_aversion(1.0).expected_returns([0.001; 3]);
+    assert_eq!(data.frontier(&flat, 5)?.len(), 1);
+
+    // One point isn't a frontier, and rebalancing settings are refused.
+    assert_eq!(
+        data.frontier(&method, 1).unwrap_err(),
+        CutupError::InvalidConfig { field: "points", value: 1.0 }
+    );
+    let capped = method.current_weights([0.2, 0.3, 0.5]).max_turnover(0.1);
+    assert_eq!(
+        data.frontier(&capped, 5).unwrap_err(),
+        CutupError::NotSupported { setting: "max_turnover", with: "a frontier" }
+    );
     Ok(())
 }
 ```
+
+The five points:
+
+| Point | Expected return | Volatility | Asset 0 | Asset 1 | Asset 2 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.003747 | 0.000732 | 43.10% | 22.12% | 34.78% |
+| 1 | 0.004110 | 0.001150 | 51.99% | 26.76% | 21.25% |
+| 2 | 0.004473 | 0.001921 | 60.00% | 31.83% | 8.17% |
+| 3 | 0.004837 | 0.003084 | 58.17% | 41.83% | 0.00% |
+| 4 | 0.005200 | 0.005853 | 40.00% | 60.00% | 0.00% |
+
+Why the numbers come out as they do:
+
+- **Point 0 is the minimum variance portfolio** within the caps. It holds the most of asset 2, which has the lowest expected return, 0.002, so every point after it holds less.
+- **The returns are 0.000363 apart:** a quarter of the range from 0.003747 to 0.0052.
+- **Point 2 has asset 0 at its cap of 60%.** Up to there, more return comes from moving out of asset 2 into both of the others.
+- **Point 3 has no asset 2 left.** From there the only way to more return is out of asset 0, at 0.004, into asset 1, at 0.006.
+- **Point 4 is the highest return the caps allow:** 60% in asset 1 and the other 40% in asset 0, for $0.6 \times 0.006 + 0.4 \times 0.004 = 0.0052$.
+- **Each step costs more volatility than the last:** 0.000417, then 0.000771, 0.001163 and 0.002768. The frontier's variance is convex in the return, so the last of the return is the dearest.
+- **Without the caps the frontier goes on to 0.006,** all in asset 1, at a volatility of 0.012934. Long-short it reaches 0.006 at 0.005546, by shorting asset 2.
+
+## Its report
+
+A frontier has no [report](/docs/reports) of its own: it returns points, not a run. For a point's report, run `MeanVariance::target_return` at the point's expected return with the same settings, as the snippet does for point 2. Its objective is the point's variance, and the target return's [shadow price](/docs/reports/shadow-prices), 0.00926 there, is the frontier's slope: the variance a unit more of expected return costs.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | `points` is less than 2, with `field: "points"`. Also an invalid covariance setting, uniform bound or group limit, or current weights that don't sum to 1 within `1e-9`. |
+| `NotSupported` | The method has a turnover cap, a turnover penalty or transaction costs, or Ledoit-Wolf shrinkage of a covariance that isn't the sample one. |
+| `InvalidAssetValue` | An expected return isn't finite, or an asset's floor or cap is invalid. Also, for the expected return that's largest in size, when a point's expected return overflows. |
+| `DimensionMismatch` | The expected returns, or per-asset bounds, don't have one value per asset. |
+| `UnknownAsset`, `DuplicateAsset` | A setting names an asset that isn't in the data, or names one twice. |
+| `InfeasibleBounds`, `InfeasibleGroups` | No portfolio summing to 1 is within the bounds, or meets every group within them. |
+| `DuplicateConstraint` | Two named groups share a name. |
+| `ZeroVariance` | An asset's returns are constant, and neither shrinkage nor regularization gives it a variance. |
+| `NonFiniteWeight` | A point's weights aren't finite. |
+| `NonFiniteCovariance` | The adjusted covariance isn't finite, or a point's volatility isn't, which takes weights past about `1e154`. |
+| `SingularCovariance`, `NotConverged` | No finite weights can be computed for a point, or the long-only solver stopped early, which only extreme inputs should cause. |
+
+Every point's expected return, volatility and weights are finite: a frontier that would hold one that isn't is an error instead. The objective's own errors, such as a risk aversion that isn't positive, don't apply.
