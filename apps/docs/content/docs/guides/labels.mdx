@@ -1,37 +1,176 @@
 ---
 title: Labels
-description: Name the assets, and use the names in weights and settings.
+description: Name the assets once, then read weights and write settings by name instead of by column.
 ---
 
-Name the assets with `labeled`, for example with their tickers. The weights carry the labels, and every setting that takes an asset or a value per asset takes them too: bounds, Black-Litterman views and market weights, current weights, expected returns, risk budgets and transaction costs. Values per asset can be in column order, as before, or pairs of a label and a value, in any order, as an array, a `Vec` or a `HashMap`. Without labels, each asset's label is its column: `"0"`, `"1"`, and so on.
+A label is a name for an asset: a column of the returns. Label the data once with `labeled`, and the weights come back with the names on them, and every setting that takes an asset or a value per asset takes the names too.
+
+Reach for labels when the columns mean something to whoever reads the result, when settings come from somewhere that doesn't know the column order, such as a config file or [JSON](/docs/guides/json), or when the order of the columns can change between runs. You can skip them for a quick computation on a fixed matrix: everything works by column, and each asset's label is then its column number.
+
+## Labeling the data
 
 ```rust
 use cutup::{CutupError, MinVariance, Returns, WeightBounds};
 
 fn main() -> Result<(), CutupError> {
+    // Three assets that move independently of each other. B and C move twice as far
+    // as A, so each has four times A's variance.
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
     ];
     let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+    assert_eq!(data.labels(), ["A", "B", "C"]);
 
-    let weights = data.allocate(
-        &MinVariance::default()
-            // No asset above 60%, and at most 10% in C.
-            .bounds(WeightBounds::uniform(0.0, 0.6).asset("C", 0.0, 0.1))
-            // Current weights left out are 0.
-            .current_weights([("A", 0.6), ("B", 0.4)])
-            .max_turnover(0.2),
-    )?;
-    assert!(weights["C"] <= 0.1 + 1e-12);
-    for (ticker, weight) in weights.labeled() {
-        println!("{ticker}: {weight:.4}");
-    }
+    // Minimum variance: 2/3 in A, and 1/6 in each of B and C.
+    let weights = data.allocate(&MinVariance::default())?;
+    assert!((weights["A"] - 2.0 / 3.0).abs() < 1e-12);
+    assert!((weights["B"] - 1.0 / 6.0).abs() < 1e-12);
+    assert!((weights["C"] - 1.0 / 6.0).abs() < 1e-12);
+    assert_eq!(weights.to_string(), "A  0.6667\nB  0.1667\nC  0.1667");
+
+    // At most 50% in A, named by its label.
+    let capped = MinVariance::default().bounds(WeightBounds::default().asset("A", 0.0, 0.5));
+    let weights = data.allocate(&capped)?;
+    assert!((weights["A"] - 0.5).abs() < 1e-12);
+    assert!((weights["B"] - 0.25).abs() < 1e-12);
+    assert!((weights["C"] - 0.25).abs() < 1e-12);
+    assert_eq!(format!("{weights:.2}"), "A  0.50\nB  0.25\nC  0.25");
     Ok(())
 }
 ```
 
-`println!("{weights}")` prints the same labels and weights as a table, with 4 decimals, or `{weights:.2}` for 2. `weights.iter()`, `weights[i]` and `as_slice()` still go by column. A label that isn't in the data returns `CutupError::UnknownAsset`, and one given twice `CutupError::DuplicateAsset`. Errors about one asset, such as `ZeroVariance`, give both its label and its column.
+The numbers follow from the data. The three assets are uncorrelated, so the minimum variance portfolio weights each in inverse proportion to its variance. B and C each have four times A's variance, so the weights are in the ratio $1 : \tfrac14 : \tfrac14$, which is $\tfrac23$, $\tfrac16$ and $\tfrac16$. With A capped at 50%, the other half is split between B and C, which have the same variance, so each gets 25%.
+
+`Returns::labeled` takes one label per asset, in column order, as anything that converts to a `String`. It returns the data, so it chains after `Returns::new` or `Returns::from_prices`. `data.labels()` returns them. [Log returns](/docs/guides/log-returns) and [rolling windows](/docs/guides/rolling) keep the data's labels.
+
+## Reading weights
+
+`Weights` carries the labels of the data it came from, and still works by column as a slice does.
+
+| Call | Returns |
+| --- | --- |
+| `weights["A"]` | The weight of the asset labeled `A`. Panics if no asset has that label |
+| `weights.weight("A")` | The same as an `Option`, `None` if no asset has that label |
+| `weights.labeled()` | An iterator over each label and its weight, in column order |
+| `weights.labels()` | The labels, in column order |
+| `weights[0]`, `weights.get(0)` | The weight in a column. Indexing panics out of range, and `get` returns `None` |
+| `weights.iter()`, `weights.as_slice()`, `weights.into_vec()` | The weights in column order, without the labels |
+| `println!("{weights}")` | A table of each label and its weight, one per line, with 4 decimals. `{weights:.2}` prints 2 |
+
+Without labels, each asset's label is its column as a string: `"0"`, `"1"` and so on. So `weights["0"]` and `weights[0]` are then the same weight.
+
+## Naming an asset in a setting
+
+A setting that takes one asset takes an `Asset`: a label, as a `&str` or a `String`, or a column, as a `usize`. A string is always a label and is never parsed as a number, so `"2"` names the third asset only while the data is unlabeled, when the third asset's label is `"2"`.
+
+| Setting | Names |
+| --- | --- |
+| `WeightBounds::asset(asset, lower, upper)` | The asset whose bounds these are. Setting the same asset again replaces its bounds |
+| `WeightBounds::group(members, lower, upper)`, `WeightBounds::named_group(name, members, lower, upper)` | The members of a [group](/docs/guides/group-constraints) |
+| `View::absolute(asset, q)`, `View::relative(long, short, q)` | The assets a [Black-Litterman](/docs/mean-variance/black-litterman) view is about |
+| `Constraint::lower(label)`, `Constraint::upper(label)` | An asset's floor or cap in a [report](/docs/reports/shadow-prices), by label only |
+
+## Giving a value per asset
+
+A setting that takes a value for each asset takes a `PerAsset`, in one of three forms:
+
+- **In column order:** a `Vec<f64>`, an array or a slice, with one value per asset.
+- **By asset:** pairs of an asset and its value, in any order, as an array, a `Vec`, a slice, a `HashMap` or a `BTreeMap`. Each asset appears once.
+- **From `Weights`:** by their labels, so last period's weights can be the [current weights](/docs/guides/rebalancing) even if the columns have changed order.
+
+By asset, most settings need a value for every asset. Two fill in the ones left out.
+
+| Setting | On | Assets left out |
+| --- | --- | --- |
+| `WeightBounds::per_asset(lower, upper)` | The bounds | An error |
+| `.current_weights(..)` | `MinVariance`, `MeanVariance` | 0 |
+| `.expected_returns(..)` | `MeanVariance`, `MaxSharpe` | An error |
+| `.transaction_costs_per_asset(..)` | `MeanVariance` | An error |
+| `.risk_budgets(..)` | `RiskParity` | An error |
+| `BlackLitterman::new(market_weights, delta)` | The market weights | An error |
+| `View::portfolio(weights, q)` | The view's portfolio | 0 |
+
+```rust
+use cutup::{CutupError, MinVariance, Returns};
+use std::collections::HashMap;
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+    let rebalance = |method: MinVariance| data.allocate(&method.max_turnover(0.2));
+
+    // The same current weights three ways. By asset, C is left out, so it's 0.
+    let in_order = rebalance(MinVariance::default().current_weights([0.6, 0.4, 0.0]))?;
+    let pairs = rebalance(MinVariance::default().current_weights([("B", 0.4), ("A", 0.6)]))?;
+    let map = HashMap::from([("A", 0.6), ("B", 0.4)]);
+    assert_eq!(in_order, pairs);
+    assert_eq!(in_order, rebalance(MinVariance::default().current_weights(map))?);
+
+    // Weights are values per asset too: holding these and trading nothing keeps them.
+    let hold = MinVariance::default().current_weights(&in_order).max_turnover(0.0);
+    let held = data.allocate(&hold)?;
+    assert!(held.iter().zip(&in_order).all(|(held, current)| (held - current).abs() < 1e-12));
+    Ok(())
+}
+```
+
+## Errors
+
+Labels are checked by `labeled`. A setting's assets are checked when a method uses the setting, not when you build it.
+
+| Error | When |
+| --- | --- |
+| `CutupError::DimensionMismatch` | `labeled` isn't given one label per asset: its `field` is `"labels"`. Or a setting in column order doesn't have one value per asset, or one by asset leaves an asset out where every asset needs a value |
+| `CutupError::DuplicateAsset` | `labeled` is given the same label twice, or a value per asset names one asset twice, by its label, by its column or by one of each |
+| `CutupError::UnknownAsset` | A setting names a label no asset has, or a column past the last one |
+| `CutupError::LabelMismatch` | `Weights` are used with data whose labels differ, or are in another order, as in [`data.stats(&weights)`](/docs/guides/statistics). Weights without labels of their own, such as `Weights::from(vec)`, are taken in column order |
+
+```rust
+use cutup::{Asset, CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
+    ];
+    let unlabeled = Returns::new(&returns)?;
+
+    // Two labels for three assets, and a label given twice.
+    assert_eq!(
+        unlabeled.clone().labeled(["A", "B"]),
+        Err(CutupError::DimensionMismatch { field: "labels", expected: 3, actual: 2 }),
+    );
+    assert_eq!(
+        unlabeled.clone().labeled(["A", "B", "A"]),
+        Err(CutupError::DuplicateAsset { column: 2, asset: "A".into() }),
+    );
+
+    // A label no asset has, found when the method runs.
+    let data = unlabeled.labeled(["A", "B", "C"])?;
+    let bounds = WeightBounds::default().asset("D", 0.0, 0.5);
+    assert_eq!(
+        data.allocate(&MinVariance::default().bounds(bounds)),
+        Err(CutupError::UnknownAsset { asset: "D".into() }),
+    );
+
+    // One asset named twice, by its label and by its column.
+    let twice = MinVariance::default().current_weights([(Asset::from("A"), 0.5), (Asset::from(0), 0.5)]);
+    assert_eq!(
+        data.allocate(&twice),
+        Err(CutupError::DuplicateAsset { column: 0, asset: "A".into() }),
+    );
+    Ok(())
+}
+```
+
+An error about one asset, such as `ZeroVariance` or `InvalidAssetValue`, carries both the asset's column and its label. Its message names the asset by label and column, or by column alone when the data is unlabeled.
