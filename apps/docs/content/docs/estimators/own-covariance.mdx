@@ -45,7 +45,7 @@ With both adjustments the matrix $\Sigma$ becomes $\lambda\bar\sigma^2 I + (1 - 
 
 Three more things follow from the matrix not coming from the returns:
 
-- **`Hrp` and `Herc` still cluster on the correlations of the returns.** The matrix changes only how they split the weight within the clusters.
+- **`Hrp` and `Herc` still cluster on the correlations of the returns.** The matrix changes only how they split the weight, between the clusters and within them.
 - **A [report](/docs/reports) doesn't warn of too few periods.** That warning is about a covariance estimated from no more periods than assets, and the periods have no part in a given matrix.
 - **A variance of exactly 0 is taken as given.** A method returns `ZeroVariance` for that asset unless shrinkage or regularization gives it a positive variance. A variance rounded a little below 0, which the check allows, is treated the same way.
 
