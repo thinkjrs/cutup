@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import * as path from 'node:path';
+import { replaceSource } from 'fumadocs-core/mdx-plugins/stringifier';
 
 // The pages whose text is a file of the repository, by slug. Each page under `content/docs` is
 // a title, a description and an `<include>` of the file, so the site shows the file as it is
@@ -22,14 +23,14 @@ interface Node {
   depth?: number;
   url?: string;
   lang?: string | null;
+  position?: { start: { line: number } };
   children?: Node[];
 }
 
-interface Page {
-  // The app's directory, and the page's own path.
-  cwd: string;
-  path?: string;
-}
+// The page being built, with the app's directory as its `cwd`, and a node as the page's
+// Markdown takes it.
+type Page = Parameters<typeof replaceSource>[0];
+type Written = Parameters<typeof replaceSource>[1];
 
 /**
  * Where a link written in `source`, a file of the repository, goes from the site: to the page
@@ -59,30 +60,53 @@ export function siteLink(url: string, source: string, root: string): string {
  * For a page that shows a file of the repository: takes out the file's own title, which the
  * page already has above it, points the file's links to where they go from the site, and reads
  * a code block tagged as rustdoc tags one, such as `rust,ignore`, as its language alone.
+ *
+ * The page as Markdown, at `/docs/changelog.md` and in `/llms-full.txt`, is cut from the file's
+ * own text and not from these nodes, so the title and the links are changed there as well.
  */
 export function remarkRepositoryPage() {
   return (tree: Node, page: Page) => {
-    if (page.path === undefined) return;
+    if (!page.path) return;
     const content = path.join(page.cwd, 'content/docs');
     const slug = path.relative(content, page.path).replace(/\.mdx$/, '');
     const source = repositoryPages[slug.split(path.sep).join('/')];
     if (source === undefined) return;
 
     const root = path.resolve(page.cwd, '../..');
-    // The included file is a node of its own in the page, so its title isn't at the top level.
-    let titled = false;
     const pending = [tree];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-      if ((node.type === 'link' || node.type === 'definition') && node.url !== undefined)
-        node.url = siteLink(node.url, source, root);
+      // The page is MDX, which has no HTML of its own, so this is the file's: a tag, a comment,
+      // or a `Vec<f64>` outside backticks. The build can't put it on the page, and says only
+      // that it can't handle a node, so say where it is.
+      if (node.type === 'html')
+        throw new Error(
+          `${source}:${node.position?.start.line}: HTML, which a page can't show. Write a tag as code, in backticks`,
+        );
+      if ((node.type === 'link' || node.type === 'definition') && node.url !== undefined) {
+        const written = node.url;
+        const url = siteLink(written, source, root);
+        if (url !== written) {
+          node.url = url;
+          const link = node as Written;
+          // The link's text can be the path too, as in [`docs/FUZZING.md`](docs/FUZZING.md),
+          // and the one that's the link comes last.
+          replaceSource(page, link, (markdown) => {
+            const text = markdown.stringify(link);
+            const at = text.lastIndexOf(written);
+            return at === -1 ? text : text.slice(0, at) + url + text.slice(at + written.length);
+          });
+        }
+      }
       if (node.type === 'code' && node.lang) node.lang = node.lang.split(',')[0];
       if (!node.children) continue;
-      const title = node.children.findIndex(
-        (child) => child.type === 'heading' && child.depth === 1,
-      );
-      if (title !== -1 && !titled) {
-        node.children.splice(title, 1);
-        titled = true;
+      // The included file is a root of its own inside the page's. Its title is its first
+      // heading, if that's a top-level one: one further down is a section, and stays.
+      if (node !== tree && node.type === 'root') {
+        const first = node.children.findIndex((child) => child.type === 'heading');
+        if (first !== -1 && node.children[first].depth === 1) {
+          replaceSource(page, node.children[first] as Written, '');
+          node.children.splice(first, 1);
+        }
       }
       pending.push(...node.children);
     }
