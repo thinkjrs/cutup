@@ -1,25 +1,291 @@
 ---
 title: Ledoit-Wolf shrinkage
-description: A covariance shrunk by an intensity estimated from the data.
+description: A covariance shrunk toward a simpler one by an intensity estimated from the data, with the options, the errors and a worked case.
 ---
 
-`.shrinkage(λ)` takes a fixed intensity. `.ledoit_wolf(target)` estimates it from the returns instead, with Ledoit and Wolf's formulas for the intensity that minimizes the expected error, toward one of two targets: `ShrinkageTarget::ConstantVariance`, the average variance with no correlation, as `.shrinkage(λ)` uses, or `ShrinkageTarget::ConstantCorrelation`, each asset's own variance with the average correlation between them. Whichever of the two is set last applies. Its intensity is for the sample covariance, so it isn't supported with an [exponentially weighted covariance or a semicovariance](/docs/estimators/exponentially-weighted-covariance), or with [a covariance of your own](/docs/estimators/own-covariance).
+A sample covariance has an estimate for every pair of assets, and with few periods those estimates are noisy. An optimizer reads the noise as information: it leans on the pairs that happened to move against each other. Shrinkage blends the sample covariance with a simpler matrix, the target, that has far fewer numbers to estimate. `.ledoit_wolf(target)` picks how much to blend, the intensity, from the returns, using Ledoit and Wolf's formulas for the intensity with the least expected squared error.
+
+## When to use it
+
+- **Use it when there are few periods for the number of assets,** and you don't have a reason to pick an intensity yourself. The noisier the sample covariance is next to its distance from the target, the more it's shrunk.
+- **Use `.shrinkage(λ)` to fix the intensity instead:** to hold it steady from one run to the next, or to match a figure from elsewhere. It shrinks toward the same target as `ShrinkageTarget::ConstantVariance`.
+- **Use `.regularization(ε)` when the trouble is numerical,** a covariance that's singular or close to it, and not noise. It adds $\varepsilon$ to every variance and estimates nothing. It can be set together with either kind of shrinkage.
+- **It only applies to the sample covariance.** With an [exponentially weighted covariance or a semicovariance](/docs/estimators/exponentially-weighted-covariance), or [a covariance of your own](/docs/estimators/own-covariance), use `.shrinkage(λ)`.
+- **To doubt the means instead of the covariance,** shrink those with a [James-Stein or Bayes-Stein mean](/docs/estimators/shrinkage-means).
+
+## The estimate
+
+With the sample covariance $S$, a target $F$ built from $S$, and an intensity $\delta$ between 0 and 1, the covariance a method uses is
+
+$$
+\hat\Sigma = \delta F + (1 - \delta)\,S
+$$
+
+The intensity is the estimation error in $S$ over its distance from the target:
+
+$$
+\delta = \frac{\pi - \rho}{T\,\lVert S - F\rVert^2}, \quad\text{held to } [0, 1]
+$$
+
+$T$ is the number of periods. $\pi$ is the sum, over every entry of $S$, of that entry's estimated variance. $\rho$ is how much of that error the target shares, since the target is built from the same data. For the constant variance target it's taken as 0. $\lVert S - F\rVert^2$ is the sum of the squared differences between the two matrices' entries. More periods, or a sample covariance further from the target, give a smaller intensity.
+
+## Options
+
+`.ledoit_wolf(target)` is a setter on every method that uses a covariance: `MinVariance`, `MeanVariance`, `MaxSharpe`, `MaxDiversification`, `RiskParity`, `Hrp`, `Herc` and `BlackLitterman`. It's also on `CovarianceConfig`, to build the setting once and pass it to several methods with `.covariance(config)`. By default nothing is shrunk.
+
+| Target | What $F$ is | From |
+| --- | --- | --- |
+| `ShrinkageTarget::ConstantVariance` | Every asset with the average variance, and no correlation: $\bar\sigma^2 I$, with $\bar\sigma^2 = \operatorname{tr}(S) / n$ | Ledoit and Wolf, "A well-conditioned estimator for large-dimensional covariance matrices" (2004). The intensity is scikit-learn's `ledoit_wolf_shrinkage` |
+| `ShrinkageTarget::ConstantCorrelation` | Each asset's own variance, and the average correlation $\bar r$ between every pair: $\bar r\,\sigma_i\sigma_j$ off the diagonal | Ledoit and Wolf, "Honey, I shrunk the sample covariance matrix" (2004) |
+
+The target has no default: `.ledoit_wolf` always takes one.
+
+- **Constant variance pulls the variances together and the correlations toward 0.** At full intensity every asset looks the same, and a minimum variance portfolio holds them equally.
+- **Constant correlation leaves every variance as it is** and pulls each correlation toward the average one. Pick it when the assets' volatilities differ for good reason and it's the correlations you doubt.
+- **With two assets, constant correlation changes nothing.** There's one correlation, so it's the average, and the target is the sample covariance.
+- **With one asset the intensity is 0,** as it is whenever the sample covariance already equals the target.
+
+How it combines with the other covariance settings:
+
+| Set together with | What happens |
+| --- | --- |
+| `.shrinkage(λ)` | Whichever of the two is set last applies. The other is dropped |
+| `.regularization(ε)` | Both apply: $\varepsilon I$ is added after shrinking |
+| `.covariance(config)` | It replaces the method's whole covariance setting, so a `.ledoit_wolf` set on the method before it is dropped. One set after it is added to the config |
+| A config from `CovarianceConfig::exponentially_weighted`, `exponentially_weighted_decay`, `semicovariance`, `semicovariance_below` or `matrix` | The method returns `NotSupported`. The intensity is estimated for the sample covariance |
+
+`config.lambda()` returns the fixed intensity set with `.shrinkage(λ)`, and `None` under Ledoit-Wolf, whose intensity depends on the returns.
 
 ```rust
-use cutup::{CutupError, MinVariance, Returns, ShrinkageTarget};
+use cutup::{CovarianceConfig, MinVariance, ShrinkageTarget};
+
+fn main() {
+    let target = ShrinkageTarget::ConstantVariance;
+
+    // On a method, or in a config passed to it.
+    let config = CovarianceConfig::default().ledoit_wolf(target);
+    assert_eq!(
+        MinVariance::default().ledoit_wolf(target),
+        MinVariance::default().covariance(config),
+    );
+
+    // Whichever of the two kinds of shrinkage is set last applies.
+    let fixed_last = CovarianceConfig::default().ledoit_wolf(target).shrinkage(0.1);
+    assert_eq!(fixed_last, CovarianceConfig::default().shrinkage(0.1));
+    let estimated_last = CovarianceConfig::default().shrinkage(0.1).ledoit_wolf(target);
+    assert_eq!(estimated_last, CovarianceConfig::default().ledoit_wolf(target));
+    assert_eq!(estimated_last.lambda(), None);
+
+    // Regularization is kept with either.
+    assert_eq!(estimated_last.regularization(1e-8).epsilon(), Some(1e-8));
+
+    // `.covariance(config)` replaces what was set on the method before it.
+    assert_eq!(
+        MinVariance::default().ledoit_wolf(target).covariance(CovarianceConfig::default()),
+        MinVariance::default(),
+    );
+}
+```
+
+### The scale
+
+Ledoit and Wolf's papers shrink the covariance that divides by $T$. cutup's sample covariance divides by $T - 1$, and the intensity is estimated on the papers' moments, so the result is $T / (T - 1)$ times theirs. Next to theirs, the weights are the same for any method that doesn't depend on the covariance's scale, such as `MinVariance`.
+
+## Errors
+
+The setter can't fail. A method using it returns:
+
+| Error | When |
+| --- | --- |
+| `NotSupported { setting: "ledoit_wolf", with }` | The config's covariance isn't the sample one. `with` says which: `"an exponentially weighted covariance"`, `"a semicovariance"` or `"a given covariance"` |
+| `ZeroVariance`, with `ConstantCorrelation` | An asset's returns never change, so it has no correlations to average. Also an asset whose returns are about $10^{154}$ times smaller than the largest asset's, whose variance underflows next to theirs |
+| `ZeroVariance`, with `ConstantVariance` | An asset's returns never change and the intensity comes out as 0, unless regularization gives the asset a positive variance |
+| `InvalidConfig { field: "regularization", .. }` | A regularization set with it is negative, NaN or infinite |
+
+With `ConstantVariance` and an intensity above 0, an asset whose returns never change gets a share of the average variance, and the method runs. The same data fails with no shrinkage.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, ShrinkageTarget};
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
+    let data = Returns::new(&[
         [ 0.010, -0.020,  0.005],
         [-0.004,  0.015,  0.002],
         [ 0.007,  0.003, -0.006],
         [ 0.002, -0.001,  0.004],
         [-0.006,  0.008, -0.003],
-    ];
-    let data = Returns::new(&returns)?;
-    let method = MinVariance::default().ledoit_wolf(ShrinkageTarget::ConstantCorrelation);
-    let weights = data.allocate(&method)?;
-    println!("Min variance, shrunk: {:?}", weights.as_slice());
+    ])?;
+    let target = ShrinkageTarget::ConstantVariance;
+    let estimated = MinVariance::default().ledoit_wolf(target);
+
+    let recent = CovarianceConfig::exponentially_weighted(3.0);
+    let err = data.allocate(&estimated.clone().covariance(recent).ledoit_wolf(target));
+    let with = "an exponentially weighted covariance";
+    assert_eq!(err, Err(CutupError::NotSupported { setting: "ledoit_wolf", with }));
+
+    let given = CovarianceConfig::matrix(&[
+        [1e-4, 0.0, 0.0],
+        [0.0, 1e-4, 0.0],
+        [0.0, 0.0, 1e-4],
+    ])?;
+    let err = data.allocate(&estimated.clone().covariance(given).ledoit_wolf(target));
+    let with = "a given covariance";
+    assert_eq!(err, Err(CutupError::NotSupported { setting: "ledoit_wolf", with }));
+
+    // The second asset's return never changes.
+    let constant = Returns::new(&[
+        [ 0.02, 0.001,  0.01],
+        [-0.01, 0.001,  0.00],
+        [ 0.03, 0.001, -0.02],
+        [ 0.00, 0.001,  0.01],
+    ])?;
+    let zero = CutupError::ZeroVariance { column: 1, asset: "1".into() };
+    assert_eq!(constant.allocate(&MinVariance::default()), Err(zero.clone()));
+    let correlation = MinVariance::default().ledoit_wolf(ShrinkageTarget::ConstantCorrelation);
+    assert_eq!(constant.allocate(&correlation), Err(zero));
+    // Toward a constant variance, it gets a share of the average and the method runs.
+    assert!(constant.allocate(&estimated).is_ok());
     Ok(())
 }
 ```
+
+## A worked case
+
+Three assets over five periods: few enough periods that the sample covariance is mostly noise. The snippet reads each covariance back with `stats_with`, which gives a portfolio's volatility under a covariance setting. All of the weight on one asset gives that asset's variance, and half each on two gives their covariance.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, ShrinkageTarget, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.006,  0.008, -0.003],
+    ])?;
+
+    // The variance of a portfolio under a covariance setting.
+    let variance = |config: &CovarianceConfig, weights: [f64; 3]| -> Result<f64, CutupError> {
+        let stats = data.stats_with(&Weights::from(weights.to_vec()), config)?;
+        Ok(stats.volatility().powi(2))
+    };
+    let unit = |asset: usize| {
+        let mut weights = [0.0; 3];
+        weights[asset] = 1.0;
+        weights
+    };
+    // The correlation of two assets: half each has a variance of (a + b + 2c) / 4.
+    let correlation = |config: &CovarianceConfig, i: usize, j: usize| -> Result<f64, CutupError> {
+        let (a, b) = (variance(config, unit(i))?, variance(config, unit(j))?);
+        let mut half = [0.0; 3];
+        (half[i], half[j]) = (0.5, 0.5);
+        let covariance = (4.0 * variance(config, half)? - a - b) / 2.0;
+        Ok(covariance / (a * b).sqrt())
+    };
+
+    let sample = CovarianceConfig::default();
+    let to_variance = CovarianceConfig::default().ledoit_wolf(ShrinkageTarget::ConstantVariance);
+    let to_correlation =
+        CovarianceConfig::default().ledoit_wolf(ShrinkageTarget::ConstantCorrelation);
+
+    // The sample variances, in units of 1e-5: 4.72, 17.35 and 2.23. Their average is 8.1.
+    let variances = [
+        variance(&sample, unit(0))?,
+        variance(&sample, unit(1))?,
+        variance(&sample, unit(2))?,
+    ];
+    assert!((variances[0] - 4.72e-5).abs() < 1e-12);
+    assert!((variances[1] - 17.35e-5).abs() < 1e-12);
+    assert!((variances[2] - 2.23e-5).abs() < 1e-12);
+    let average = variances.iter().sum::<f64>() / 3.0;
+    assert!((average - 8.1e-5).abs() < 1e-12);
+
+    // Toward a constant variance, each variance moves 49.9% of the way to the average.
+    let shrunk = [
+        variance(&to_variance, unit(0))?,
+        variance(&to_variance, unit(1))?,
+        variance(&to_variance, unit(2))?,
+    ];
+    let delta = (shrunk[0] - variances[0]) / (average - variances[0]);
+    assert!((delta - 0.499).abs() < 1e-3);
+    for asset in 0..3 {
+        let moved = (shrunk[asset] - variances[asset]) / (average - variances[asset]);
+        assert!((moved - delta).abs() < 1e-9);
+    }
+    // To 6.41, 12.73 and 5.16.
+    assert!((shrunk[0] - 6.41e-5).abs() < 1e-7);
+    assert!((shrunk[1] - 12.73e-5).abs() < 1e-7);
+    assert!((shrunk[2] - 5.16e-5).abs() < 1e-7);
+    // It's a fixed shrinkage of the same intensity.
+    let fixed = CovarianceConfig::default().shrinkage(delta);
+    let estimated = data.allocate(&MinVariance::default().covariance(to_variance.clone()))?;
+    let by_hand = data.allocate(&MinVariance::default().covariance(fixed))?;
+    for (a, b) in estimated.iter().zip(by_hand.iter()) {
+        assert!((a - b).abs() < 1e-9);
+    }
+
+    // Its covariances are the sample's times 1 - delta, so its correlations are nearer 0:
+    // -0.41, 0.05 and -0.18.
+    assert!((correlation(&to_variance, 0, 1)? + 0.413).abs() < 1e-3);
+    assert!((correlation(&to_variance, 0, 2)? - 0.049).abs() < 1e-3);
+    assert!((correlation(&to_variance, 1, 2)? + 0.182).abs() < 1e-3);
+
+    // The sample correlations: -0.82, 0.17 and -0.47. Their average is -0.37.
+    let pairs = [(0, 1), (0, 2), (1, 2)];
+    let mut correlations = [0.0; 3];
+    for (k, &(i, j)) in pairs.iter().enumerate() {
+        correlations[k] = correlation(&sample, i, j)?;
+    }
+    assert!((correlations[0] + 0.823).abs() < 1e-3);
+    assert!((correlations[1] - 0.173).abs() < 1e-3);
+    assert!((correlations[2] + 0.474).abs() < 1e-3);
+    let average_correlation = correlations.iter().sum::<f64>() / 3.0;
+    assert!((average_correlation + 0.375).abs() < 1e-3);
+
+    // Toward a constant correlation, each moves 73.0% of the way to the average:
+    // to -0.50, -0.23 and -0.40. The variances stay where they were.
+    let mut moved_to = [0.0; 3];
+    for (k, &(i, j)) in pairs.iter().enumerate() {
+        moved_to[k] = correlation(&to_correlation, i, j)?;
+        let moved = (moved_to[k] - correlations[k]) / (average_correlation - correlations[k]);
+        assert!((moved - 0.730).abs() < 1e-3);
+    }
+    assert!((moved_to[0] + 0.496).abs() < 1e-3);
+    assert!((moved_to[1] + 0.227).abs() < 1e-3);
+    assert!((moved_to[2] + 0.402).abs() < 1e-3);
+    for asset in 0..3 {
+        assert!((variance(&to_correlation, unit(asset))? - variances[asset]).abs() < 1e-15);
+    }
+
+    // The minimum variance weights under each.
+    let on_sample = data.allocate(&MinVariance::default())?;
+    let on_correlation = data.allocate(&MinVariance::default().covariance(to_correlation))?;
+    let close = |weights: &Weights, want: [f64; 3]| {
+        weights.iter().zip(want).all(|(w, x)| (w - x).abs() < 1e-3)
+    };
+    assert!(close(&on_sample, [0.407, 0.249, 0.344]));
+    assert!(close(&estimated, [0.379, 0.271, 0.351]));
+    assert!(close(&on_correlation, [0.331, 0.179, 0.489]));
+    Ok(())
+}
+```
+
+The sample covariance, as variances in units of $10^{-5}$ and correlations:
+
+| | Variances | Correlations: 1 and 2, 1 and 3, 2 and 3 | Minimum variance weights |
+| --- | --- | --- | --- |
+| Sample | 4.72, 17.35, 2.23 | −0.82, 0.17, −0.47 | 40.7%, 24.9%, 34.4% |
+| `ConstantVariance`, $\delta = 0.499$ | 6.41, 12.73, 5.16 | −0.41, 0.05, −0.18 | 37.9%, 27.1%, 35.1% |
+| `ConstantCorrelation`, $\delta = 0.730$ | 4.72, 17.35, 2.23 | −0.50, −0.23, −0.40 | 33.1%, 17.9%, 48.9% |
+
+- **Toward a constant variance, the intensity is 0.499.** Each variance moves half of the way to the average, 8.1: the second asset's falls from 17.35 to 12.73 and the third's rises from 2.23 to 5.16. Each covariance is halved, since the target has none, which leaves every correlation nearer 0. It's the same matrix as `.shrinkage(0.499)` gives, and the snippet checks the weights agree.
+- **The weights change little:** by 3 points at most. The second asset gains the most, since its variance fell the most.
+- **Toward a constant correlation, the intensity is 0.730.** The variances don't move. Each correlation moves 73% of the way to the average, −0.37: the first and second assets' strong −0.82 becomes −0.50, and the first and third's 0.17 changes sign, to −0.23.
+- **The weights move the other way here.** The sample has the second asset as a strong hedge for the first, so it holds a quarter of the weight in spite of having the highest variance. With that correlation pulled back toward the average, the hedge is worth less, the second asset's weight falls to 17.9%, and the third asset, with the lowest variance, takes 48.9%.
+
+Both intensities are high because five periods don't say much about six numbers. The two targets disagree on what to do about it, and the choice between them is a view of your own: whether the assets' variances or their correlations are the part of the sample to trust least.
+
+## How it's checked
+
+The constant variance intensity is checked against scikit-learn, and the constant correlation estimate against Ledoit and Wolf's own code, written out. See [Validation](/docs/validation).
