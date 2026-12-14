@@ -1,6 +1,6 @@
 ---
 title: Methods
-description: Every allocation method, with what it optimizes, how it's solved and what its report says.
+description: Every allocation method, with what it's for, each option and its default, the errors it returns, what its report says and what it's verified against.
 ---
 
 Every method is a value you build and pass to `data.allocate(&method)`, which returns the weights, or to `data.run(&method).report()`, which returns them with a [report](/docs/reports). The weights $w$ sum to 1. Below, $\Sigma$ is the covariance of the returns, $\mu$ their expected returns and $\sigma$ the assets' volatilities, each estimated from the data unless you [give your own](/docs/estimators/own-covariance).
@@ -49,6 +49,8 @@ fn main() -> Result<(), CutupError> {
 }
 ```
 
+Those are the thirteen methods the crate exports. Each entry below says what the method is for, lists every option with its default and every error it returns, and links to its fuller page, the [examples](/docs/examples) that run it, what its [report](/docs/reports) carries and what it's [verified against](/docs/validation#verified-against).
+
 ## At a glance
 
 | Method | Uses | Solved by | Report's status |
@@ -66,9 +68,89 @@ fn main() -> Result<(), CutupError> {
 | [`MinMad`](#minimum-mad) | The returns themselves | Simplex | `Optimal` |
 | [`MinCdar`](#minimum-cdar) | The returns, in order | Cutting planes on simplex | `Optimal` |
 
-A method whose status can be `Optimal` reports `Inexact` instead where a residual of its optimality conditions is past `1e-9`. [Choosing a method](/docs/choosing-a-method) has which to use when, and how large a problem each takes.
+A method whose status can be `Optimal` reports `Inexact` instead where a residual of its optimality conditions is past `1e-9`, or where its objective or a shadow price isn't a number. [Choosing a method](/docs/choosing-a-method) has which to use when, and how large a problem each takes.
 
-Every method that uses $\Sigma$ takes the covariance settings: `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)` and `.covariance(config)`. See [Estimators](/docs/estimators/ledoit-wolf).
+Two kinds of error aren't repeated in the entries below:
+
+- **Errors in the data** come from the `Returns` constructors, before any method runs: `NoAssets`, `RaggedRows`, `InsufficientData` for fewer than two rows of returns or three of prices, `NonFiniteValue`, `NonPositivePrice` and `NonFiniteCovariance`. See [Get started](/docs/get-started).
+- **`CutupError` can gain variants,** so a `match` on it needs a wildcard arm.
+
+## Settings the methods share
+
+### Covariance settings
+
+Seven methods take them: `MinVariance`, `MeanVariance`, `MaxSharpe`, `MaxDiversification`, `RiskParity`, `Hrp` and `Herc`. [`BlackLitterman`](/docs/mean-variance/black-litterman), which builds expected returns, takes them too. `InverseVolatility` and `InverseVariance` use the sample variances as they are, and `MinCvar`, `MinMad` and `MinCdar` use no covariance.
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `.shrinkage(λ)` | None | An intensity in `[0, 1]`. The covariance becomes $\lambda m I + (1 - \lambda)\Sigma$, with $m$ the average variance. Replaces `.ledoit_wolf(..)`. |
+| `.ledoit_wolf(target)` | None | `ShrinkageTarget::ConstantVariance` or `ShrinkageTarget::ConstantCorrelation`. The intensity is [estimated from the returns](/docs/estimators/ledoit-wolf). Replaces `.shrinkage(..)`. |
+| `.regularization(ε)` | None | A finite $\varepsilon \ge 0$, added to every variance. It's absolute, so choose it on the scale of your variances. Applies on top of either shrinkage. |
+| `.covariance(config)` | `CovarianceConfig::default()`, the sample covariance with no adjustment | A `CovarianceConfig`, in place of everything set before. It's the only way to change the estimate itself: a [matrix of your own](/docs/estimators/own-covariance), or an [exponentially weighted covariance or a semicovariance](/docs/estimators/exponentially-weighted-covariance). |
+
+Of `.shrinkage(..)` and `.ledoit_wolf(..)`, whichever is set last applies. `Hrp` and `Herc` cluster on the correlations of the returns whatever these are set to: the settings change only the variances that split the weight.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The shrinkage is outside `[0, 1]`, the regularization is negative or not finite, or a half-life, decay or semicovariance threshold is out of range. `field` names the setting. |
+| `NotSupported` | Ledoit-Wolf shrinkage with a given matrix, an exponentially weighted covariance or a semicovariance: its intensity is for the sample covariance. |
+| `DimensionMismatch` | A given matrix doesn't have one row and column per asset. |
+| `ZeroVariance` | An asset has no variance and no adjustment gives it one. For `Hrp` and `Herc`, even with an adjustment. |
+| `NonFiniteCovariance` | The adjusted covariance isn't finite. |
+
+### Weight bounds
+
+`MinVariance`, `MeanVariance`, `MinCvar`, `MinMad` and `MinCdar` take `.bounds(WeightBounds)`: a floor and a cap on each asset's weight, and limits on the total weight of [groups](/docs/guides/group-constraints) of assets.
+
+| Builder | What it sets |
+| --- | --- |
+| `WeightBounds::default()` | $0 \le w_i$ with no cap: plain long-only. |
+| `WeightBounds::uniform(lower, upper)` | The same floor and cap for every asset. |
+| `WeightBounds::per_asset(lower, upper)` | A floor and a cap for each asset, as [values per asset](#values-per-asset). |
+| `.asset(asset, lower, upper)` | One asset's floor and cap, by [label](/docs/guides/labels) or by column, in place of its others. |
+| `.group(members, lower, upper)` | Limits on the members' total weight. Groups may overlap. |
+| `.named_group(name, members, lower, upper)` | The same, with a name that errors and reports call it by. |
+
+A floor is finite and at least 0, so bounds can't short. A cap is at least its floor, and `f64::INFINITY` means no cap. Caps that sum to just under 1, or floors to just over, by at most `1e-12`, are taken as rounding and rescaled to sum to 1.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | A uniform floor is negative or not finite, or a uniform cap is NaN or below its floor. A group has no members, a floor that's negative or not finite, a cap that's NaN or below its floor, or an empty name. |
+| `InvalidAssetValue` | The same for one asset's floor or cap, naming the asset. |
+| `DimensionMismatch` | Per-asset bounds in column order don't have one value per asset. |
+| `UnknownAsset`, `DuplicateAsset` | A bound or a group names an asset that isn't in the data, or per-asset pairs name one twice. |
+| `InfeasibleBounds` | The floors sum to more than 1 or the caps to less, by more than `1e-12`. |
+| `InfeasibleGroups` | No portfolio within the bounds meets the groups. `group` names the one that can't be met on its own, or is `None` if each can but not all at once. |
+| `DuplicateConstraint` | Two named groups have the same name. |
+
+### Values per asset
+
+Expected returns, risk budgets, current weights, per-asset costs and per-asset bounds each take an `impl Into<PerAsset>`, in one of three forms:
+
+- **In column order:** a `Vec<f64>`, an array or a slice, with one value per asset, or it's `DimensionMismatch`.
+- **By asset:** pairs of an asset and its value, such as `[("A", 0.6), ("B", 0.4)]`, in any order. Every asset needs a value unless the setting says otherwise, and an asset named twice is `DuplicateAsset`.
+- **From `Weights`:** by their labels, so last period's weights can be this period's current weights.
+
+### Rebalancing settings
+
+`MinVariance` and `MeanVariance` trade from the weights you hold: see [Rebalancing](/docs/guides/rebalancing). Turnover is the total weight bought and sold, $\sum_i \lvert w_i - w_{0i} \rvert$.
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `.current_weights(w0)` | None | [Values per asset](#values-per-asset) that sum to 1 within `1e-9`. By asset, those left out are 0. On their own they change nothing. |
+| `.max_turnover(cap)` | No cap | A finite cap of at least 0 on the turnover. A cap of 0 keeps the current weights, if they're within the bounds. |
+| `.turnover_penalty(κ)` | None | A finite $\kappa \ge 0$, which adds $\kappa \lVert w - w_0 \rVert^2$ to what's minimized. |
+| `.transaction_costs(cost)`, `.transaction_costs_per_asset(costs)` | None | `MeanVariance` only. A finite cost of at least 0 per unit of weight traded, charged against the expected return: 0.001 is 10 basis points. Whichever of the two is set last applies. |
+
+A cap, a penalty and costs can be combined, and each needs current weights.
+
+| Error | When |
+| --- | --- |
+| `MissingCurrentWeights` | A cap, a penalty or costs are set without current weights. |
+| `InvalidConfig` | The current weights don't sum to 1 within `1e-9`, or the cap, the penalty or a uniform cost is negative or not finite. |
+| `InvalidAssetValue` | A current weight isn't finite, or a per-asset cost is negative or not finite. |
+| `DimensionMismatch` | There isn't one current weight, or one per-asset cost, per asset. |
+| `InfeasibleTurnover` | The cap is below the least turnover that moves the current weights into the bounds, and to the target return if there is one without costs. |
 
 ## Equal weight
 
@@ -76,7 +158,29 @@ $$
 w_i = \frac{1}{n}
 $$
 
-`EqualWeight` needs no estimates, which makes it the baseline the others have to beat.
+`EqualWeight` needs no estimates, which makes it the baseline the others have to beat. Pick it when you have no reason to trust any estimate of risk or return, or to see what a method's estimates add. It ignores everything about the assets, so don't pick it when some are far riskier than others and that matters to you.
+
+- **Options:** none. `EqualWeight` is a unit struct.
+- **Errors:** none. It can't fail.
+
+```rust
+use cutup::{CutupError, EqualWeight, Returns, Status};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[[0.01, 0.03, -0.02, 0.00], [0.02, -0.01, 0.01, 0.01]])?;
+
+    let report = data.run(&EqualWeight).report()?;
+    assert!(report.weights().iter().all(|&w| w == 0.25));
+    // A rule: there's nothing to optimize, so no objective, and nothing binds.
+    assert_eq!(report.status(), Status::Rule);
+    assert!(report.objective().is_none() && report.binding().is_empty());
+    Ok(())
+}
+```
+
+- **Report:** `Status::Rule`, with no objective, steps, residuals or binding constraints. See [Reports](/docs/reports).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs), described in [Examples](/docs/examples).
+- **Verified against:** [the closed form `1 / n`](/docs/validation#equal-weight).
 
 ## Inverse volatility and inverse variance
 
@@ -88,6 +192,38 @@ $$
 
 `InverseVolatility` and `InverseVariance` give riskier assets less and ignore correlations. Inverse volatility gives every asset the same share of the risk when the assets are uncorrelated, or when every pair of them is equally correlated, and inverse variance is the minimum variance portfolio when they're uncorrelated. The weights are always positive.
 
+Pick one for a risk-based split that can't be thrown off by a badly estimated correlation, and inverse variance for the stronger tilt away from risk. Don't pick either when the correlations matter, as with several near copies of one asset: each copy gets a full share. [`RiskParity`](#risk-parity) accounts for them.
+
+- **Options:** none. Both are unit structs, and both use the sample variances: neither takes the [covariance settings](#covariance-settings).
+
+| Error | When |
+| --- | --- |
+| `ZeroVariance` | An asset's returns have no variance. |
+
+```rust
+use cutup::{CutupError, InverseVariance, InverseVolatility, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // Uncorrelated, with volatilities in the ratio 1 : 2.
+    let data = Returns::new(&[[0.01, 0.02], [-0.01, -0.02], [0.01, -0.02], [-0.01, 0.02]])?;
+
+    let by_volatility = data.allocate(&InverseVolatility)?;
+    assert!((by_volatility[0] - 2.0 / 3.0).abs() < 1e-12);
+    let by_variance = data.allocate(&InverseVariance)?;
+    assert!((by_variance[0] - 0.8).abs() < 1e-12);
+
+    // A constant asset has no variance to divide by.
+    let flat = Returns::new(&[[0.01, 0.0], [0.02, 0.0], [0.03, 0.0]])?;
+    let error = CutupError::ZeroVariance { column: 1, asset: "1".into() };
+    assert_eq!(flat.allocate(&InverseVolatility), Err(error));
+    Ok(())
+}
+```
+
+- **Report:** `Status::Rule`, as for [equal weight](#equal-weight).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Verified against:** [`1 / σ` and `1 / σ²` in NumPy](/docs/validation#inverse-volatility-inverse-variance).
+
 ## Minimum variance
 
 $$
@@ -96,7 +232,9 @@ $$
 \mathbf{1}^\top w = 1,\;\; l \le w \le u
 $$
 
-`MinVariance` uses only the covariance. It's long-only by default, $w \ge 0$, and `.bounds(..)` sets each asset's floor and cap and the limits on [groups](/docs/guides/group-constraints) of them. There's no closed form with bounds, so the weights come from an active-set solver, which reaches the exact optimum in a finite number of steps.
+`MinVariance` uses only the covariance. Pick it for the least volatile portfolio when you don't trust any expected returns. Long-only, it usually concentrates in a few low-risk assets and holds none of the rest, so cap the weights if that's not what you want. Don't pick it for a portfolio that should earn a given return: that's [mean-variance](#mean-variance).
+
+It's long-only by default, $w \ge 0$, and `.bounds(..)` sets each asset's floor and cap and the limits on [groups](/docs/guides/group-constraints) of them. There's no closed form with bounds, so the weights come from an active-set solver, which reaches the exact optimum in a finite number of steps.
 
 With `.allow_short()` there are no bounds, and for an invertible $\Sigma$ the answer is the global minimum variance portfolio:
 
@@ -108,9 +246,81 @@ When $\Sigma$ is singular, as with no more periods than assets, many portfolios 
 
 From [current weights](/docs/guides/rebalancing) it takes a turnover cap or a turnover penalty.
 
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.bounds(bounds)` | `WeightBounds::default()`: long-only, no caps | [Weight bounds](#weight-bounds), with groups. Replaces `.allow_short()`. |
+| `.allow_short()` | Off | No argument. Removes every bound, so weights can be negative. Replaces `.bounds(..)`. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). |
+| `.current_weights(w0)`, `.max_turnover(cap)`, `.turnover_penalty(κ)` | None | The [rebalancing settings](#rebalancing-settings). Here $\kappa$ is in units of variance, so a useful value is on the scale of the assets' variances. |
+
+`.bounds(..)` and `.allow_short()` replace each other, so the last one called decides. Transaction costs are in units of return, which min variance has none of: for min variance with costs, use `MeanVariance::risk_aversion(γ)` with expected returns of 0.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig`, `InvalidAssetValue`, `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | A [covariance](#covariance-settings), [bounds](#weight-bounds) or [rebalancing](#rebalancing-settings) setting is out of range, of the wrong length, or names an asset it can't. |
+| `InfeasibleBounds`, `InfeasibleGroups`, `DuplicateConstraint` | The [bounds or their groups](#weight-bounds) can't be met, or two groups share a name. |
+| `NotSupported` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
+| `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
+| `NonFiniteCovariance` | The adjusted covariance isn't finite. |
+| `SingularCovariance` | No finite weights can be computed, or the covariance is too ill-conditioned for the weights to meet their constraints. |
+| `NotConverged` | The long-only solver stops early, which only extreme inputs should cause. |
+| `MissingCurrentWeights`, `InfeasibleTurnover` | A [rebalancing setting](#rebalancing-settings) has no current weights, or its cap can't reach the bounds. |
+
+```rust
+use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B", "C", "D", "E"])?;
+    let variance = |method: &MinVariance| -> Result<f64, CutupError> {
+        Ok(data.stats(&data.allocate(method)?)?.volatility().powi(2))
+    };
+
+    // Long-short, the least variance takes a short position in C. Long-only leaves C out.
+    let long_short = data.allocate(&MinVariance::default().allow_short())?;
+    assert!(long_short.weight("C").expect("C is an asset") < 0.0);
+    let long_only = data.allocate(&MinVariance::default())?;
+    assert!(long_only.weight("C").expect("C is an asset").abs() < 1e-12);
+
+    // Each limit costs variance: none, long-only, then no asset above 30%.
+    let capped = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.3));
+    assert!(data.allocate(&capped)?.iter().all(|&w| w <= 0.3 + 1e-12));
+    assert!(variance(&MinVariance::default().allow_short())? < variance(&MinVariance::default())?);
+    assert!(variance(&MinVariance::default())? < variance(&capped)?);
+
+    // The last of `bounds` and `allow_short` decides.
+    let replaced = MinVariance::default().allow_short().bounds(WeightBounds::uniform(0.0, 0.3));
+    assert_eq!(data.allocate(&replaced)?, data.allocate(&capped)?);
+
+    // Five caps of 10% can't sum to 1.
+    let tight = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.1));
+    assert!(matches!(data.allocate(&tight), Err(CutupError::InfeasibleBounds { .. })));
+    // A turnover cap needs current weights to measure from.
+    let no_weights = MinVariance::default().max_turnover(0.1);
+    assert_eq!(data.allocate(&no_weights), Err(CutupError::MissingCurrentWeights));
+    Ok(())
+}
+```
+
+- **Fuller pages:** [Group constraints](/docs/guides/group-constraints), [Rebalancing](/docs/guides/rebalancing) and [Rolling allocation](/docs/guides/rolling).
+- **Report:** `Status::Optimal` or `Inexact`, the variance as its objective, the active set's steps, and the simplex method's where a solve uses it, as with groups, the residuals, and each binding constraint with its [shadow price](/docs/reports/shadow-prices) in variance per unit. It warns of `TooFewPeriods` and `NotUnique`.
+- **Examples:** [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Verified against:** long-short, [the closed form in NumPy](/docs/validation#minimum-variance), minimum-norm when $\Sigma$ is singular. Long-only, with bounds and groups, [support enumeration](/docs/validation#long-only-minimum-variance-and-mean-variance), cross-checked against PyPortfolioOpt. With a turnover cap or penalty, [support enumeration with the trading terms](/docs/validation#rebalancing-turnover-and-costs).
+
 ## Mean-variance
 
-`MeanVariance` starts from one of three objectives, with no default, since a sensible risk aversion depends on the period of the returns:
+`MeanVariance` trades expected return against variance, which is Markowitz's portfolio. Pick it when you have expected returns you trust, or [views](/docs/mean-variance/black-litterman) to build them from, and want the most return for a risk, the least risk for a return, or the best trade between them. It's the method most sensitive to its expected returns: on the sample mean of a short history it bets on noise. Don't pick it without an estimate of return you'd defend.
+
+It starts from one of three objectives, with no default, since a sensible risk aversion depends on the period of the returns:
 
 - **`MeanVariance::risk_aversion(γ)`** maximizes the utility
   $$
@@ -135,6 +345,96 @@ $$
 
 `data.frontier(..)` traces the [efficient frontier](/docs/mean-variance/efficient-frontier).
 
+| Objective | Accepts |
+| --- | --- |
+| `MeanVariance::risk_aversion(γ)` | A finite $\gamma > 0$. Larger values favor lower variance, and as $\gamma$ grows the weights approach minimum variance's. |
+| `MeanVariance::target_return(ρ)` | A finite return, in the units and period of the returns. |
+| `MeanVariance::target_volatility(σ)` | A finite standard deviation of at least 0, in the units and period of the returns. |
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.expected_returns(μ)` | The sample mean of the returns | Finite [values per asset](#values-per-asset), in the units and period of the returns. |
+| `.bounds(bounds)` | `WeightBounds::default()`: long-only, no caps | [Weight bounds](#weight-bounds), with groups. Replaces `.allow_short()`. |
+| `.allow_short()` | Off | No argument. Removes every bound. Replaces `.bounds(..)`. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). |
+| `.current_weights(w0)`, `.max_turnover(cap)`, `.turnover_penalty(κ)`, `.transaction_costs(cost)`, `.transaction_costs_per_asset(costs)` | None | The [rebalancing settings](#rebalancing-settings). |
+
+How they interact:
+
+- **A target volatility takes no rebalancing settings.** Any of them with it is `NotSupported`.
+- **A target return with costs above 0 becomes a floor** on the return net of them, $\mu^\top w - \sum_i c_i \lvert w_i - w_{0i} \rvert \ge \rho$. If the least variance portfolio already nets $\rho$, that's the answer, and otherwise the net return is exactly $\rho$.
+- **The penalty's units follow the objective.** With a risk aversion $\kappa$ is in units of return. With a target return it's added to the variance, so it's in units of variance.
+- **A target volatility binds only where it can.** Long-only, a $\sigma$ at or above the volatility of the highest-return portfolio within the bounds gives that portfolio. Long-short it always binds, unless every asset has the same expected return.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The risk aversion isn't finite and positive, the target return isn't finite, or the target volatility isn't finite and at least 0. Also a [covariance](#covariance-settings), [bounds](#weight-bounds) or [rebalancing](#rebalancing-settings) setting out of range. |
+| `InvalidAssetValue` | An expected return isn't finite, or one asset's bound, current weight or cost is out of range. |
+| `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | A [value per asset](#values-per-asset) is of the wrong length, or names an asset that isn't in the data or names one twice. |
+| `InfeasibleBounds`, `InfeasibleGroups`, `DuplicateConstraint` | The [bounds or their groups](#weight-bounds) can't be met, or two groups share a name. |
+| `TargetReturnOutOfRange` | Long-only, a target return below the lowest or above the highest any portfolio within the bounds reaches. With costs, long-only or long-short, a target above the highest net return within the bounds and the cap, with `lowest` at $-\infty$. |
+| `DegenerateExpectedReturns` | Long-short, a target return when every asset has the same expected return and the target differs from it. |
+| `TargetVolatilityOutOfRange` | A target volatility below the minimum variance portfolio's, by more than `1e-12` of it. `minimum` has that volatility. |
+| `Unbounded` | Long-short, a risk aversion or a target volatility when $\Sigma$ is singular and some fully invested portfolio gains expected return without adding variance. Add shrinkage or regularization, or use more periods. |
+| `NotSupported` | A rebalancing setting with a target volatility, or Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
+| `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
+| `NonFiniteCovariance` | The adjusted covariance, or the covariance times the risk aversion, isn't finite. |
+| `SingularCovariance` | No finite weights can be computed, or the covariance is too ill-conditioned for the weights to meet their constraints. |
+| `NotConverged` | The long-only solver stops early, which only extreme inputs should cause. |
+| `MissingCurrentWeights`, `InfeasibleTurnover` | A [rebalancing setting](#rebalancing-settings) has no current weights, or its cap can't reach the bounds and the target. |
+
+```rust
+use cutup::{CutupError, MeanVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    // The least variance at an expected return of 0.3% a period.
+    let at_return = data.allocate(&MeanVariance::target_return(0.003))?;
+    assert!((data.stats(&at_return)?.expected_return() - 0.003).abs() < 1e-12);
+
+    // The most return at a volatility of 0.5% a period.
+    let at_volatility = data.allocate(&MeanVariance::target_volatility(0.005))?;
+    assert!((data.stats(&at_volatility)?.volatility() - 0.005).abs() < 1e-9);
+
+    // A higher risk aversion gives up return for a lower volatility.
+    let bold = data.stats(&data.allocate(&MeanVariance::risk_aversion(50.0))?)?;
+    let careful = data.stats(&data.allocate(&MeanVariance::risk_aversion(5000.0))?)?;
+    assert!(careful.volatility() < bold.volatility());
+    assert!(careful.expected_return() < bold.expected_return());
+
+    // Long-only, no portfolio earns more than the best asset's mean, 0.4375% a period.
+    let too_high = data.allocate(&MeanVariance::target_return(0.01));
+    assert!(matches!(
+        too_high,
+        Err(CutupError::TargetReturnOutOfRange { highest, .. }) if (highest - 0.004375).abs() < 1e-12
+    ));
+    // No portfolio is safer than the minimum variance portfolio.
+    let too_safe = data.allocate(&MeanVariance::target_volatility(0.0001));
+    assert!(matches!(too_safe, Err(CutupError::TargetVolatilityOutOfRange { .. })));
+    // A target volatility takes no rebalancing settings.
+    let capped = MeanVariance::target_volatility(0.005).current_weights([0.2; 5]).max_turnover(0.1);
+    let error = CutupError::NotSupported { setting: "max_turnover", with: "a target volatility" };
+    assert_eq!(data.allocate(&capped), Err(error));
+    Ok(())
+}
+```
+
+- **Fuller pages:** [Target volatility](/docs/mean-variance/target-volatility), [Efficient frontier](/docs/mean-variance/efficient-frontier), [Black-Litterman](/docs/mean-variance/black-litterman), [Group constraints](/docs/guides/group-constraints) and [Rebalancing](/docs/guides/rebalancing).
+- **Report:** `Status::Optimal` or `Inexact`. The objective is the utility with a risk aversion, the variance with a target return and the expected return with a target volatility, and a penalty and costs count in it. Each binding constraint has its [shadow price](/docs/reports/shadow-prices) in those units, a target return and a target volatility among them. It warns of `TooFewPeriods` and `NotUnique`.
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`black_litterman`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Verified against:** long-short, [Merton's closed forms in NumPy](/docs/validation#mean-variance). Long-only, with bounds and groups, [support enumeration](/docs/validation#long-only-minimum-variance-and-mean-variance), cross-checked against PyPortfolioOpt. A [target volatility](/docs/validation#target-volatility) against closed forms, or support enumeration with SciPy's `brentq` long-only. [Rebalancing](/docs/validation#rebalancing-turnover-and-costs) against support enumeration with the trading terms.
+
 ## Maximum Sharpe ratio
 
 $$
@@ -143,7 +443,7 @@ $$
 \mathbf{1}^\top w = 1
 $$
 
-`MaxSharpe` is the tangency portfolio, long-only by default, with a risk-free rate $r_f$ of 0 unless you set `.risk_free_rate(..)`.
+`MaxSharpe` is the tangency portfolio, long-only by default, with a risk-free rate $r_f$ of 0 unless you set `.risk_free_rate(..)`. Pick it for the most excess return per unit of risk when you'd otherwise have to choose a risk aversion or a target. Like mean-variance it leans on the expected returns, and it takes no weight bounds, groups or rebalancing settings: where you need those, use [`MeanVariance`](#mean-variance).
 
 Long-only, the ratio isn't convex in $w$, but with $y = w / (\mu - r_f\mathbf{1})^\top w$ it's the convex problem of minimizing $y^\top \Sigma y$ subject to $(\mu - r_f\mathbf{1})^\top y = 1$ and $y \ge 0$ (Cornuejols and Tütüncü, 2007), which the active-set solver solves exactly. Then $w = y / \mathbf{1}^\top y$. It needs some asset's expected return above the risk-free rate, or it returns `CutupError::NoPositiveExcessReturn`.
 
@@ -155,7 +455,74 @@ $$
 
 That's the maximum only when the risk-free rate is below the minimum variance portfolio's expected return. At or above it, the method returns `CutupError::RiskFreeRateTooHigh`.
 
-A report has the ratio as its objective and the residuals of the scaled problem. Its `binding()` lists the budget and, long-only, each asset left out at its floor, priced in the ratio.
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.risk_free_rate(r)` | 0 | A finite rate per period, in the units of the returns: a daily rate for daily returns. |
+| `.expected_returns(μ)` | The sample mean of the returns | Finite [values per asset](#values-per-asset), in the units and period of the returns. |
+| `.allow_short()` | Off | No argument. Allows short positions. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). |
+
+The rate the method needs depends on `.allow_short()`: long-only it has to be below the highest expected return, and long-short below the minimum variance portfolio's.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The risk-free rate isn't finite, or a [covariance setting](#covariance-settings) is out of range. |
+| `InvalidAssetValue` | An expected return isn't finite. |
+| `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | The expected returns are of the wrong length, or name an asset that isn't in the data or name one twice. |
+| `NoPositiveExcessReturn` | Long-only, no asset's expected return is above the risk-free rate. `highest_return` has the highest. |
+| `RiskFreeRateTooHigh` | Long-short, the risk-free rate is at or above the minimum variance portfolio's expected return, which is in `min_variance_return`. |
+| `Unbounded` | $\Sigma$ is singular and the ratio has no upper bound: some portfolio with a positive excess return has no variance. Add shrinkage or regularization, or use more periods. |
+| `NotSupported` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
+| `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
+| `NonFiniteCovariance` | The adjusted covariance isn't finite. |
+| `SingularCovariance` | The covariance can't be decomposed, or no finite weights can be computed. |
+| `NotConverged` | The long-only solver stops early, which only extreme inputs should cause. |
+
+```rust
+use cutup::{CutupError, EqualWeight, MaxSharpe, MinVariance, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+    let sharpe = |weights: &Weights| -> Result<f64, CutupError> {
+        Ok(data.stats(weights)?.sharpe_ratio(0.0).expect("the portfolio has variance"))
+    };
+
+    // No long-only portfolio has a higher ratio, and shorting can only raise it.
+    let long_only = sharpe(&data.allocate(&MaxSharpe::default())?)?;
+    assert!(long_only >= sharpe(&data.allocate(&MinVariance::default())?)?);
+    assert!(long_only >= sharpe(&data.allocate(&EqualWeight)?)?);
+    let long_short = sharpe(&data.allocate(&MaxSharpe::default().allow_short())?)?;
+    assert!(long_short >= long_only);
+
+    // A rate of 1% a period is above every asset's mean, and above the minimum variance
+    // portfolio's: each mode has its own error for it.
+    let rate = MaxSharpe::default().risk_free_rate(0.01);
+    assert!(matches!(
+        data.allocate(&rate),
+        Err(CutupError::NoPositiveExcessReturn { .. })
+    ));
+    assert!(matches!(
+        data.allocate(&rate.allow_short()),
+        Err(CutupError::RiskFreeRateTooHigh { .. })
+    ));
+    Ok(())
+}
+```
+
+- **Fuller pages:** [Black-Litterman](/docs/mean-variance/black-litterman) for its expected returns, and [the ratios' prices](/docs/reports/shadow-prices#the-ratios).
+- **Report:** `Status::Optimal` or `Inexact`, with the ratio as its objective and the residuals of the scaled problem. Its `binding()` lists the budget and, long-only, each asset left out at its floor, priced in the ratio. Long-only the steps are the active set's, and long-short it's a closed form, in no steps. It warns of `TooFewPeriods` and `NotUnique`.
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Verified against:** long-short, [the closed form in NumPy](/docs/validation#max-sharpe). Long-only, [support enumeration on the scaled problem](/docs/validation#long-only-max-sharpe), with SciPy's `linprog` deciding an unbounded ratio.
 
 ## Maximum diversification
 
@@ -167,6 +534,62 @@ $$
 
 `MaxDiversification` maximizes the diversification ratio (Choueifaty and Coignard, 2008): the weighted average volatility over the portfolio's volatility, which is at least 1, and 1 only when the held assets are perfectly correlated. It's the long-only max Sharpe problem with the volatilities in place of the excess returns, solved the same way. For uncorrelated assets it's inverse volatility weighting.
 
+Pick it to spread risk across assets that move differently, without expected returns. It can leave an asset out entirely, so pick [risk parity](#risk-parity) to hold every asset. It's long-only by definition, and it needs every long-only portfolio to have some variance, so with no more periods than assets add shrinkage.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). The volatilities are those of the adjusted covariance. |
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | A [covariance setting](#covariance-settings) is out of range. |
+| `NotSupported`, `DimensionMismatch` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings), or a given matrix of the wrong size. |
+| `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
+| `NonFiniteCovariance` | The adjusted covariance isn't finite. |
+| `SingularCovariance` | Some long-only portfolio has no variance, so the ratio has no upper bound, or no finite weights can be computed. |
+| `NotConverged` | The solver stops early, which only extreme inputs should cause. |
+
+```rust
+use cutup::{CutupError, EqualWeight, InverseVolatility, MaxDiversification, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // For uncorrelated assets it's inverse volatility weighting.
+    let apart = Returns::new(&[[0.01, 0.02], [-0.01, -0.02], [0.01, -0.02], [-0.01, 0.02]])?;
+    let weights = apart.allocate(&MaxDiversification::default())?;
+    let by_volatility = apart.allocate(&InverseVolatility)?;
+    assert!((weights[0] - by_volatility[0]).abs() < 1e-12);
+
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+    let ratio = |weights| -> Result<f64, CutupError> {
+        Ok(data.stats(&weights)?.diversification_ratio().expect("the portfolio has variance"))
+    };
+    let most = ratio(data.allocate(&MaxDiversification::default())?)?;
+    assert!(most >= ratio(data.allocate(&EqualWeight)?)? && most >= 1.0);
+
+    // Three periods of five assets leave long-only portfolios with no variance.
+    let short = Returns::new(&returns[..3])?;
+    let singular = short.allocate(&MaxDiversification::default());
+    assert_eq!(singular, Err(CutupError::SingularCovariance));
+    // Shrinkage gives every portfolio some.
+    short.allocate(&MaxDiversification::default().shrinkage(0.1))?;
+    Ok(())
+}
+```
+
+- **Report:** `Status::Optimal` or `Inexact`, the diversification ratio as its objective, the active set's steps, and the budget, at a price of zero, with each asset left out at its floor: see [the ratios' prices](/docs/reports/shadow-prices#the-ratios). It warns of `TooFewPeriods` and `NotUnique`.
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Verified against:** [the same support enumeration as long-only max Sharpe](/docs/validation#max-diversification), with the volatilities in place of the excess returns.
+
 ## Risk parity
 
 $$
@@ -176,6 +599,8 @@ $$
 
 `RiskParity` gives long-only weights where asset $i$ contributes the share $b_i$ of the portfolio's variance: the same share each by default, or your own with `.risk_budgets(..)`. Unlike inverse volatility, it accounts for every correlation.
 
+Pick it to hold every asset with a stated share of the risk, without expected returns. Every weight is positive, so don't pick it to leave assets out, and it takes no weight bounds. It needs every long-only portfolio to have some variance, so with no more periods than assets add shrinkage, or use [`Hrp`](#hierarchical-risk-parity).
+
 The weights are the unique solution, found by minimizing
 
 $$
@@ -183,6 +608,68 @@ $$
 $$
 
 over $y > 0$ with Newton's method and a backtracking line search (Spinu, 2013), then scaling $y$ to sum to 1. A report's status is `Converged`: the weights are where the iteration stopped, with one residual, how far another step would have moved any weight.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.risk_budgets(b)` | The same share for every asset | Positive, finite [values per asset](#values-per-asset). Only their ratios matter, so they needn't sum to 1. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). |
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | A [covariance setting](#covariance-settings) is out of range. |
+| `InvalidAssetValue` | A risk budget isn't positive and finite. |
+| `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | The risk budgets don't have one value per asset, or name an asset that isn't in the data or name one twice. |
+| `NotSupported` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
+| `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
+| `SingularCovariance` | Some long-only portfolio has no variance. Shrinkage or regularization removes it. |
+| `NotConverged` | The solver stops early, which takes risk budgets more than about $10^{14}$ apart. |
+
+```rust
+use cutup::{CutupError, Returns, RiskParity, Status};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    // Every asset contributes a fifth of the variance.
+    let report = data.run(&RiskParity::default()).report()?;
+    assert_eq!(report.status(), Status::Converged);
+    let stats = data.stats(report.weights())?;
+    let shares = stats.risk_contributions().expect("the portfolio has variance");
+    assert!(shares.iter().all(|share| (share - 0.2).abs() < 1e-9));
+
+    // Budgets of 1, 1, 2, 2 and 4 give shares of a tenth, a tenth, a fifth, a fifth and
+    // two fifths.
+    let budgets = [1.0, 1.0, 2.0, 2.0, 4.0];
+    let weights = data.allocate(&RiskParity::default().risk_budgets(budgets))?;
+    let stats = data.stats(&weights)?;
+    let shares = stats.risk_contributions().expect("the portfolio has variance");
+    for (share, budget) in shares.iter().zip(budgets) {
+        assert!((share - budget / 10.0).abs() < 1e-9);
+    }
+
+    // A budget has to be positive.
+    let zero = RiskParity::default().risk_budgets([1.0, 1.0, 0.0, 2.0, 4.0]);
+    assert!(matches!(
+        data.allocate(&zero),
+        Err(CutupError::InvalidAssetValue { field: "risk_budgets", column: 2, .. })
+    ));
+    Ok(())
+}
+```
+
+- **Report:** `Status::Converged`, with Newton's iterations and one residual, in `stationarity`. It has no objective and nothing binds. It warns of `TooFewPeriods`.
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Verified against:** [cyclical coordinate descent](/docs/validation#risk-parity) run to convergence, with equal and custom budgets.
 
 ## Hierarchical risk parity
 
@@ -196,6 +683,61 @@ over $y > 0$ with Newton's method and a backtracking line search (Spinu, 2013), 
 
 It never inverts the covariance matrix, so it works when $\Sigma$ is singular, and the weights are never negative. Results match PyPortfolioOpt's `HRPOpt` up to rounding.
 
+Pick it when the history is short or the covariance is near singular, where the methods that solve a program fail or lean on noise. It optimizes nothing, so don't pick it for the least variance or for exact risk shares, and its result can depend on the order of the columns, since the list is split at its midpoint: [`Herc`](#hierarchical-equal-risk-contribution) splits at the tree's branches.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.linkage(linkage)` | `Linkage::Single` | `Linkage::Single`, `Complete`, `Average` or `Ward`: how the distance between two clusters is measured. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). They adjust the variances that split the weight, not the correlations the hierarchy is built on, so `cluster_order` doesn't change. A shrinkage of 1 gives equal weights. |
+
+`hrp.cluster_order(&data)` isn't a setting: it returns the order the method puts the assets in, as column indices, each exactly once.
+
+| Error | When |
+| --- | --- |
+| `ZeroVariance` | An asset's returns have no variance, even with shrinkage or regularization: a constant asset has no correlation to cluster on. |
+| `InvalidConfig` | A [covariance setting](#covariance-settings) is out of range. |
+| `NotSupported`, `DimensionMismatch` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings), or a given matrix of the wrong size. |
+| `NonFiniteCovariance` | A variance is below about `1e-292`, too small to compute correlations from accurately. |
+
+```rust
+use cutup::{CutupError, Hrp, Linkage, Returns, RiskParity};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    // The order the assets are bisected in, by column.
+    assert_eq!(Hrp::default().cluster_order(&data)?, [1, 3, 0, 2, 4]);
+    let weights = data.allocate(&Hrp::default().linkage(Linkage::Ward))?;
+    assert!(weights.iter().all(|&w| w >= 0.0));
+
+    // Full shrinkage leaves every variance equal, which gives equal weights.
+    let shrunk = data.allocate(&Hrp::default().shrinkage(1.0))?;
+    assert!(shrunk.iter().all(|&w| (w - 0.2).abs() < 1e-12));
+
+    // With three periods of five assets, risk parity has no solution, and HRP still has
+    // weights.
+    let short = Returns::new(&returns[..3])?;
+    let singular = short.allocate(&RiskParity::default());
+    assert_eq!(singular, Err(CutupError::SingularCovariance));
+    assert!((short.allocate(&Hrp::default())?.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    Ok(())
+}
+```
+
+- **Report:** `Status::Rule`, as for [equal weight](#equal-weight): nothing is optimized, so there's no objective and nothing binds.
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), with single and Ward linkage.
+- **Verified against:** [PyPortfolioOpt's `HRPOpt`](/docs/validation#hrp), for each linkage, and riskfolio-lib [with shrinkage or regularization](/docs/validation#hrp-and-herc-covariance).
+
 ## Hierarchical equal risk contribution
 
 `Herc` (Raffinot, 2018) clusters the same way, then:
@@ -205,6 +747,59 @@ It never inverts the covariance matrix, so it works when $\Sigma$ is singular, a
 3. **Shares within clusters** by inverse variance.
 
 Unlike HRP, it splits where the tree branches, not at the midpoint of the ordered list, so similar assets are never separated and the result doesn't depend on the order of the columns. Results match riskfolio-lib's `HCPortfolio` up to rounding.
+
+Pick it over HRP when the assets fall into clear groups, or when the order of the columns shouldn't matter. Like HRP it optimizes nothing and takes no weight bounds. Both properties hold except where merges tie in distance at the cut, as with duplicated assets: tied merges are taken in the order the clustering found them, which depends on the columns' order.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.linkage(linkage)` | `Linkage::Single` | `Linkage::Single`, `Complete`, `Average` or `Ward`. |
+| `.clusters(k)` | Not set: the gap statistic chooses | A number of clusters from 1 to the number of assets. With 1, the weights are inverse variance's. |
+| `.max_clusters(m)` | 10 | The most clusters the gap statistic may choose, at least 1. It also never chooses more than $\sqrt{n}$ for $n$ assets. Not used when `.clusters(..)` is set. |
+| `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)`, `.covariance(config)` | The sample covariance | The [covariance settings](#covariance-settings). They adjust the clusters' risks and the split within them, not the hierarchy, the cut or the number of clusters chosen. |
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The number of clusters is 0 or more than the number of assets, or it isn't set and the most clusters is 0. Also a [covariance setting](#covariance-settings) out of range. |
+| `ZeroVariance` | An asset's returns have no variance, even with shrinkage or regularization. |
+| `NotSupported`, `DimensionMismatch` | Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings), or a given matrix of the wrong size. |
+| `NonFiniteCovariance` | A variance is below about `1e-292`, too small to compute correlations from accurately. |
+
+```rust
+use cutup::{CutupError, Herc, InverseVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    let weights = data.allocate(&Herc::default())?;
+    assert!(weights.iter().all(|&w| w >= 0.0));
+
+    // One cluster leaves only the split within it, by inverse variance.
+    let one = data.allocate(&Herc::default().clusters(1))?;
+    let by_variance = data.allocate(&InverseVariance)?;
+    for (w, v) in one.iter().zip(&by_variance) {
+        assert!((w - v).abs() < 1e-12);
+    }
+
+    // Five assets make at most five clusters.
+    let six = data.allocate(&Herc::default().clusters(6));
+    assert_eq!(six, Err(CutupError::InvalidConfig { field: "clusters", value: 6.0 }));
+    Ok(())
+}
+```
+
+- **Report:** `Status::Rule`, as for [equal weight](#equal-weight).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), with single and Ward linkage.
+- **Verified against:** [riskfolio-lib's `HCPortfolio`](/docs/validation#herc), for each linkage and for fixed numbers of clusters, and [with shrinkage or regularization](/docs/validation#hrp-and-herc-covariance).
 
 ## Minimum CVaR
 
@@ -216,6 +811,69 @@ $$
 
 subject to $\mathbf{1}^\top w = 1$, the bounds and groups, and a target return if you set `.target_return(..)`. It's a linear program, solved exactly by a built-in simplex solver. It looks only at the losses, not at a covariance, so it spreads weight differently when returns are skewed or fat-tailed, and it needs enough periods for a tail worth averaging: at 95%, at least 20.
 
+Pick it when rare, large losses matter more than the day-to-day spread, as for an asset that earns steadily and now and then loses a lot at once. Don't pick it on a short history: when $(1 - \beta)T$ is under one period, CVaR is the single worst loss. It's long-only, and it takes no covariance settings.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.confidence(β)` | 0.95 | A confidence strictly between 0 and 1. CVaR averages the worst $1 - \beta$ of the periods. |
+| `.bounds(bounds)` | `WeightBounds::default()`: long-only, no caps | [Weight bounds](#weight-bounds), with groups. There's no `.allow_short()`. |
+| `.target_return(ρ)` | None | A finite expected portfolio return. It's by the sample mean of the returns: the method takes no expected returns of your own. |
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The confidence isn't strictly between 0 and 1, the target return isn't finite, or a uniform bound or a group's limit is out of range. |
+| `InvalidAssetValue`, `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | One asset's [bound](#weight-bounds) is out of range, per-asset bounds are of the wrong length, or a setting names an asset that isn't in the data or names one twice. |
+| `InfeasibleBounds`, `InfeasibleGroups`, `DuplicateConstraint` | The [bounds or their groups](#weight-bounds) can't be met, or two groups share a name. |
+| `TargetReturnOutOfRange` | No portfolio within the bounds and groups has the target return. |
+| `NotConverged` | The linear program stops early, which only extreme inputs should cause. |
+
+```rust
+use cutup::{CutupError, MinCvar, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+
+    // Eight periods are too few for a tail of 5%, so this averages the worst 25%: two.
+    let method = MinCvar::default().confidence(0.75);
+    let report = data.run(&method).report()?;
+    let cvar = data.cvar(report.weights(), 0.75)?;
+    // The report's objective is the weights' CVaR.
+    let objective = report.objective().expect("min CVaR has an objective").value();
+    assert!((objective - cvar).abs() < 1e-12);
+    // No asset alone does better.
+    for asset in 0..5 {
+        let mut alone = vec![0.0; 5];
+        alone[asset] = 1.0;
+        assert!(cvar <= data.cvar(&alone.into(), 0.75)? + 1e-12);
+    }
+
+    // A target return costs CVaR, or leaves it where it was.
+    let targeted = data.allocate(&method.clone().target_return(0.002))?;
+    assert!(data.cvar(&targeted, 0.75)? >= cvar - 1e-12);
+
+    // A confidence of 1 leaves no tail.
+    let certain = data.allocate(&MinCvar::default().confidence(1.0));
+    assert_eq!(certain, Err(CutupError::InvalidConfig { field: "confidence", value: 1.0 }));
+    Ok(())
+}
+```
+
+`data.cvar(&weights, β)` measures any portfolio's CVaR, and [`data.stats(&weights)`](/docs/guides/statistics) has it beside the other statistics.
+
+- **Report:** `Status::Optimal` or `Inexact`, the weights' CVaR as its objective, the simplex method's pivots, and the budget, a target return, and each group and bound that binds with its [shadow price](/docs/reports/shadow-prices) in CVaR per unit. It has no warnings: it estimates no covariance.
+- **Examples:** [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Verified against:** [SciPy's `linprog` (HiGHS) on the primal program](/docs/validation#min-cvar), where cutup solves the dual, cross-checked against PyPortfolioOpt and riskfolio-lib. The optimum needn't be unique, so the check compares CVaR, not weights.
+
 ## Minimum MAD
 
 `MinMad` minimizes the mean absolute deviation of the portfolio's return around its mean (Konno and Yamazaki, 1991):
@@ -226,12 +884,172 @@ $$
 
 or, with `.downside(τ)`, the mean shortfall below a threshold, $\frac{1}{T}\sum_t \max(\tau - r_t^\top w,\, 0)$. It's mean-variance without the squares, so a few large deviations count for less, and it's a linear program like min CVaR. See [Mean absolute deviation](/docs/risk-measures/mean-absolute-deviation).
 
+Pick it for a measure of spread that outliers don't dominate, or with `.downside(τ)` to count only the periods that fall short of a return you need. Without a threshold it counts gains and losses alike, as variance does, so don't pick it for tail risk: that's [min CVaR](#minimum-cvar). It's long-only, and it takes no covariance settings.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.downside(τ)` | Off: the deviation either side of the mean | A finite threshold, a minimum acceptable return per period. Only returns below it count, by how far below. |
+| `.bounds(bounds)` | `WeightBounds::default()`: long-only, no caps | [Weight bounds](#weight-bounds), with groups. There's no `.allow_short()`. |
+| `.target_return(ρ)` | None | A finite expected portfolio return, by the sample mean of the returns. |
+
+The threshold is fixed. It isn't the portfolio's own mean: below that, the shortfalls are half the MAD, and the weights would be the same as without `.downside(..)`.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The threshold or the target return isn't finite, or a uniform bound or a group's limit is out of range. |
+| `InvalidAssetValue`, `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | One asset's [bound](#weight-bounds) is out of range, per-asset bounds are of the wrong length, or a setting names an asset that isn't in the data or names one twice. |
+| `InfeasibleBounds`, `InfeasibleGroups`, `DuplicateConstraint` | The [bounds or their groups](#weight-bounds) can't be met, or two groups share a name. |
+| `TargetReturnOutOfRange` | No portfolio within the bounds and groups has the target return. |
+| `NotConverged` | The linear program stops early, which only extreme inputs should cause. |
+
+```rust
+use cutup::{CutupError, EqualWeight, MinMad, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    let data = Returns::new(&returns)?;
+    let equal = data.allocate(&EqualWeight)?;
+
+    // The least deviation either side of the mean.
+    let weights = data.allocate(&MinMad::default())?;
+    assert!(data.mad(&weights)? <= data.mad(&equal)?);
+
+    // The least shortfall below a return of 0: only losses count.
+    let weights = data.allocate(&MinMad::default().downside(0.0))?;
+    assert!(data.downside_mad(&weights, 0.0)? <= data.downside_mad(&equal, 0.0)?);
+
+    // A threshold has to be a number.
+    let unset = data.allocate(&MinMad::default().downside(f64::NAN));
+    assert!(matches!(unset, Err(CutupError::InvalidConfig { field: "threshold", .. })));
+    Ok(())
+}
+```
+
+- **Fuller page:** [Mean absolute deviation](/docs/risk-measures/mean-absolute-deviation).
+- **Report:** `Status::Optimal` or `Inexact`, the weights' MAD as its objective, or with `.downside(..)` their mean shortfall, the simplex method's pivots, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in that per unit. It has no warnings.
+- **Examples:** [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) and [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Verified against:** [SciPy's `linprog` (HiGHS) on the primal program](/docs/validation#min-mad), cross-checked against riskfolio-lib. The check compares the MAD or the shortfall, not weights.
+
 ## Minimum CDaR
 
 A drawdown is how far the running sum of the portfolio's returns is below its highest so far. `MinCdar` minimizes the conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of the worst $1 - \beta$ of the drawdowns, and near $\beta = 1$ the maximum drawdown. Unlike every other method here, it depends on the order of the periods.
 
 The full linear program has a variable per period, so it's solved by cutting planes on the simplex solver, which stays fast however many periods there are. See [Drawdown risk](/docs/risk-measures/drawdown).
 
+Pick it when what matters is how far the total falls behind its best, as for a budget whose results come in streaks. The rows have to be in time order, and the returns are summed, not compounded, so don't pick it for returns in no particular order, or for returns so large that compounding matters. It's long-only, and it takes no covariance settings.
+
+| Option | Default | Accepts |
+| --- | --- | --- |
+| `.confidence(β)` | 0.95 | A confidence strictly between 0 and 1. CDaR averages the worst $1 - \beta$ of the drawdowns, and when that's under one drawdown it's the maximum drawdown. |
+| `.bounds(bounds)` | `WeightBounds::default()`: long-only, no caps | [Weight bounds](#weight-bounds), with groups. There's no `.allow_short()`. |
+| `.target_return(ρ)` | None | A finite expected portfolio return, by the sample mean of the returns. |
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The confidence isn't strictly between 0 and 1, the target return isn't finite, or a uniform bound or a group's limit is out of range. |
+| `InvalidAssetValue`, `DimensionMismatch`, `UnknownAsset`, `DuplicateAsset` | One asset's [bound](#weight-bounds) is out of range, per-asset bounds are of the wrong length, or a setting names an asset that isn't in the data or names one twice. |
+| `InfeasibleBounds`, `InfeasibleGroups`, `DuplicateConstraint` | The [bounds or their groups](#weight-bounds) can't be met, or two groups share a name. |
+| `TargetReturnOutOfRange` | No portfolio within the bounds and groups has the target return. |
+| `NotConverged` | A linear program stops early, or the cuts don't meet the optimum within 1,000 rounds, which only extreme inputs should cause. |
+
+```rust
+use cutup::{CutupError, MinCdar, MinVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // Two assets with the same eight returns, five gains of 1% and three losses of 1%, in
+    // another order: the first loses three periods in a row, and the second never two.
+    let (up, down) = (0.01, -0.01);
+    let returns = [
+        [up, up],
+        [up, down],
+        [up, up],
+        [down, down],
+        [down, up],
+        [down, down],
+        [up, up],
+        [up, up],
+    ];
+    let data = Returns::new(&returns)?.labeled(["streaky", "choppy"])?;
+    let alone = |asset: usize| {
+        let mut weights = vec![0.0; 2];
+        weights[asset] = 1.0;
+        data.stats(&weights.into())
+    };
+    let (streaky, choppy) = (alone(0)?, alone(1)?);
+
+    // Their spread is the same, so min variance splits evenly between them.
+    assert!((streaky.volatility() - choppy.volatility()).abs() < 1e-15);
+    assert!((streaky.mad() - choppy.mad()).abs() < 1e-15);
+    let even = data.allocate(&MinVariance::default())?;
+    assert!((even[0] - 0.5).abs() < 1e-9);
+
+    // Their drawdowns aren't: the streak falls 3% behind its best, and the other 1%.
+    assert!((streaky.max_drawdown() - 0.03).abs() < 1e-12);
+    assert!((choppy.max_drawdown() - 0.01).abs() < 1e-12);
+
+    // So min CDaR, over the worst half of the drawdowns, holds only the second.
+    let weights = data.allocate(&MinCdar::default().confidence(0.5))?;
+    assert!((weights.weight("choppy").expect("choppy is an asset") - 1.0).abs() < 1e-9);
+    assert!(data.cdar(&weights, 0.5)? < data.cdar(&even, 0.5)?);
+    Ok(())
+}
+```
+
+`data.cdar(&weights, β)` measures any portfolio's CDaR, and [`data.stats(&weights)`](/docs/guides/statistics) has it with the maximum and the average drawdown.
+
+- **Fuller page:** [Drawdown risk](/docs/risk-measures/drawdown).
+- **Report:** `Status::Optimal` or `Inexact`, by its last round of cuts: the weights' CDaR as its objective, the simplex method's pivots over every round, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in CDaR per unit. It has no warnings.
+- **Examples:** [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) and [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Verified against:** [SciPy's `linprog` (HiGHS) on the full program](/docs/validation#min-cdar), where cutup solves by cutting planes, cross-checked against riskfolio-lib. The check compares CDaR, not weights.
+
 ## A method of your own
 
 Any type that implements the `Allocation` trait works with `allocate`, `run` and [rolling windows](/docs/guides/rolling). Its report says `Status::Uncertified` unless it implements `Allocation::solve` too.
+
+Return one weight per asset, in column order, summing to 1. `Returns::allocate` labels the weights and checks them:
+
+| Error | When |
+| --- | --- |
+| `DimensionMismatch` | The method doesn't return one weight per asset. |
+| `NonFiniteWeight` | The method returns a weight that's NaN or infinite. |
+| Any other | Whatever the method itself returns. |
+
+```rust
+use cutup::{Allocation, CutupError, Returns, Status, Weights};
+
+/// Everything in one asset, by column.
+struct AllIn(usize);
+
+impl Allocation for AllIn {
+    fn allocate(&self, data: &Returns) -> Result<Weights, CutupError> {
+        let n = data.labels().len();
+        if self.0 >= n {
+            return Err(CutupError::InvalidConfig { field: "column", value: self.0 as f64 });
+        }
+        let weights: Vec<f64> = (0..n).map(|i| if i == self.0 { 1.0 } else { 0.0 }).collect();
+        Ok(Weights::from(weights))
+    }
+}
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[[0.01, 0.03], [0.02, 0.01]])?.labeled(["A", "B"])?;
+
+    // Through `Returns::allocate`, the weights carry the data's labels.
+    let weights = data.allocate(&AllIn(1))?;
+    assert_eq!(weights.as_slice(), &[0.0, 1.0]);
+    assert_eq!(weights.labels(), ["A", "B"]);
+
+    // The crate can't check a method of your own, and its report says so.
+    assert_eq!(data.run(&AllIn(1)).report()?.status(), Status::Uncertified);
+    Ok(())
+}
+```
