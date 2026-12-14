@@ -1,12 +1,66 @@
 ---
 title: Target volatility
-description: The most expected return at a volatility you choose.
+description: The most expected return at a volatility you choose, with its options, its errors and a worked case.
 ---
 
-`MeanVariance::target_volatility(σ)` gives the highest expected return at a volatility of at most `σ`, the efficient frontier portfolio at that risk, like PyPortfolioOpt's `efficient_risk`. `σ` is a standard deviation per period, in the units of the returns. Below the minimum variance portfolio's volatility no portfolio is that safe, and it returns `CutupError::TargetVolatilityOutOfRange` with that minimum. Long-only, from the volatility of the highest-return portfolio within the bounds up, the limit doesn't bind and that portfolio is returned.
+`MeanVariance::target_volatility(σ)` gives the portfolio with the highest expected return among those whose volatility is at most `σ`. It's the [efficient frontier](/docs/mean-variance/efficient-frontier)'s portfolio at that risk, like PyPortfolioOpt's `efficient_risk`.
+
+## When to use it
+
+- **Pick it when the risk is what you're given:** a volatility the portfolio mustn't exceed, with the return left to the optimizer.
+- **Pick `MeanVariance::target_return` when the return is what you're given,** and the least variance at it is what you want. The two trace the same frontier from either axis. See [Methods](/docs/methods#mean-variance).
+- **Pick `MeanVariance::risk_aversion` to rebalance.** A target volatility takes no turnover cap, turnover penalty or transaction costs. See [Rebalancing](/docs/guides/rebalancing).
+- **Pick `MinVariance` when you don't trust any expected returns.** A target volatility leans on them as much as any mean-variance objective does. With every expected return the same, it has nothing to choose by.
+- **Pick `MaxSharpe` for the best return per unit of risk** rather than the most return at one level of it.
+
+## The problem
+
+With $\mu$ the expected returns, $\Sigma$ the covariance and $l$ and $u$ the bounds:
+
+$$
+\max_w \; \mu^\top w
+\quad\text{subject to}\quad
+w^\top \Sigma w \le \sigma^2,\;\;
+\mathbf{1}^\top w = 1,\;\;
+l \le w \le u
+$$
+
+`σ` is a standard deviation per period, in the units of the returns. What it does depends on where it falls:
+
+- **Below the minimum variance portfolio's volatility,** no portfolio within the bounds is that safe, and the method returns `CutupError::TargetVolatilityOutOfRange` with that minimum. A `σ` below it by no more than `1e-12` of it counts as at it.
+- **From there up to the volatility of the highest-return portfolio within the bounds,** the limit binds: the weights' volatility is `σ`.
+- **Above that,** long-only, the limit doesn't bind, and the highest-return portfolio is returned at its own, lower volatility.
+- **Long-short,** the expected return grows without limit with the volatility, so the limit always binds. The one exception is every asset having the same expected return, where the minimum variance portfolio is returned.
+
+Long-short, the answer is exact: the minimum variance portfolio plus a multiple of the direction that adds expected return with the least variance. Long-only, the target return on the frontier is found by bisection until both ends hold the same assets at their bounds, and between them the variance is a quadratic, solved exactly.
+
+## Options
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `MeanVariance::target_volatility(σ)` | None: it's where you start | A finite `σ` of 0 or more |
+| `.expected_returns(μ)` | The sample mean of the returns | One finite value per asset, in column order or by [label](/docs/guides/labels) |
+| `.bounds(bounds)` | Long-only with no caps | A `WeightBounds`: a floor of 0 or more and a cap per asset, and limits on [groups](/docs/guides/group-constraints) |
+| `.allow_short()` | Off | Nothing: it removes every bound |
+| `.covariance(config)` | The sample covariance | A `CovarianceConfig`, such as an [exponentially weighted](/docs/estimators/exponentially-weighted-covariance) one or [your own](/docs/estimators/own-covariance) |
+| `.shrinkage(λ)` | None | An intensity from 0 to 1 |
+| `.ledoit_wolf(target)` | None | `ShrinkageTarget::ConstantVariance` or `ShrinkageTarget::ConstantCorrelation`: see [Ledoit-Wolf](/docs/estimators/ledoit-wolf) |
+| `.regularization(ε)` | None | A finite `ε` of 0 or more, added to every variance |
+
+How they interact:
+
+- **`.bounds(..)` and `.allow_short()` replace each other.** The last one called wins.
+- **`.shrinkage(..)` and `.ledoit_wolf(..)` replace each other.** Regularization applies on top of either.
+- **`.covariance(config)` replaces every covariance setting made before it.** The three setters after it change the config it gave.
+- **Expected returns and `σ` are in the units and period of the returns.** Daily returns want a daily volatility.
+- **The rebalancing setters aren't supported.** `.max_turnover(..)`, `.turnover_penalty(..)`, `.transaction_costs(..)` and `.transaction_costs_per_asset(..)` each return `CutupError::NotSupported`. `.current_weights(..)` alone is checked and changes nothing.
+
+## A worked case
+
+Three assets over five periods, with expected returns of your own, at most 60% in any asset, and a volatility of at most 0.003 a period:
 
 ```rust
-use cutup::{CutupError, MeanVariance, Returns, WeightBounds};
+use cutup::{Constraint, CutupError, MeanVariance, Objective, Returns, WeightBounds, Weights};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
@@ -17,12 +71,97 @@ fn main() -> Result<(), CutupError> {
         [-0.003,  0.006,  0.001],
     ];
     let data = Returns::new(&returns)?;
-    let method = MeanVariance::target_volatility(0.006)
-        .expected_returns([0.004, 0.006, 0.002])
-        .bounds(WeightBounds::uniform(0.0, 0.6));
-    let weights = data.allocate(&method)?;
-    let stats = data.stats(&weights)?;
-    println!("{:.4} at a volatility of {:.4}", stats.expected_return(), stats.volatility());
+    let expected = [0.004, 0.006, 0.002];
+    let at = |sigma: f64| {
+        MeanVariance::target_volatility(sigma)
+            .expected_returns(expected)
+            .bounds(WeightBounds::uniform(0.0, 0.6))
+    };
+    // The expected return under `expected`, which `data.stats` doesn't use.
+    let expected_return =
+        |weights: &[f64]| -> f64 { weights.iter().zip(expected).map(|(w, m)| w * m).sum() };
+
+    let report = data.run(&at(0.003)).report()?;
+    let weights = report.weights();
+
+    // The limit binds: the volatility is the target.
+    assert!((data.stats(weights)?.volatility() - 0.003).abs() < 1e-12);
+    // 58.87% in asset 0, 41.13% in asset 1 and nothing in asset 2.
+    assert!((weights[0] - 0.5887).abs() < 5e-5);
+    assert!((weights[1] - 0.4113).abs() < 5e-5);
+    assert!(weights[2].abs() < 1e-12);
+    // Any less of asset 0 for asset 1 returns more, and is past the target.
+    let past = Weights::from(vec![0.58, 0.42, 0.0]);
+    assert!(data.stats(&past)?.volatility() > 0.003);
+    // The report's objective is the expected return, 0.004823.
+    let reached = expected_return(weights.as_slice());
+    assert!((reached - 0.004823).abs() < 5e-7);
+    assert!(matches!(
+        report.objective(),
+        Some(Objective::ExpectedReturn(value)) if (value - reached).abs() < 1e-15
+    ));
+
+    // A unit more of volatility is worth 0.1712 of return here, and asset 2's floor 0.0017.
+    let price = report.shadow_price(&Constraint::TargetVolatility).expect("the limit binds");
+    assert!((price - 0.1712).abs() < 5e-5);
+    let floor = report.shadow_price(&Constraint::lower("2")).expect("asset 2 is at its floor");
+    assert!((floor - 0.0017).abs() < 5e-5);
+    // The price is a slope: a target of 0.0031 adds a little less than 0.0001 times it.
+    let looser = data.allocate(&at(0.0031))?;
+    let gain = expected_return(looser.as_slice()) - reached;
+    assert!(gain <= price * 0.0001 && gain > 0.95 * price * 0.0001);
+
+    // Above the highest-return portfolio's volatility, 0.005853, the limit doesn't bind.
+    let report = data.run(&at(0.006)).report()?;
+    let top = report.weights();
+    assert!((top[0] - 0.4).abs() < 1e-12 && (top[1] - 0.6).abs() < 1e-12);
+    assert!((data.stats(top)?.volatility() - 0.005853).abs() < 5e-7);
+    assert!((expected_return(top.as_slice()) - 0.0052).abs() < 1e-12);
+    assert!(report.shadow_price(&Constraint::TargetVolatility).is_none());
+
+    // Below the minimum variance portfolio's, 0.000732, nothing is that safe.
+    match data.allocate(&at(0.0005)) {
+        Err(CutupError::TargetVolatilityOutOfRange { target_volatility, minimum }) => {
+            assert_eq!(target_volatility, 0.0005);
+            assert!((minimum - 0.000732).abs() < 5e-7);
+        }
+        other => panic!("expected TargetVolatilityOutOfRange, got {other:?}"),
+    }
     Ok(())
 }
 ```
+
+Why the numbers come out as they do:
+
+- **The weights are 58.87% in asset 0, 41.13% in asset 1 and nothing in asset 2.** Asset 2 has the lowest expected return, 0.002, and at this much risk it isn't worth holding, so its floor of 0 binds. With it out, the weights are $(a,\, 1 - a,\, 0)$ and the expected return is $0.006 - 0.002a$, which rises as $a$ falls. The variance on that line is a quadratic in $a$, and $a = 0.5887$ is the least $a$ whose volatility is still within 0.003.
+- **The expected return is 0.004823:** $0.5887 \times 0.004 + 0.4113 \times 0.006$.
+- **Between 0.000732 and 0.005853 the limit binds.** The first is the volatility of the minimum variance portfolio within the caps. The second is that of the highest-return portfolio within them: 60% in asset 1, which has the highest expected return, and the other 40% in asset 0, the next highest, for $0.6 \times 0.006 + 0.4 \times 0.004 = 0.0052$. A target of 0.006 is above it, so that portfolio comes back as it is.
+- **`data.stats` measures by the sample mean,** not by expected returns you set. Read the expected return under your own from the report's objective, or compute $\mu^\top w$ as the snippet does.
+
+## Its report
+
+`data.run(&method).report()` gives a [report](/docs/reports) with:
+
+- **`objective()`:** `Objective::ExpectedReturn`, the expected return the weights reach under the method's expected returns.
+- **`binding()`:** the budget, `Constraint::TargetVolatility` where the limit binds, and each bound and group that binds, each with its [shadow price](/docs/reports/shadow-prices) in expected return. The target's price is the return a unit more of volatility adds, 0.1712 above.
+- **`status()` and `kkt()`:** as for the other mean-variance objectives. The weights are certified as an optimum of the utility $\mu^\top w - \frac{\gamma}{2} w^\top \Sigma w$ at the risk aversion $\gamma$ that the target is worth.
+
+Two cases list less. Short of the target, the weights are the most return the bounds allow, and the target isn't listed. At the minimum variance portfolio's volatility one portfolio is left, and nothing has a price.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `TargetVolatilityOutOfRange` | `σ` is below the minimum variance portfolio's volatility within the bounds, by more than `1e-12` of it. Its `minimum` is that volatility. So is a `σ` of 0, whenever the minimum variance portfolio has any variance. |
+| `InvalidConfig` | `σ` is negative or not finite, the shrinkage is outside 0 to 1, the regularization is negative or not finite, a uniform bound or a group's limit is invalid, or current weights don't sum to 1 within `1e-9`. Its `field` names the setting. |
+| `NotSupported` | A turnover cap, a turnover penalty or transaction costs are set, or Ledoit-Wolf shrinkage is set on a covariance that isn't the sample one. |
+| `InvalidAssetValue` | An expected return isn't finite, an asset's floor is negative or not finite, or its cap is below its floor or NaN. |
+| `DimensionMismatch` | The expected returns, or per-asset bounds, don't have one value per asset. |
+| `UnknownAsset`, `DuplicateAsset` | A setting names an asset that isn't in the data, or names one twice. |
+| `InfeasibleBounds` | The floors sum to more than 1 or the caps to less, by more than `1e-12`. |
+| `InfeasibleGroups` | No portfolio within the bounds meets every group. |
+| `DuplicateConstraint` | Two named groups share a name. |
+| `Unbounded` | Long-short, the covariance is singular and some fully invested portfolio gains expected return without adding variance. Add shrinkage or regularization. |
+| `ZeroVariance` | An asset's returns are constant, and neither shrinkage nor regularization gives it a variance. |
+| `NonFiniteCovariance`, `SingularCovariance` | The adjusted covariance isn't finite, or no finite weights can be computed from it. |
+| `NotConverged` | The long-only solver stopped early, which only extreme inputs should cause. |
