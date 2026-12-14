@@ -1,81 +1,313 @@
 ---
 title: JSON with serde
-description: Read and write weights, settings, methods and reports as JSON.
+description: Read methods and settings from JSON, write weights and reports to it, and know what each key means.
 ---
 
-With the `serde` feature, these all serialize and deserialize:
-- `Weights`, `Asset` and `PerAsset`;
-- `WeightBounds` and `CovarianceConfig`;
-- `Constraint` and `Side`;
-- a `Report` and its parts;
-- every method, plus `BlackLitterman` and `View`;
-- `FrontierPoint`.
+With the `serde` feature, cutup's methods, settings, weights and reports read and write through [serde](https://serde.rs), so a method can arrive as JSON from a request or a config file and its weights and report can go back the same way.
 
-`CutupError` and rolling windows serialize, but don't deserialize. The format follows the API rather than cutup's internals: **each method or config is an object whose keys are its builders**, each with its argument. A builder without one, such as `allow_short` or `semicovariance`, takes `true`.
+Reach for it when the settings are chosen outside your Rust code: by a frontend, a job's config or another service. When they're fixed in code, the builders are shorter and checked by the compiler. For TypeScript types that match this JSON, turn on the `ts-rs` feature too: see [Get started](/docs/get-started).
+
+```toml
+[dependencies]
+cutup = { version = "1.1.0", features = ["serde"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+```
+
+`float_roundtrip` makes serde_json read every number back exactly as it was written. [Without it](#rules) a weight can come back off in its last digit.
+
+## A method in, weights and a report out
 
 ```rust
-use cutup::{MeanVariance, Returns, WeightBounds, Weights};
+use cutup::{MinVariance, Returns, WeightBounds, Weights};
+use serde_json::json;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.01,  0.02,  0.02],
+        [-0.01,  0.02, -0.02],
+        [ 0.01, -0.02, -0.02],
+        [-0.01, -0.02,  0.02],
     ];
     let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
 
-    let method: MeanVariance = serde_json::from_str(r#"{
-        "risk_aversion": 50.0,
-        "bounds": {
-            "upper": 0.6,
-            "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.7}]
-        },
-        "covariance": {"shrinkage": 0.1}
-    }"#)?;
+    // Min variance, with at most 50% in A and B together.
+    let method: MinVariance = serde_json::from_str(
+        r#"{
+            "bounds": {
+                "groups": [{"name": "core", "members": ["A", "B"], "lower": 0.0, "upper": 0.5}]
+            }
+        }"#,
+    )?;
     // The same as the builders.
-    let built = MeanVariance::risk_aversion(50.0)
-        .bounds(WeightBounds::uniform(0.0, 0.6).group(["A", "B"], 0.0, 0.7))
-        .shrinkage(0.1);
-    assert_eq!(method, built);
+    let bounds = WeightBounds::default().named_group("core", ["A", "B"], 0.0, 0.5);
+    assert_eq!(method, MinVariance::default().bounds(bounds));
 
-    let weights = data.allocate(&method)?;
-    let json = serde_json::to_string(&weights)?; // {"A":…,"B":…,"C":…}
-    let back: Weights = serde_json::from_str(&json)?;
-    // Equal to the last digit with serde_json's `float_roundtrip` feature. Without it a
-    // weight can read back off in its last digit.
-    assert_eq!(back, weights);
+    // Written back, the bounds have their `lower` and `upper` too.
+    assert_eq!(
+        serde_json::to_string(&method)?,
+        r#"{"bounds":{"lower":0.0,"upper":null,"groups":[{"name":"core","members":["A","B"],"lower":0.0,"upper":0.5}]}}"#,
+    );
+
+    // The weights are an object from each label to its weight, in column order.
+    let report = data.run(&method).report()?;
+    let written = serde_json::to_string(report.weights())?;
+    assert!(written.starts_with(r#"{"A":0."#));
+    let weights: Weights = serde_json::from_str(&written)?;
+    assert_eq!(&weights, report.weights());
+    assert!((weights["A"] - 0.4).abs() < 1e-12);
+    assert!((weights["B"] - 0.1).abs() < 1e-12);
+    assert!((weights["C"] - 0.5).abs() < 1e-12);
+
+    // The report is an object of its getters.
+    let value = serde_json::to_value(&report)?;
+    assert_eq!(value["status"], "optimal");
+    assert_eq!(value["objective"]["kind"], "variance");
+    assert!((value["objective"]["value"].as_f64().expect("a number") - 0.00016).abs() < 1e-12);
+    assert_eq!(value["binding"][0]["constraint"], json!({"kind": "budget"}));
+    assert_eq!(
+        value["binding"][1]["constraint"],
+        json!({"kind": "group", "name": "core", "side": "upper"}),
+    );
+    let prices: Vec<f64> = report.binding().iter().map(|binding| binding.shadow_price()).collect();
+    assert!((prices[0] - 0.000533).abs() < 1e-6);
+    assert!((prices[1] - 0.000427).abs() < 1e-6);
+    assert_eq!(value["warnings"], json!([]));
+    assert!(value["iterations"].is_object() && value["kkt"].is_object());
     Ok(())
 }
 ```
 
-The forms:
+The method is an object with one key, `bounds`, whose `groups` hold one group. Everything left out is the default: no `covariance` key means the sample covariance, and no `allow_short` means long-only. The weights come back as 40%, 10% and 50%, for the reasons [Group constraints](/docs/guides/group-constraints) works through on the same data.
+
+The report, with its numbers rounded and its `iterations` and `kkt` left out, is:
+
+```json
+{
+  "weights": { "A": 0.4, "B": 0.1, "C": 0.5 },
+  "status": "optimal",
+  "objective": { "kind": "variance", "value": 0.00016 },
+  "binding": [
+    { "constraint": { "kind": "budget" }, "shadow_price": 0.000533 },
+    { "constraint": { "kind": "group", "name": "core", "side": "upper" }, "shadow_price": 0.000427 }
+  ],
+  "warnings": []
+}
+```
+
+| Key | What it is | May be left out |
+| --- | --- | --- |
+| `weights` | The weights, by label, in column order | No |
+| `status` | How the weights were found: `"optimal"`, `"inexact"`, `"converged"`, `"rule"` or `"uncertified"` | No |
+| `objective` | What the method optimized, as its `kind` and its `value` | Yes: a method that optimizes nothing has none |
+| `iterations` | The solver's steps: `total`, `active_set`, `simplex` and `newton` | Yes |
+| `kkt` | The residuals of the optimality conditions: `primal`, `stationarity`, `dual` and `complementarity` | Yes |
+| `binding` | Each constraint that binds, with its [shadow price](/docs/reports/shadow-prices) | No: it's `[]` when nothing binds |
+| `warnings` | What to know about the data or the solution, each with its `kind` | No: it's `[]` when there are none |
+
+[Reports](/docs/reports) says what each part means.
+
+## What reads and writes
+
+| Type | Writes | Reads |
+| --- | --- | --- |
+| Every method, `BlackLitterman` and `View` | Yes | Yes |
+| `WeightBounds`, `CovarianceConfig` | Yes | Yes |
+| `Asset`, `PerAsset`, `Weights` | Yes | Yes |
+| `Constraint`, `Side` | Yes | Yes |
+| A `Report` and its parts | Yes | Yes |
+| `FrontierPoint` | Yes | Yes |
+| A rolling `Window` | Yes | No |
+| `CutupError` | Yes | No |
+
+`Returns` and `PortfolioStats` do neither: pass the returns as the rows they are, and write the statistics you want by name.
+
+## The format
+
+The format follows the API, not cutup's internals. **Each method or config is an object whose keys are its builders,** each with its argument. A builder without an argument, such as `allow_short` or `semicovariance`, takes `true`. The covariance setters are the one exception: a method's `.shrinkage(..)`, `.ledoit_wolf(..)` and `.regularization(..)` are keys of its `covariance` object, not of the method.
+
+### Methods
+
+Every key may be left out unless it's marked required, and a key left out is the default.
+
+| Method | Keys |
+| --- | --- |
+| `EqualWeight`, `InverseVolatility`, `InverseVariance` | None: `{}` |
+| `MinVariance` | `bounds`, `allow_short`, `covariance`, `current_weights`, `max_turnover`, `turnover_penalty` |
+| `MeanVariance` | One of `risk_aversion`, `target_return` and `target_volatility`, required. `expected_returns`, `bounds`, `allow_short`, `covariance`, `current_weights`, `max_turnover`, `turnover_penalty`, and `transaction_costs` or `transaction_costs_per_asset` |
+| `MaxSharpe` | `risk_free_rate`, 0 by default. `expected_returns`, `covariance`, `allow_short` |
+| `MaxDiversification` | `covariance` |
+| `RiskParity` | `risk_budgets`, `covariance` |
+| `Hrp` | `linkage`: `"single"` by default, or `"complete"`, `"average"` or `"ward"`. `covariance` |
+| `Herc` | `linkage`, `clusters`, `max_clusters`, 10 by default, `covariance` |
+| `MinCvar`, `MinCdar` | `confidence`, 0.95 by default. `bounds`, `target_return` |
+| `MinMad` | `bounds`, `target_return`, `downside` |
+| `BlackLitterman` | `market_weights` and `risk_aversion`, both required. `risk_free_rate`, 0 by default, `tau`, 0.05 by default, `views`, `covariance` |
+| `View` | One of `absolute`, `relative` and `portfolio`, and `q`, both required. `variance` or `confidence` |
+
+`bounds` and `allow_short` exclude each other, as `.bounds(..)` and `.allow_short()` replace each other. The trading keys are those of [Rebalancing](/docs/guides/rebalancing).
+
+### Settings and values
 
 | Type | JSON |
 | --- | --- |
-| `Asset` | its column, `2`, or its label, `"A"` |
-| `PerAsset` | `[0.6, 0.4]` in column order, `{"A": 0.6, "B": 0.4}` by label, or `[[0, 0.6], ["B", 0.4]]` pairs |
+| `Asset` | Its column, `2`, or its [label](/docs/guides/labels), `"A"` |
+| `PerAsset` | `[0.6, 0.4]` in column order, `{"A": 0.6, "B": 0.4}` by label, or `[[0, 0.6], ["B", 0.4]]` as pairs, which can name an asset by column |
 | `Weights` | `{"A": 0.6, "B": 0.4}`, in column order |
-| `WeightBounds` | `{"lower": 0.0, "upper": 0.3, "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}], "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.4}]}`; a named group has its `"name"` too, `{"name": "paid", "members": …}` |
-| `Constraint` | `{"kind": "budget"}`, `{"kind": "bound", "asset": "A", "side": "upper"}` or `{"kind": "group", "name": "paid", "side": "lower"}`; the other kinds are `"target_return"`, `"target_volatility"` and `"turnover"` |
+| `WeightBounds` | `{"lower": 0.0, "upper": 0.3, "assets": [{"asset": "C", "lower": 0.0, "upper": 0.1}], "groups": [{"members": ["A", "B"], "lower": 0.0, "upper": 0.4}]}`. `lower` and `upper` are each one number for every asset or values per asset. A named group has its `"name"` too |
 | `CovarianceConfig` | `{"exponentially_weighted": 11.2, "shrinkage": 0.1}`, or `{"matrix": [[1e-4, 0.0], [0.0, 4e-4]]}`, `{"semicovariance": true}`, `{"ledoit_wolf": "constant_correlation"}` |
-| A method | `{"target_return": 0.001, "expected_returns": {"A": 0.0012, "B": 0.0004}, "allow_short": true}`; `{}` for `EqualWeight` or a method's defaults |
+| `Constraint` | `{"kind": "budget"}`, `{"kind": "bound", "asset": "A", "side": "upper"}` or `{"kind": "group", "name": "core", "side": "lower"}`. The other kinds are `"target_return"`, `"target_volatility"` and `"turnover"` |
 | `View` | `{"absolute": "A", "q": 0.001}`, `{"relative": ["A", "B"], "q": 0.0005, "confidence": 0.5}` or `{"portfolio": [0.5, -0.5], "q": 0.0002, "variance": 1e-6}` |
-| A rolling window | `{"start": 0, "end": 60, "weights": {…}}`, or `"error"` in place of `"weights"` |
-| `Report` | `{"weights": {…}, "status": "rule", "binding": [], "warnings": []}`, with `"objective"`, `"iterations"` and `"kkt"` where it has them |
-| `CutupError` | `"no_assets"`, or `{"invalid_config": {"field": "risk_aversion", "value": -1.0}}` |
+| `FrontierPoint` | `{"expected_return": …, "volatility": …, "weights": {…}}` |
+| A rolling window | `{"start": 0, "end": 3, "weights": {…}}`, or `"error"` in place of `"weights"` |
+| `CutupError` | Its variant in snake case: `"no_assets"`, or with fields `{"invalid_config": {"field": "risk_aversion", "value": -1.0}}` |
 
-**Rules:**
-- **Defaults:** a setting that's left out is the default, and a setting at its default is left out when writing.
-- **Errors:**
-  - An unknown key, such as `"uper"`.
-  - An array where an object is expected: a method, bounds, an asset's bounds, a group's limits, a covariance config, a Black-Litterman model, a view and a frontier point are each an object.
-  - Keys that exclude each other, such as `bounds` with `allow_short`, or two objectives.
-  - A missing required key, such as mean-variance's objective.
-- **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Only an explicit `null` reads back as infinity, so an asset's or a group's missing `upper` is still an error.
+In `WeightBounds`, a missing `lower` is 0 and a missing `upper` is no cap, as for `WeightBounds::default()`, and `assets` and `groups` may be left out. Inside `assets` and `groups` every limit is required: an asset's `asset`, `lower` and `upper`, and a group's `members`, `lower` and `upper`. A group's `name` is the only key there that may be left out.
+
+In `CovarianceConfig`, at most one of `matrix`, `exponentially_weighted`, `exponentially_weighted_decay`, `semicovariance` and `semicovariance_below` chooses the estimate, and without one it's the sample covariance. `shrinkage`, `ledoit_wolf`, which is `"constant_variance"` or `"constant_correlation"`, and `regularization` adjust it.
+
+```rust
+use cutup::{
+    CutupError, EqualWeight, InverseVariance, MeanVariance, MinVariance, PerAsset, Returns,
+    WeightBounds,
+};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let write = |method: &MinVariance| serde_json::to_string(method);
+
+    // A setting at its default is left out.
+    assert_eq!(write(&MinVariance::default())?, "{}");
+    assert_eq!(write(&MinVariance::default().allow_short())?, r#"{"allow_short":true}"#);
+    assert_eq!(
+        write(&MinVariance::default().current_weights([0.5, 0.3, 0.2]).max_turnover(0.1))?,
+        r#"{"current_weights":[0.5,0.3,0.2],"max_turnover":0.1}"#,
+    );
+    // A method's covariance setters are under `covariance`.
+    assert_eq!(
+        serde_json::to_string(&MeanVariance::target_volatility(0.01).shrinkage(0.1))?,
+        r#"{"target_volatility":0.01,"covariance":{"shrinkage":0.1}}"#,
+    );
+
+    // No cap is `null`, for the bounds, an asset or a group. Bounds always have both sides.
+    assert_eq!(serde_json::to_string(&WeightBounds::default())?, r#"{"lower":0.0,"upper":null}"#);
+    let bounds = WeightBounds::uniform(0.0, 0.6)
+        .asset("C", 0.0, 0.1)
+        .group(["A", "B"], 0.2, f64::INFINITY);
+    assert_eq!(
+        serde_json::to_string(&bounds)?,
+        r#"{"lower":0.0,"upper":0.6,"assets":[{"asset":"C","lower":0.0,"upper":0.1}],"groups":[{"members":["A","B"],"lower":0.2,"upper":null}]}"#,
+    );
+
+    // Values per asset read from any of their three forms.
+    let in_order: PerAsset = serde_json::from_str("[0.6, 0.4]")?;
+    assert_eq!(in_order, PerAsset::from([0.6, 0.4]));
+    let by_label: PerAsset = serde_json::from_str(r#"{"A": 0.6, "B": 0.4}"#)?;
+    assert_eq!(by_label, PerAsset::from([("A", 0.6), ("B", 0.4)]));
+    serde_json::from_str::<PerAsset>(r#"[[0, 0.6], ["B", 0.4]]"#)?;
+
+    // A report from a rule has no objective, iterations or residuals.
+    let returns = [
+        [ 0.01,  0.00],
+        [-0.01,  0.00],
+        [ 0.01,  0.00],
+        [-0.01,  0.02],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+    assert_eq!(
+        serde_json::to_string(&data.run(&EqualWeight).report()?)?,
+        r#"{"weights":{"A":0.5,"B":0.5},"status":"rule","binding":[],"warnings":[]}"#,
+    );
+
+    // A rolling window is its periods and its weights, or its error. B doesn't move in
+    // the first three periods, which inverse variance can't allocate.
+    let mut windows = data.rolling(3).allocate(EqualWeight)?;
+    assert_eq!(
+        serde_json::to_string(&windows.next().expect("a window"))?,
+        r#"{"start":0,"end":3,"weights":{"A":0.5,"B":0.5}}"#,
+    );
+    let mut windows = data.rolling(3).allocate(InverseVariance)?;
+    assert_eq!(
+        serde_json::to_string(&windows.next().expect("a window"))?,
+        r#"{"start":0,"end":3,"error":{"zero_variance":{"column":1,"asset":"B"}}}"#,
+    );
+
+    // Errors write as their variant in snake case.
+    assert_eq!(serde_json::to_string(&CutupError::NoAssets)?, r#""no_assets""#);
+    let invalid = CutupError::InvalidConfig { field: "risk_aversion", value: -1.0 };
+    assert_eq!(
+        serde_json::to_string(&invalid)?,
+        r#"{"invalid_config":{"field":"risk_aversion","value":-1.0}}"#,
+    );
+    Ok(())
+}
+```
+
+## Rules
+
+- **Defaults:** a setting that's left out is the default, and a method's setting at its default is left out when writing, so `MinVariance::default()` is `{}`. Bounds that aren't the default are written with both `lower` and `upper`.
+- **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Inside `assets` and `groups` only an explicit `null` reads back as no cap, so an asset's or a group's missing `upper` is an error.
 - **Nothing else that isn't finite is written:** serializing a setting, a bound or a value per asset that's NaN or `-f64::INFINITY` is an error, and so is a setting, or an asset's or a group's `lower`, that's `f64::INFINITY`, and a weight among `Weights`, or a frontier point's return or volatility, that isn't finite. JSON would write each as `null`, which reads back as not set, as no cap, or not at all. A value per asset of `f64::INFINITY` is `null`, as a cap is. An error's value is written as it is, so one that isn't finite is `null`.
 - **Weights are in the order of their keys:** read them with a reader that keeps it, as `serde_json::from_str`, `from_slice` and `from_reader` do. `serde_json::Value` sorts an object's keys unless serde_json's `preserve_order` feature is on, and weights read through it in another order than the data's are a `LabelMismatch` when used with the data.
 - **Exact round trips take `float_roundtrip`:** serde_json writes every `f64` with enough digits to read back as the same number, but its default reader is faster than it's exact, and can return one off in its last digit. Turn on serde_json's `float_roundtrip` feature where weights have to read back as they were written.
-- **Checks:** a given covariance matrix is checked as `CovarianceConfig::matrix` checks it. Everything else is checked when a method uses it, as for the builders.
+- **Checks come when a method runs:** reading checks the shape, not the values. A negative risk aversion or a label no asset has reads without an error, and the method returns its `CutupError` when it's used, as for the builders. A given covariance matrix is the exception: it's checked on reading, as `CovarianceConfig::matrix` checks it.
 - **Formats:** values per asset take several forms and limits can be `null`, so this needs a self-describing format such as JSON, not one like bincode. It also needs one that writes an object's keys: MessagePack through `rmp_serde::to_vec` writes an object as an array of its values, which is an error to read, and `rmp_serde::to_vec_named` writes the keys. serde_json's `arbitrary_precision` feature, turned on anywhere in a build, hands numbers over in a form these don't read: a bound or a value per asset written as a decimal then fails to parse.
+
+## Errors
+
+Reading returns the format's own error, a `serde_json::Error` for JSON, not a `CutupError`. It's an error to read:
+
+- **An unknown key,** such as `"uper"`.
+- **An array where an object is expected:** a method, bounds, an asset's bounds, a group's limits, a covariance config, a Black-Litterman model, a view, a report and a frontier point are each an object.
+- **Keys that exclude each other,** such as `bounds` with `"allow_short": true`, two objectives, or `transaction_costs` with `transaction_costs_per_asset`.
+- **A missing required key,** such as mean-variance's objective or a group's `upper`.
+- **A label twice among `Weights`.**
+
+Writing returns an error for a number that isn't finite, by the rule above. Everything else is a `CutupError` from the method, when it runs.
+
+```rust
+use cutup::{CutupError, MeanVariance, MinVariance, Returns, WeightBounds, Weights};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A misspelled key.
+    let error = serde_json::from_str::<MinVariance>(r#"{"bounds": {"uper": 0.6}}"#).unwrap_err();
+    assert!(error.to_string().starts_with("unknown field `uper`"));
+
+    // An array for a method.
+    assert!(serde_json::from_str::<MinVariance>("[]").is_err());
+
+    // Bounds, and no bounds.
+    let both = r#"{"bounds": {"upper": 0.6}, "allow_short": true}"#;
+    assert!(serde_json::from_str::<MinVariance>(both).is_err());
+
+    // No objective, and two.
+    assert!(serde_json::from_str::<MeanVariance>("{}").is_err());
+    let two = r#"{"risk_aversion": 1.0, "target_return": 0.001}"#;
+    assert!(serde_json::from_str::<MeanVariance>(two).is_err());
+
+    // A group without its cap. With `null` it reads, as no cap.
+    let group = r#"{"groups": [{"members": ["A"], "lower": 0.0}]}"#;
+    assert!(serde_json::from_str::<WeightBounds>(group).is_err());
+    let group = r#"{"groups": [{"members": ["A"], "lower": 0.0, "upper": null}]}"#;
+    assert_eq!(
+        serde_json::from_str::<WeightBounds>(group)?,
+        WeightBounds::default().group(["A"], 0.0, f64::INFINITY),
+    );
+
+    // A weight that isn't finite can't be written.
+    assert!(serde_json::to_string(&Weights::from(vec![0.5, f64::NAN])).is_err());
+
+    // A value out of range reads, and is the method's error when it runs.
+    let method: MeanVariance = serde_json::from_str(r#"{"risk_aversion": -1.0}"#)?;
+    let data = Returns::new(&[[0.01, 0.02], [-0.01, 0.02], [0.01, -0.02]])?;
+    assert_eq!(
+        data.allocate(&method),
+        Err(CutupError::InvalidConfig { field: "risk_aversion", value: -1.0 }),
+    );
+    Ok(())
+}
+```
+
+## Compatibility
+
+The JSON the `serde` feature reads and writes is part of cutup's API, and like the rest of the API it breaks only in 2.0. Groups are a case of it holding: a group's `name` is written only for a named group, so bounds without one read and write as they did before groups took names.
+
+The `ts-rs` feature follows ts-rs' own versions: moving it to a ts-rs release that breaks its API is a minor cutup release, and the [changelog](/docs/changelog) says so.
