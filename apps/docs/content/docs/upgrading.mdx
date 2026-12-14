@@ -3,13 +3,13 @@ title: Upgrading from 0.3
 description: What changes between released versions, from 0.2 through 0.3 and 1.0 to 1.1, and what replaces each name that was removed.
 ---
 
-Two releases removed names: 0.3.0 and 1.0.0. Nothing breaks from 1.0.0 until 2.0. Find the version you're on:
+Three releases removed names: 0.2.0, 0.3.0 and 1.0.0. Nothing breaks from 1.0.0 until 2.0. Find the version you're on:
 
 | From | To | What you change |
 | --- | --- | --- |
 | 1.0.x | 1.1.0 | Nothing. [Two fixes change weights](#from-10-to-11), on covariances some trade adds no variance to. |
-| 0.3.x | 1.0.0 | [Two names](#from-03-to-10), if your code still uses them. No weights change. |
-| 0.2.x | 0.3.0 | [Every allocation call](#from-02-to-03), and Rust 1.85. No weights change. |
+| 0.3.x | 1.0.0 | [Two names](#from-03-to-10), if your code still uses them. No weights change from 0.3.13. |
+| 0.2.x | 0.3.0 | [Every allocation call](#from-02-to-03), and Rust 1.85. No weights change from 0.2.8. |
 | 0.1.x | 0.2.0 | Constructors and the results' type, and every weight but equal weight's changes: see [below](#from-01-to-02). |
 
 The current release is 1.1.0:
@@ -45,6 +45,8 @@ No 0.3 patch removed anything, but two changes in 0.3.13 can show up in a build:
 - **Builders are `#[must_use]`.** A setter whose result is dropped, such as `method.bounds(b);` on a line of its own, never did anything. The compiler now warns about it.
 - **nalgebra's `macros` feature is off.** A crate that used `dmatrix!` or `dvector!` with its own nalgebra's default features off, relying on cutup to turn `macros` on, turns it on itself.
 
+The 0.3 patches' fixes change some results too, so weights from an earlier 0.3 can differ from 0.3.13's. The [changelog](/docs/changelog) lists them by release.
+
 ## From 1.0 to 1.1
 
 1.1.0 adds [reports](/docs/reports) and names for constraints, and removes nothing. Code that builds on 1.0 builds on 1.1.0 unchanged.
@@ -73,7 +75,7 @@ Two fixes change weights, and one changes an error. All three need a covariance 
 1.0.1 to 1.0.5 change no public API. 1.0.2 to 1.0.5 change no method's results. 1.0.1 has four fixes that can:
 
 - **A target return the current weights already meet, with transaction costs,** was `TargetReturnOutOfRange` where the expected returns were exactly 0. It now returns the current weights.
-- **Ties in the linear programs** behind `MinCvar`, `MinMad`, `MinCdar` and the rebalancing settings were broken differently on different platforms and Rust versions. Where a problem has more than one optimal portfolio, 1.0.1 can return another of them than 1.0.0 did, never a worse one.
+- **Ties in the linear programs** behind `MinCvar`, `MinMad`, `MinCdar`, the rebalancing settings and a target return within groups were broken differently on different platforms and Rust versions. Where a problem has more than one optimal portfolio, 1.0.1 can return another of them than 1.0.0 did, never a worse one.
 - **Expected returns of `-0.0` and `0.0`** now tie, so a target return can end at other weights where the optimum isn't unique.
 - **Trading beside an asset of near-zero variance,** with a turnover cap, a penalty or costs, could stop short of the optimum. Those weights move to it.
 
