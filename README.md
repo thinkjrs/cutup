@@ -6,6 +6,8 @@
 [![Docs.rs](https://docs.rs/cutup/badge.svg)](https://docs.rs/cutup)
 [![License](https://img.shields.io/crates/l/cutup)](https://crates.io/crates/cutup)
 
+**[Documentation](https://cutup-docs.vercel.app/docs):** a guide to every method, estimator and report, with the [changelog](https://cutup-docs.vercel.app/docs/changelog) and the [roadmap](https://cutup-docs.vercel.app/docs/roadmap). The API reference is on [docs.rs](https://docs.rs/cutup).
+
 Cutup is a Rust library for portfolio allocation strategies, providing implementations for various allocation methods. 
 
 It's designed to be efficient and easy to use.
