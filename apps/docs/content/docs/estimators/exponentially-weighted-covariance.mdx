@@ -1,31 +1,291 @@
 ---
 title: Exponentially weighted covariance and semicovariance
-description: Covariances that weigh recent periods more, or count only the downside.
+description: Covariances that weigh recent periods more, or count only the downside, with the options, the errors and worked cases.
 ---
 
-In place of the sample covariance, `CovarianceConfig::exponentially_weighted(half_life)` weights recent periods more: each period's weight halves every `half_life` periods back from the last row. `exponentially_weighted_decay(λ)` takes the decay instead, such as RiskMetrics' daily 0.94, a half-life of about 11.2 periods. It's pandas' `ewm().cov()`, so a long half-life gives the sample covariance.
+Every covariance-based method uses the sample covariance of the returns unless you give it another. This page has two estimates that are still made from the returns, and ask a different question of them:
 
-For downside risk, `CovarianceConfig::semicovariance()` counts only the returns below each asset's mean, and `semicovariance_below(threshold)` only those below a threshold such as 0 or a risk-free rate per period. Shrinkage and regularization apply on top of each.
+- **The exponentially weighted covariance** weighs recent periods more, for risk as it is now and not as it averaged over the whole history.
+- **The semicovariance** counts only the returns below a level, for risk as the chance of falling short and not as movement either way.
+
+Each is a `CovarianceConfig`, passed to a method with `.covariance(config)`.
+
+## When to use them
+
+- **Use the exponentially weighted covariance when volatility or correlations have changed** and the recent periods describe what's ahead better than the old ones do.
+- **Don't use it on a short history.** It leans on fewer periods than the sample covariance does, so it's the noisier of the two. Add `.shrinkage(λ)` to steady it, or stay with the sample covariance and [Ledoit-Wolf shrinkage](/docs/estimators/ledoit-wolf).
+- **Use a semicovariance when gains above a level aren't risk to you,** and the returns aren't symmetric: an asset whose large moves are mostly gains looks safer under it, and one whose large moves are mostly losses looks worse.
+- **Don't use a semicovariance on symmetric returns.** Where gains and losses mirror each other, it has nothing to add to the covariance, and it's made from fewer of the returns.
+- **For downside risk measured on the portfolio itself** and not built up from pairs of assets, minimize it directly: `MinCvar`, [`MinMad`](/docs/risk-measures/mean-absolute-deviation) with a downside threshold, or [`MinCdar`](/docs/risk-measures/drawdown).
+- **For an estimate from somewhere else,** such as a factor model, give [a covariance of your own](/docs/estimators/own-covariance).
+
+## Options
+
+Four functions each make a config. A config has one estimate, so two of these can't be combined: the one passed to `.covariance(config)` is the one used. `CovarianceConfig::default()` is the sample covariance.
+
+| Constructor | Estimate | Accepts |
+| --- | --- | --- |
+| `CovarianceConfig::exponentially_weighted(half_life)` | Weights that halve every `half_life` periods back from the last row | Finite and above 0, and no shorter than about 0.001 periods |
+| `CovarianceConfig::exponentially_weighted_decay(lambda)` | The same, from the decay $\lambda$: each period back weighs $\lambda$ times the one after it | Above 0 and below 1, and no smaller than $e^{-708}$ |
+| `CovarianceConfig::semicovariance()` | Only returns below each asset's own mean count | No argument |
+| `CovarianceConfig::semicovariance_below(threshold)` | Only returns below `threshold` count, such as 0 or a risk-free rate per period | Any finite number |
+
+- **None of the four checks its argument.** They return a config, not a `Result`. A bad half-life, decay or threshold is reported by the method that uses the config.
+- **A decay is a half-life of $-\ln 2 / \ln\lambda$.** RiskMetrics' daily 0.94 is a half-life of about 11.2 periods.
+- **A long half-life gives the sample covariance.**
+- **`.shrinkage(λ)` and `.regularization(ε)` apply on top of each,** set on the config or on the method after `.covariance(config)`. Shrinkage is toward the average of this estimate's variances.
+- **`.ledoit_wolf(target)` isn't supported with any of them.** Its intensity is estimated for the sample covariance.
+- **`.covariance(config)` replaces the method's whole covariance setting.** A `.shrinkage` or `.regularization` set on the method before it is dropped, so set them after it or on the config.
+- **`Hrp` and `Herc` still cluster on the correlations of the returns.** The config changes only how they split the weight.
+- **The expected returns aren't changed.** `MeanVariance` and `MaxSharpe` still use the sample mean unless you set `.expected_returns(..)`, for instance to the [exponentially weighted mean](/docs/estimators/exponentially-weighted-mean) at the same half-life.
 
 ```rust
-use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, RiskParity};
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.006,  0.008, -0.003],
-    ];
-    let data = Returns::new(&returns)?;
-    let recent = CovarianceConfig::exponentially_weighted(3.0);
-    let downside = CovarianceConfig::semicovariance_below(0.0).shrinkage(0.1);
+    let data = Returns::new(&[
+        [ 0.010,  0.001],
+        [-0.012, -0.001],
+        [ 0.011,  0.001],
+        [-0.010,  0.030],
+        [ 0.012, -0.028],
+    ])?;
+    let allocate =
+        |config: CovarianceConfig| data.allocate(&MinVariance::default().covariance(config));
+    let same = |a: &Weights, b: &Weights, tolerance: f64| {
+        a.iter().zip(b.iter()).all(|(x, y)| (x - y).abs() < tolerance)
+    };
 
-    let min_variance = data.allocate(&MinVariance::default().covariance(recent))?;
-    let risk_parity = data.allocate(&RiskParity::default().covariance(downside))?;
-    println!("Min variance, recent: {:?}", min_variance.as_slice());
-    println!("Risk parity, downside: {:?}", risk_parity.as_slice());
+    // A decay of 0.5 is a half-life of 1, and a decay of 0.94 one of about 11.2.
+    let by_half_life = allocate(CovarianceConfig::exponentially_weighted(1.0))?;
+    let by_decay = allocate(CovarianceConfig::exponentially_weighted_decay(0.5))?;
+    assert!(same(&by_half_life, &by_decay, 1e-12));
+    let half_life = -(2.0f64.ln()) / 0.94f64.ln();
+    assert!((half_life - 11.2).abs() < 0.01);
+    let a = allocate(CovarianceConfig::exponentially_weighted(half_life))?;
+    let b = allocate(CovarianceConfig::exponentially_weighted_decay(0.94))?;
+    assert!(same(&a, &b, 1e-12));
+
+    // A long half-life gives the sample covariance.
+    let long = allocate(CovarianceConfig::exponentially_weighted(1e9))?;
+    assert!(same(&long, &data.allocate(&MinVariance::default())?, 1e-6));
+
+    // `.covariance(config)` replaces what was set before it. What's set after it is kept.
+    let recent = CovarianceConfig::exponentially_weighted(1.0);
+    assert_eq!(
+        MinVariance::default().shrinkage(0.1).covariance(recent.clone()),
+        MinVariance::default().covariance(recent.clone()),
+    );
+    assert_eq!(
+        MinVariance::default().covariance(recent.clone()).shrinkage(0.1),
+        MinVariance::default().covariance(recent.shrinkage(0.1)),
+    );
     Ok(())
 }
 ```
+
+## The exponentially weighted covariance
+
+The last row is the most recent period. Period $t$ of $T$, counting from 0, has the weight $w_t = \lambda^{T-1-t}$, with $\lambda = 2^{-1/h}$ for a half-life of $h$ periods. The returns are centered on their weighted mean $m$, which is the [exponentially weighted mean](/docs/estimators/exponentially-weighted-mean):
+
+$$
+\hat\Sigma = \frac{\sum_t w_t\,(r_t - m)(r_t - m)^\top}{\sum_t w_t - \sum_t w_t^2 \big/ \sum_t w_t}, \qquad m = \frac{\sum_t w_t\, r_t}{\sum_t w_t}
+$$
+
+The denominator makes it the unbiased estimate for these weights, as $T - 1$ does for the sample covariance. With equal weights it is $T - 1$. It's pandas' `ewm(alpha=1 − λ).cov()` at the last row.
+
+### A worked case
+
+Two assets over five periods. The second was calm for three periods, then turned volatile.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.010,  0.001],
+        [-0.012, -0.001],
+        [ 0.011,  0.001],
+        [-0.010,  0.030],
+        [ 0.012, -0.028],
+    ];
+    let data = Returns::new(&returns)?;
+    let recent = CovarianceConfig::exponentially_weighted(1.0);
+    let volatility = |config: &CovarianceConfig, weights: [f64; 2]| -> Result<f64, CutupError> {
+        Ok(data.stats_with(&Weights::from(weights.to_vec()), config)?.volatility())
+    };
+
+    // The second asset's volatility: 2.05% a period on the sample, 3.03% weighted.
+    let sample = volatility(&CovarianceConfig::default(), [0.0, 1.0])?;
+    let weighted = volatility(&recent, [0.0, 1.0])?;
+    assert!((sample - 0.0205).abs() < 1e-4);
+    assert!((weighted - 0.0303).abs() < 1e-4);
+    // The first asset's: 1.21% and 1.29%.
+    assert!((volatility(&CovarianceConfig::default(), [1.0, 0.0])? - 0.0121).abs() < 1e-4);
+    assert!((volatility(&recent, [1.0, 0.0])? - 0.0129).abs() < 1e-4);
+
+    // The second asset's variance by the formula. With a half-life of 1 the weights are
+    // 1/16, 1/8, 1/4, 1/2 and 1.
+    let weights = [1.0 / 16.0, 1.0 / 8.0, 1.0 / 4.0, 1.0 / 2.0, 1.0];
+    let total: f64 = weights.iter().sum();
+    let squares: f64 = weights.iter().map(|w| w * w).sum();
+    assert_eq!(total, 1.9375);
+    // The last two periods have 77% of the weight.
+    assert!((1.5 / total - 0.77).abs() < 0.01);
+    let denominator = total - squares / total;
+    assert!((denominator - 1.25).abs() < 1e-15);
+    let mean = weights.iter().zip(&returns).map(|(w, row)| w * row[1]).sum::<f64>() / total;
+    let variance = weights
+        .iter()
+        .zip(&returns)
+        .map(|(w, row)| w * (row[1] - mean).powi(2))
+        .sum::<f64>()
+        / denominator;
+    assert!((variance.sqrt() - weighted).abs() < 1e-12);
+    // It's centered on the exponentially weighted mean.
+    assert!((mean - data.exponentially_weighted_mean(1.0)?[1]).abs() < 1e-15);
+
+    // Minimum variance holds 34.2% of the second asset on the sample, and 28.6% weighted.
+    let on_sample = data.allocate(&MinVariance::default())?;
+    let on_recent = data.allocate(&MinVariance::default().covariance(recent))?;
+    assert!((on_sample[1] - 0.342).abs() < 1e-3);
+    assert!((on_recent[1] - 0.286).abs() < 1e-3);
+    Ok(())
+}
+```
+
+With a half-life of 1 the weights, oldest period first, are $\tfrac{1}{16}$, $\tfrac18$, $\tfrac14$, $\tfrac12$ and 1. They sum to 1.9375, and the last two periods have 77% of that.
+
+- **The second asset's volatility rises from 2.05% to 3.03% a period.** Its three calm periods have 23% of the weight between them, and its two large moves have the rest. The sample covariance gives the calm periods three fifths of the weight.
+- **The first asset's barely changes,** from 1.21% to 1.29%. It moved about as much early as late, so it doesn't matter much which periods count.
+- **The denominator is 1.25,** from $1.9375 - 1.3320 / 1.9375$, where the sample covariance's is 4. That's the cost of a half-life this short: there's less data behind the estimate.
+- **`MinVariance` holds less of the second asset:** 28.6%, down from 34.2%.
+
+## The semicovariance
+
+With $d_{ti} = \min(r_{ti} - b_i,\, 0)$, how far asset $i$ fell below its level $b_i$ in period $t$, or 0 if it didn't:
+
+$$
+\hat\Sigma_{ij} = \frac{1}{D} \sum_t d_{ti}\, d_{tj}
+$$
+
+| | Level $b_i$ | Divides by $D$ | The same as |
+| --- | --- | --- | --- |
+| `semicovariance()` | The asset's own sample mean | $T - 1$, since the mean is estimated | riskfolio-lib's `"semi"` |
+| `semicovariance_below(threshold)` | `threshold`, for every asset | $T$, since nothing is estimated | PyPortfolioOpt's `semicovariance` with `benchmark=threshold` |
+
+A return above the level counts as the level. Two assets have a semicovariance only from the periods where both fell short.
+
+With a threshold, an asset whose return never changes still has a semivariance if that return is below the threshold: each period falls short of it by the same amount. An asset that's never below the threshold has none, and is an error.
+
+### A worked case
+
+Two assets with the same four returns in a different order and with the signs turned: the first has one large gain and three small losses, the second one large loss and three small gains.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.03,  0.01],
+        [-0.01,  0.01],
+        [-0.01, -0.03],
+        [-0.01,  0.01],
+    ])?;
+    let variance = |config: &CovarianceConfig, weights: [f64; 2]| -> Result<f64, CutupError> {
+        let stats = data.stats_with(&Weights::from(weights.to_vec()), config)?;
+        Ok(stats.volatility().powi(2))
+    };
+    let (first, second) = ([1.0, 0.0], [0.0, 1.0]);
+
+    // The sample variances are the same: 0.0004.
+    let sample = CovarianceConfig::default();
+    assert!((variance(&sample, first)? - 4e-4).abs() < 1e-15);
+    assert!((variance(&sample, second)? - 4e-4).abs() < 1e-15);
+
+    // Below the mean: 0.0001 and 0.0003.
+    let below_mean = CovarianceConfig::semicovariance();
+    assert!((variance(&below_mean, first)? - 1e-4).abs() < 1e-15);
+    assert!((variance(&below_mean, second)? - 3e-4).abs() < 1e-15);
+
+    // Below 0: 0.000075 and 0.000225.
+    let below_zero = CovarianceConfig::semicovariance_below(0.0);
+    assert!((variance(&below_zero, first)? - 7.5e-5).abs() < 1e-15);
+    assert!((variance(&below_zero, second)? - 2.25e-4).abs() < 1e-15);
+
+    // Minimum variance holds the two equally on the sample, and only the first on either
+    // semicovariance.
+    let on_sample = data.allocate(&MinVariance::default())?;
+    assert!((on_sample[0] - 0.5).abs() < 1e-9);
+    for config in [below_mean, below_zero.clone()] {
+        let weights = data.allocate(&MinVariance::default().covariance(config))?;
+        assert!((weights[0] - 1.0).abs() < 1e-9 && weights[1].abs() < 1e-9);
+    }
+
+    // Shrinkage applies on top: halfway to the average of 0.000075 and 0.000225, which is
+    // 0.00015, the variances are 0.0001125 and 0.0001875, and the first asset has two thirds.
+    let shrunk = below_zero.shrinkage(0.5);
+    assert!((variance(&shrunk, first)? - 1.125e-4).abs() < 1e-15);
+    assert!((variance(&shrunk, second)? - 1.875e-4).abs() < 1e-15);
+    let weights = data.allocate(&MinVariance::default().covariance(shrunk))?;
+    assert!((weights[0] - 2.0 / 3.0).abs() < 1e-9);
+    Ok(())
+}
+```
+
+Both assets have a mean of 0 and a sample variance of $(0.03^2 + 3 \times 0.01^2) / 3 = 0.0004$, so the sample covariance can't tell them apart, and `MinVariance` holds them equally.
+
+- **Below the mean, the first asset's semivariance is 0.0001 and the second's 0.0003.** The first asset's gain of 3% counts as 0, which leaves its three losses of 1%: $3 \times 0.01^2 / 3$. The second's three gains count as 0, which leaves its loss of 3%: $0.03^2 / 3$.
+- **Below 0, they're 0.000075 and 0.000225.** The mean is 0 here, so the shortfalls are the same, and only the divisor changes, from 3 to 4.
+- **Their semicovariance is the first asset's semivariance.** The one period where both fell short is the third, and $0.01 \times 0.03 / 3 = 0.0001$. With a covariance equal to the smaller variance, adding any of the second asset only adds risk, and `MinVariance` puts all of the weight on the first.
+- **Shrinkage softens that.** At `.shrinkage(0.5)` on the semicovariance below 0, the variances move halfway to their average, to 0.0001125 and 0.0001875, the covariance halves, and the first asset has two thirds of the weight.
+
+## Errors
+
+A method using one of these configs returns:
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig { field: "half_life", .. }` | The half-life is 0, negative, NaN or infinite, or shorter than $\ln 2 / 708$, about 0.001 periods |
+| `InvalidConfig { field: "decay", .. }` | The decay is 0 or below, 1 or above, NaN, or below $e^{-708}$, about 3.3e-308 |
+| `InvalidConfig { field: "threshold", .. }` | The threshold is NaN or infinite |
+| `InvalidConfig { field: "shrinkage", .. }` or `{ field: "regularization", .. }` | A shrinkage set with it is outside 0 to 1, or a regularization is negative, NaN or infinite |
+| `NotSupported { setting: "ledoit_wolf", with }` | Ledoit-Wolf shrinkage is set with it. `with` is `"an exponentially weighted covariance"` or `"a semicovariance"` |
+| `ZeroVariance` | An asset's variance under the estimate is 0, to rounding, and no shrinkage or regularization gives it a positive one. The error names the asset |
+
+`ZeroVariance` is for an asset whose returns never change, under the exponentially weighted covariance and the semicovariance below the mean. Under `semicovariance_below` it's for an asset that's never below the threshold, which has no downside to measure. A shrinkage above 0 or a regularization above 0 gives such an asset a variance, and the method runs.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, ShrinkageTarget};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[[0.01, 0.02], [-0.02, 0.01], [0.03, 0.03]])?;
+    let allocate =
+        |config: CovarianceConfig| data.allocate(&MinVariance::default().covariance(config));
+
+    let err = allocate(CovarianceConfig::exponentially_weighted(0.0));
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "half_life", value: 0.0 }));
+    let err = allocate(CovarianceConfig::exponentially_weighted_decay(1.0));
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "decay", value: 1.0 }));
+    let err = allocate(CovarianceConfig::semicovariance_below(f64::NAN));
+    assert!(matches!(err, Err(CutupError::InvalidConfig { field: "threshold", .. })));
+
+    let target = ShrinkageTarget::ConstantVariance;
+    let err = allocate(CovarianceConfig::semicovariance().ledoit_wolf(target));
+    let with = "a semicovariance";
+    assert_eq!(err, Err(CutupError::NotSupported { setting: "ledoit_wolf", with }));
+
+    // The second asset is never below 0.
+    let below_zero = CovarianceConfig::semicovariance_below(0.0);
+    let err = allocate(below_zero.clone());
+    assert_eq!(err, Err(CutupError::ZeroVariance { column: 1, asset: "1".into() }));
+    // With shrinkage or regularization it has a variance.
+    assert!(allocate(below_zero.clone().shrinkage(0.1)).is_ok());
+    assert!(allocate(below_zero.regularization(1e-6)).is_ok());
+    Ok(())
+}
+```
+
+## How they're checked
+
+Each is checked against its definition written out in NumPy, and cross-checked against pandas, riskfolio-lib and PyPortfolioOpt. See [Validation](/docs/validation).
