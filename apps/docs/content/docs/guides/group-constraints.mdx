@@ -84,7 +84,7 @@ There are no defaults: each group states both limits.
 - **`members`:** the assets, by [label](/docs/guides/labels) or by column. An asset listed twice in one group counts once. Groups can overlap, so one asset can be in several.
 - **`lower`:** the floor, finite and at least 0. A floor of 0 is no floor.
 - **`upper`:** the cap, at least the floor. `f64::INFINITY` is no cap.
-- **`name`:** not empty, and given to one group only. Without one, a group goes by its members' labels in column order, whatever order you listed them in, joined with `" + "`: `"A + B"`. A second unnamed group with the same members is `"A + B (2)"`.
+- **`name`:** not empty, and given to one group only. Without one, a group goes by its members' labels in column order, whatever order you listed them in, joined with `" + "`: `"A + B"`. In a report, a second unnamed group with the same members is `"A + B (2)"`. `CutupError::InfeasibleGroups` doesn't number them, and names either one `"A + B"`.
 
 A group adds to the bounds it's built on, so `WeightBounds::uniform(0.0, 0.3).group(..)` keeps every asset under 30% and limits the group too. A limit the assets' own bounds and the budget already guarantee changes nothing and never binds: a cap of 80% on two assets that are each capped at 30%, for one.
 
@@ -136,7 +136,7 @@ fn main() -> Result<(), CutupError> {
 }
 ```
 
-The cap alone gave 40%, 10% and 50%. The floor needs 70% in B and C, and C can't go above 50% without breaking the cap, so B rises from 10% to 20% and A gives up the difference.
+The cap alone gave 40%, 10% and 50%. The floor needs 70% in B and C, 10% more than they hold. B and C have the same variance and B holds a fifth of what C does, so weight added to B adds less variance than weight added to C. B rises from 10% to 20%, A gives up the difference, and C stays at 50%, where the cap still holds it.
 
 ## Errors
 
