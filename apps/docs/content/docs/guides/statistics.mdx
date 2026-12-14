@@ -142,7 +142,7 @@ fn main() -> Result<(), CutupError> {
 | Expected return | Unchanged: still the sample mean |
 | CVaR, MAD, shortfall, drawdowns | Unchanged: they're historical, from the returns themselves |
 
-With the default config, which is the sample covariance with no adjustments, it's `data.stats(&weights)` exactly.
+With the default config, which is the sample covariance with no adjustments, it's `data.stats(&weights)` exactly. With any other, what counts as riskless is measured against the matrix, whose entries carry rounding of their own: a volatility below about `5e-8·√n` of the positions' own volatilities, $\sum_i \lvert w_i\rvert\sigma_i$ for $n$ assets, counts as 0.
 
 ```rust
 use cutup::{CovarianceConfig, CutupError, Returns, Weights};
