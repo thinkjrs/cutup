@@ -8,9 +8,10 @@ The documentation site for [cutup](../../README.md): a Next.js app on [Fumadocs]
 apps/docs/
   content/docs/     the pages, as MDX, and each folder's meta.json for the sidebar's order
   app/              the routes: the home page, /docs, search, and the pages as Markdown
-  lib/              the site's name and repository, and the pages' loader
+  lib/              the site's name and repository, the pages' loader, and the pages that
+                    show a file of the repository
   components/       the components the pages can use
-  source.config.ts  the MDX plugins: math, set by KaTeX
+  source.config.ts  the MDX plugins: math, set by KaTeX, and the repository's files as pages
   snippets/         a crate that runs the pages' Rust code blocks as doctests
 ```
 
@@ -24,6 +25,20 @@ Add an `.mdx` file under `content/docs`, with a `title` and a `description` in i
 - **Link to other pages by their path,** such as `/docs/guides/labels`.
 
 Most pages started as sections of the crate's README. They're separate copies now: a change to one doesn't reach the other.
+
+## Pages that show a file of the repository
+
+The changelog, the roadmap, the security policy, and the benchmarks, fuzzing and mutation testing write-ups aren't copies. Each is a page with a title, a description and one line, `<include>../../../../CHANGELOG.md</include>`, which puts the file in as the site builds, so the page is the file as of the commit that's deployed.
+
+`lib/repository-pages.ts` lists them, and changes three things as the file goes in:
+
+- **The file's own title is dropped,** since the page has one.
+- **Links to other files go where they do from the site:** to the page that shows the file, or to the file on GitHub's `main`. A link to a file that isn't in the repository fails the build.
+- **A code block tagged as rustdoc tags one,** such as `rust,ignore`, is highlighted as its language. These blocks aren't run as snippets.
+
+To add one, add the page and its line in `lib/repository-pages.ts`. The files are Markdown, not MDX, so `<` and `{` in them are text.
+
+The bundler's root is the repository, in `next.config.mjs`, since these files are outside the app.
 
 ## Commands
 
