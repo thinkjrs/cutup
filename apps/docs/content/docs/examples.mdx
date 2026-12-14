@@ -1,25 +1,322 @@
 ---
 title: Examples
-description: Programs to run, and a sample app.
+description: The nine programs in the repository's examples folder, how to run each and what to look for in its output, and a sample app.
 ---
 
-Each runs with `cargo run --example <name>` and prints a table to compare.
+The repository has nine programs in [`examples/`](https://github.com/thinkjrs/cutup/tree/main/examples). They aren't in the published crate, so run them from a clone:
 
-| Example | What it shows |
-| --- | --- |
-| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices. |
-| [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) | Every method's weights on the same prices, side by side. |
-| [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) | Caps and a floor on single assets and on groups of them, with min variance, mean-variance and min CVaR, and the errors for groups no portfolio can meet. |
-| [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) | Trading from current weights: min variance with no limit, a turnover cap and a turnover penalty, and mean-variance net of transaction costs. |
-| [`black_litterman`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) | The sample mean, the market-implied returns and both blended with views, and mean-variance on each. |
-| [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) | Min CVaR against min variance on an asset with rare large losses, at two confidences and with a target return. |
-| [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. |
-| [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) | Min variance weights over rolling windows as one asset turns volatile. |
-| [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) | Reports on five methods' weights under the `groups` example's limits: the status, the objective, the solvers' steps, the residuals and each binding constraint's shadow price, and one price checked by relaxing its constraint. |
+```bash
+git clone https://github.com/thinkjrs/cutup
+cd cutup
+cargo run --example compare
+```
+
+None needs a feature turned on. Each builds its own data in the program, and the output below is from a run of each.
+
+| Example | What it shows | Methods |
+| --- | --- | --- |
+| [`basic`](#basic) | Min variance from prices. | [`MinVariance`](/docs/methods#minimum-variance) |
+| [`compare`](#compare) | Every method's weights on the same prices, side by side. | All thirteen |
+| [`groups`](#groups) | Caps and a floor on single assets and on groups of them, and the errors for groups no portfolio can meet. | `MinVariance`, [`MeanVariance`](/docs/methods#mean-variance), [`MinCvar`](/docs/methods#minimum-cvar) |
+| [`rebalance`](#rebalance) | Trading from current weights, with a turnover cap, a turnover penalty and transaction costs. | `MinVariance`, `MeanVariance` |
+| [`black_litterman`](#black_litterman) | The sample mean, the market-implied returns and both blended with views, and mean-variance on each. | `MeanVariance`, with `BlackLitterman` |
+| [`tail_risk`](#tail_risk) | Min CVaR against min variance on an asset with rare large losses. | `MinCvar`, `MinVariance` |
+| [`drawdown`](#drawdown) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. | [`MinMad`](/docs/methods#minimum-mad), [`MinCdar`](/docs/methods#minimum-cdar), `MinVariance` |
+| [`rolling`](#rolling) | Min variance weights over rolling windows as one asset turns volatile. | `MinVariance` |
+| [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), [`EqualWeight`](/docs/methods#equal-weight) |
+
+## basic
+
+[`examples/basic.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) is the shortest whole program: 13 periods of 4 assets' prices in one flat slice, read with `Returns::from_prices_flat`, and long-only [min variance](/docs/methods#minimum-variance) on their returns.
+
+```bash
+cargo run --example basic
+```
+
+```text
+Long-only min variance weights: [0.2586858006058255, 0.6016505573498868, 0.0, 0.1396636420442877]
+```
+
+What to look for:
+
+- **One weight per asset, in the order of the columns,** summing to 1.
+- **The third asset is left out.** Its weight is exactly 0: long-only min variance holds an asset at its floor where the long-short portfolio would short it.
+
+These are the prices [Get started](/docs/get-started) uses, there as rows.
+
+## compare
+
+[`examples/compare.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) runs every [method](/docs/methods) on the same prices, some of them with two settings, and prints one row of weights each.
+
+```bash
+cargo run --example compare
+```
+
+```text
+Method                                Asset 0  Asset 1  Asset 2  Asset 3
+Equal weight                            0.250    0.250    0.250    0.250
+Inverse volatility                      0.158    0.395    0.238    0.209
+Inverse variance                        0.089    0.554    0.201    0.156
+Min variance                            0.260    0.611   -0.009    0.137
+Min variance, 20% shrinkage             0.243    0.416    0.132    0.210
+Long-only min variance                  0.259    0.602    0.000    0.140
+Long-only min variance, ≤ 30% each      0.244    0.300    0.195    0.260
+Mean-variance, γ = 100                  0.219    0.060    0.375    0.345
+Long-only mean-variance, γ = 100        0.219    0.060    0.375    0.345
+Max Sharpe, r_f = 0                     0.259    0.592    0.005    0.145
+Long-only max Sharpe, r_f = 0           0.259    0.592    0.005    0.145
+Min CVaR, worst 25%                     0.253    0.555    0.061    0.131
+Min MAD                                 0.261    0.623    0.000    0.116
+Min CDaR, worst 25%                     0.000    0.000    0.410    0.590
+Max diversification                     0.261    0.596    0.000    0.143
+Risk parity                             0.246    0.514    0.071    0.168
+HRP, single linkage                     0.150    0.431    0.156    0.263
+HRP, Ward linkage                       0.150    0.431    0.156    0.263
+HERC, single linkage                    0.101    0.546    0.198    0.154
+HERC, Ward linkage                      0.150    0.431    0.156    0.263
+```
+
+What to look for:
+
+- **Long-short against long-only.** Min variance shorts asset 2, at −0.009, and the long-only row holds none of it instead. Mean-variance and max Sharpe print the same weights both ways: where the long-short optimum has no short positions, long-only changes nothing.
+- **What a setting does.** Shrinkage of 20% pulls min variance toward equal weights, and a cap of 30% holds asset 1 at 0.300.
+- **Inverse variance tilts further than inverse volatility:** more in asset 1, the least volatile, and less in asset 0.
+- **Min CDaR disagrees with the other measures of risk.** It's the only method that looks at the order of the periods, and it holds only assets 2 and 3, where min variance, min CVaR and min MAD hold mostly assets 0 and 1.
+- **The linkage** doesn't change HRP's weights on four assets, and does change HERC's.
+- **The tails are 25%,** not the default 5%: 12 periods of returns are too few for a tail of 5%.
+
+## groups
+
+[`examples/groups.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) splits a budget across five ad channels. Each column is a channel's daily return on spend. No channel may take more than 35%, and video at least 5%. Then two [groups](/docs/guides/group-constraints) are added: at most 40% on search and shopping together, and at least 30% on video and social together. Each method runs with and without the groups.
+
+```bash
+cargo run --example groups
+```
+
+```text
+Method                             search shopping    video   social  display   search+shop  video+social
+Min variance                        0.350    0.350    0.050    0.100    0.150         0.700         0.150
+  with groups                       0.068    0.332    0.050    0.250    0.300         0.400         0.300
+Mean-variance, 0.3% a day           0.125    0.350    0.050    0.139    0.337         0.475         0.189
+  with groups                       0.100    0.300    0.050    0.250    0.300         0.400         0.300
+Min CVaR, worst 25% of days         0.350    0.350    0.050    0.148    0.102         0.700         0.198
+  with groups                       0.350    0.050    0.050    0.250    0.300         0.400         0.300
+
+group `search + shopping` can't be met by any portfolio summing to 1 within the weight bounds
+
+no portfolio summing to 1 within the weight bounds meets every group at once
+```
+
+What to look for:
+
+- **The last two columns are the groups' totals.** Without groups each method puts 0.475 to 0.700 on search and shopping. With them, every row ends at 0.400 and 0.300: both limits bind.
+- **The bounds on single assets hold too.** Video is at its floor of 0.050 in every row, and no channel is above 0.350.
+- **Within a group, each method chooses differently.** Under the same cap of 40%, min variance holds mostly shopping and min CVaR mostly search.
+- **The two lines at the end are errors,** printed from `CutupError::InfeasibleGroups`. The first is a group of 75% on two channels capped at 35% each, named by its members. The second is two groups that can each be met, but not together, so no group is named.
+
+## rebalance
+
+[`examples/rebalance.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) starts from a quarter in each of four assets and [rebalances](/docs/guides/rebalancing): min variance with no limit on trading, with a turnover cap and with a turnover penalty, then mean-variance with and without transaction costs. Turnover is the total weight bought and sold, so moving 10% from one asset to another is a turnover of 0.2.
+
+```bash
+cargo run --example rebalance
+```
+
+```text
+                                         bonds      credit      equity commodities  turnover  volatility
+Current                                  0.250       0.250       0.250       0.250     0.000     0.00313
+Min variance                             0.770       0.200       0.000       0.030     1.040     0.00125
+  turnover at most 0.2                   0.350       0.250       0.169       0.231     0.200     0.00258
+  turnover at most 0.05                  0.275       0.250       0.225       0.250     0.050     0.00297
+  penalty 0.00001                        0.527       0.343       0.032       0.098     0.739     0.00152
+  penalty 0.0001                         0.322       0.290       0.176       0.212     0.224     0.00257
+Mean-variance                            0.000       0.124       0.547       0.329     0.752     0.00538
+  costs 0.00003                          0.000       0.250       0.473       0.277     0.500     0.00484
+  costs 0.0001                           0.139       0.250       0.361       0.250     0.221     0.00390
+```
+
+What to look for:
+
+- **A cap is met exactly.** With no limit, min variance turns over 1.040. The capped rows turn over 0.200 and 0.050, and each trade goes where it cuts the most variance: out of the riskier assets and into the steadiest.
+- **Less trading, less gained.** The volatility falls from 0.00313 to 0.00125 with no limit, and only to 0.00258 and 0.00297 under the caps.
+- **A penalty has no cap.** The higher it is, the less it trades, 0.739 then 0.224, but nothing fixes the turnover in advance.
+- **Costs hold weights where they are.** With costs, credit stays at 0.250, its current weight: no trade in it earns its cost back. At the higher cost, commodities stay too.
+
+## black_litterman
+
+[`examples/black_litterman.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) compares three sets of expected returns for four assets, and mean-variance on each: the sample mean of 60 periods, the returns the market's weights imply, and those blended with two views by [Black-Litterman](/docs/mean-variance/black-litterman).
+
+```bash
+cargo run --example black_litterman
+```
+
+```text
+Expected returns, % a month
+                                  us    europe     japan  emerging
+Sample mean                    0.932     0.493     0.272     0.736
+Market-implied                 0.124     0.110     0.083     0.146
+With the views                 0.143     0.128     0.117     0.174
+
+Mean-variance weights at δ = 2.5
+                                  us    europe     japan  emerging
+Sample mean                    1.000     0.000     0.000     0.000
+Market-implied                 0.600     0.200     0.100     0.100
+With the views                 0.514     0.112     0.237     0.137
+  posterior covariance         0.500     0.111     0.256     0.133
+```
+
+What to look for:
+
+- **On the sample mean, everything goes to one asset.** The sample means are several times apart, and mean-variance bets on the largest.
+- **With no views, the market's returns give back the market's weights:** 0.600, 0.200, 0.100 and 0.100 are the weights the program started from.
+- **The views tilt from there.** One view is a return for `japan`, and the other that `emerging` beats `europe`: `japan` and `emerging` rise, and `europe` falls.
+- **The posterior covariance moves little.** Using it in place of the sample covariance moves no weight by more than 0.02 here.
+
+## tail_risk
+
+[`examples/tail_risk.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) has 500 periods of three assets. One of them, `carry`, earns a steady return with little noise and loses 3% one period in 50. The program compares min variance with [min CVaR](/docs/methods#minimum-cvar) at two confidences, then adds a target return and a cap.
+
+```bash
+cargo run --example tail_risk
+```
+
+```text
+                                  bonds    carry   equity  volatility   CVaR 95     worst
+Min variance                      0.724    0.185    0.091     0.00190   0.00406   0.00750
+Min CVaR at 0.95                  0.897    0.065    0.038     0.00204   0.00338   0.00467
+Min CVaR at 0.99                  0.972    0.023    0.005     0.00218   0.00355   0.00380
+  0.03% a period, each ≤ 60%      0.330    0.120    0.550     0.00360   0.00605   0.00766
+```
+
+What to look for:
+
+- **Min variance holds 0.185 of `carry`.** Its volatility looks modest, and variance doesn't see that its losses come all at once.
+- **Min CVaR cuts it to 0.065,** and to 0.023 at 99%. The 95% CVaR falls from 0.00406 to 0.00338 and the worst period from 0.00750 to 0.00467, for a little more volatility.
+- **Each row is best at its own measure.** Min variance has the lowest volatility, min CVaR at 0.95 the lowest 95% CVaR, and min CVaR at 0.99 the smallest worst period, since 1% of 500 periods is the worst 5.
+- **A target return costs tail risk.** The last row has to earn 0.03% a period with no asset above 60%, and its CVaR is 0.00605.
+
+## drawdown
+
+[`examples/drawdown.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) has 240 periods of three assets. `streaky` and `choppy` have the same mean and the same swings, but `streaky` loses for 30 periods in a row and `choppy` turns about every other period. The program compares min variance, [min MAD](/docs/risk-measures/mean-absolute-deviation), the least shortfall below 0, and [min CDaR](/docs/risk-measures/drawdown) at two confidences.
+
+```bash
+cargo run --example drawdown
+```
+
+```text
+                         seasonal  streaky   choppy  volatility      MAD  shortfall    max DD  CDaR 95
+Min variance                0.424    0.288    0.288     0.00235  0.00191    0.00071    0.0273   0.0260
+Min MAD                     0.438    0.293    0.269     0.00235  0.00190    0.00072    0.0282   0.0268
+  shortfall below 0         0.416    0.308    0.276     0.00235  0.00191    0.00071    0.0294   0.0281
+Min CDaR                    0.147    0.039    0.814     0.00356  0.00315    0.00131    0.0056   0.0052
+  max drawdown              0.173    0.040    0.787     0.00346  0.00306    0.00126    0.0055   0.0053
+```
+
+What to look for:
+
+- **Variance can't tell the two apart.** Min variance gives `streaky` and `choppy` the same weight, 0.288, and min MAD and the shortfall give them nearly the same.
+- **Min CDaR can.** It moves to 0.814 in `choppy` and 0.039 in `streaky`, and the maximum drawdown falls from 0.0273 to 0.0056, about a fifth.
+- **It pays for that in spread.** The volatility rises from 0.00235 to 0.00356, and the MAD with it.
+- **Near a confidence of 1, CDaR is the maximum drawdown.** The last row, at 0.999, has the smallest `max DD`, 0.0055, and the row above the smallest 95% CDaR.
+
+## rolling
+
+[`examples/rolling.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) has 60 periods of three assets, the second with five times its volatility from period 30 on. It recomputes min variance, with no asset above 80%, over [rolling windows](/docs/guides/rolling) of 20 periods, 5 apart.
+
+```bash
+cargo run --example rolling
+```
+
+```text
+Periods      steady    turns    other
+0..20         0.313    0.592    0.095
+5..25         0.278    0.575    0.147
+10..30        0.315    0.486    0.199
+15..35        0.569    0.125    0.306
+20..40        0.640    0.047    0.313
+25..45        0.608    0.048    0.344
+30..50        0.659    0.050    0.291
+35..55        0.617    0.039    0.344
+40..60        0.623    0.071    0.305
+all           0.617    0.093    0.290
+```
+
+What to look for:
+
+- **Each row is one window,** named by the periods it covers: the first is periods 0 to 19.
+- **The weights follow the change.** `turns` holds 0.592 while it's calm. The window `15..35` is the first with volatile periods in it, and its weight drops to 0.125, then to about 0.05.
+- **The last row is the whole history at once.** One set of weights for all 60 periods hides when the change happened.
+
+## report
+
+[`examples/report.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) prints a [report](/docs/reports) on five methods' weights for the budget of the [`groups`](#groups) example, under the same limits. Here the two groups have names, `search platform` and `video platform`, which the report calls them by. It ends by checking one [shadow price](/docs/reports/shadow-prices) against a second solve.
+
+```bash
+cargo run --example report
+```
+
+```text
+Min variance
+  weights      search 0.068  shopping 0.332  video 0.050  social 0.250  display 0.300
+  status       Optimal
+  variance     4.2727e-5
+  steps        4 active-set, 5 simplex, 0 Newton
+  residuals    primal 0e0, stationarity 1e-16, dual 0e0, complementarity 0e0
+  budget                     8.4493e-5
+  search platform's cap      6.1788e-5
+  video platform's floor     5.6112e-5
+  video's floor              1.7687e-4
+
+Mean-variance, 0.35% a day
+  weights      search 0.000  shopping 0.286  video 0.143  social 0.220  display 0.350
+  status       Optimal
+  variance     8.2137e-5
+  steps        8 active-set, 21 simplex, 0 Newton
+  residuals    primal 5e-17, stationarity 6e-17, dual 0e0, complementarity 0e0
+  budget                    -3.3318e-4
+  target return              1.7391e-1
+  search's floor             2.0027e-4
+  display's cap              3.1778e-4
+
+Min CVaR, worst 25% of days
+  weights      search 0.350  shopping 0.050  video 0.050  social 0.250  display 0.300
+  status       Optimal
+  CVaR         5.4983e-3
+  steps        0 active-set, 19 simplex, 0 Newton
+  residuals    primal 1e-16, stationarity 4e-17, dual 0e0, complementarity 5e-17
+  budget                     4.6333e-3
+  search platform's cap      4.4333e-3
+  video platform's floor     7.5167e-3
+  search's cap               4.0000e-4
+  video's floor              1.0467e-2
+
+Risk parity
+  weights      search 0.313  shopping 0.404  video 0.035  social 0.106  display 0.141
+  status       Converged
+  steps        0 active-set, 0 simplex, 6 Newton
+  residuals    primal 0e0, stationarity 3e-16, dual 0e0, complementarity 0e0
+
+Equal weight
+  weights      search 0.200  shopping 0.200  video 0.200  social 0.200  display 0.200
+  status       Rule
+
+Raising search platform's cap from 40% to 41%, with min variance:
+  its price says  6.1788e-7
+  solving again   6.0354e-7
+```
+
+The residuals are rounding, and their last digits can differ from one machine to another. What to look for:
+
+- **The status says what kind of answer the weights are.** The three programs are `Optimal`: their optimality conditions hold to the residuals printed, all at the level of rounding. Risk parity is `Converged`, an iteration that met its stopping rule, and equal weight is `Rule`, a formula.
+- **The steps say which solver did the work:** the active set for the quadratic programs, with the simplex method for their groups, the simplex method alone for min CVaR, and Newton's method for risk parity.
+- **Each binding constraint has a price,** in the objective's units per unit of the constraint. Mean-variance lists its target return, whose price is positive: 0.35% a day is more than min variance earns under these limits, so the target costs variance.
+- **Risk parity and equal weight list none.** Nothing is optimized against constraints, so nothing binds. Risk parity takes no limits, which is why video gets 0.035 there, under the floor the other rows hold it to.
+- **The last three lines check a price.** Min variance prices the cap on the search platform at 6.1788e-5 of variance per unit of weight, so a hundredth more of cap is worth 6.1788e-7. Solving again at 41% gains 6.0354e-7: a little less, since a price is a slope and the gain flattens as the cap rises.
 
 ## Sample app
 
 [`apps/campaigns`](https://github.com/thinkjrs/cutup/tree/main/apps/campaigns) is a Next.js app that splits an ad budget across six ad platforms with cutup. Each platform is an asset, and its return on a day is what a unit of spend bought there: impressions, clicks, link clicks or views.
+
 - **Two engines:** the same Rust runs on Vercel as native serverless functions or in the browser as WebAssembly, and a switch picks which. Each result says which engine answered and how long it took.
-- **The features it uses:** requests and replies are JSON through the `serde` feature, and the frontend's TypeScript types come from the `ts-rs` feature.
+- **The features it uses:** requests and replies are JSON through the [`serde` feature](/docs/guides/json), and the frontend's TypeScript types come from the `ts-rs` feature.
 - **Packaging:** it isn't part of the published crate.
