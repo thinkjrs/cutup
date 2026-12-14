@@ -177,11 +177,11 @@ The market portfolio is 60% A, 30% B and 10% C. Over the five periods it earns 0
 | B | 0.90 | 0.128% | 0.10% |
 | C | −0.66 | −0.078% | 0.04% |
 
-- **A's beta is above 1.** It's most of the market, and moves by more than the market does, so its return is above the market's: $0.01\% + 1.33 \times 0.132\% = 0.185\%$.
+- **A's beta is above 1.** It's most of the market, and moves by more than the market does, so its return is above the market's: $0.01\% + 1.329 \times 0.132\% = 0.185\%$.
 - **B's beta is a little below 1,** and so is its return next to the market's.
-- **C's beta is negative.** It tends to rise when the market falls. The model pays for risk that adds to the market's, and C takes some away, so its return is below the risk-free rate, and below 0 here: $0.01\% - 0.66 \times 0.132\% = -0.078\%$. Its sample mean was positive. The estimate doesn't use it.
+- **C's beta is negative.** It tends to rise when the market falls. The model pays for risk that adds to the market's, and C takes some away, so its return is below the risk-free rate, and below 0 here: $0.01\% - 0.664 \times 0.132\% = -0.078\%$. Its sample mean was positive. The estimate doesn't use it.
 - **The betas weighted by the market are 1,** so the returns weighted by the market are the market's 0.142%.
-- **`MaxSharpe` at the same rate returns 60%, 30% and 10%.** The returns above the rate are in proportion to each asset's covariance with the market, $\Sigma w$, and the maximum Sharpe weights are in proportion to $\Sigma^{-1}$ times those, which is $w$ again. A different covariance setting, a different rate, or bounds that bind would move the weights off the market's.
+- **`MaxSharpe` at the same rate returns 60%, 30% and 10%.** The returns above the rate are in proportion to each asset's covariance with the market, $\Sigma w$, and the maximum Sharpe weights are in proportion to $\Sigma^{-1}$ times those, which is $w$ again. A different covariance setting or a different rate would move the weights off the market's.
 
 ## How it's checked
 
