@@ -941,7 +941,7 @@ fn main() -> Result<(), CutupError> {
 
 ## Minimum CDaR
 
-A drawdown is how far the running sum of the portfolio's returns is below its highest so far. `MinCdar` minimizes the conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of the worst $1 - \beta$ of the drawdowns, and near $\beta = 1$ the maximum drawdown. Unlike every other method here, it depends on the order of the periods.
+A drawdown is how far the running sum of the portfolio's returns is below its highest so far. `MinCdar` minimizes the conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of the worst $1 - \beta$ of the drawdowns, and near $\beta = 1$ the maximum drawdown. It depends on the order of the periods, as no other method does unless it's given an exponentially weighted covariance.
 
 The full linear program has a variable per period, so it's solved by cutting planes on the simplex solver, which stays fast however many periods there are. See [Drawdown risk](/docs/risk-measures/drawdown).
 

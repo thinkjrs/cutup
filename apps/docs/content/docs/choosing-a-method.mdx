@@ -10,7 +10,7 @@ Start from the question you're asking:
   - [`MinVariance`](/docs/methods#minimum-variance) by variance.
   - [`MinCvar`](/docs/methods#minimum-cvar) by the average loss in the worst periods.
   - [`MinMad`](/docs/methods#minimum-mad) by the [mean absolute deviation](/docs/risk-measures/mean-absolute-deviation), or the shortfall below a threshold.
-  - [`MinCdar`](/docs/methods#minimum-cdar) by [drawdowns](/docs/risk-measures/drawdown), the one that depends on the order of the periods.
+  - [`MinCdar`](/docs/methods#minimum-cdar) by [drawdowns](/docs/risk-measures/drawdown), the one whose measure depends on the order of the periods.
 - **What's the best return for the risk, from expected returns I trust?** [`MeanVariance`](/docs/methods#mean-variance) for a risk aversion, a target return or a [target volatility](/docs/mean-variance/target-volatility), and [`MaxSharpe`](/docs/methods#maximum-sharpe-ratio) for the best ratio. With views rather than a full set of returns, blend them into the market's with [`BlackLitterman`](/docs/mean-variance/black-litterman) first.
 - **How do I spread the risk without expected returns?** [`RiskParity`](/docs/methods#risk-parity) for equal risk from each asset, [`MaxDiversification`](/docs/methods#maximum-diversification) for the most diversified, and [`Hrp`](/docs/methods#hierarchical-risk-parity) or [`Herc`](/docs/methods#hierarchical-equal-risk-contribution) when the data is short or the covariance is near singular, since they never invert it.
 - **How do I trade from what I hold?** `MinVariance` or `MeanVariance` with `.current_weights(..)`, then a turnover cap or a turnover penalty, and for `MeanVariance` transaction costs: see [Rebalancing](/docs/guides/rebalancing).
@@ -119,7 +119,7 @@ How long one `allocate` takes, from `cargo bench` on an Apple M5, on generated d
 | `MinCvar` | 78 µs | 15 ms | 1.9 s |
 | `MinMad` | 85 µs | 19 ms | 2.4 s |
 
-The three methods whose programs grow with the periods, at 20 assets:
+The three methods whose cost grows with the periods, at 20 assets:
 
 | Method | 250 periods | 1,000 periods | 5,000 periods |
 | --- | --- | --- | --- |
