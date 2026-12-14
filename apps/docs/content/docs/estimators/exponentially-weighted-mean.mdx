@@ -1,27 +1,185 @@
 ---
 title: Exponentially weighted mean
-description: Expected returns that weigh recent periods more.
+description: Expected returns that weigh recent periods more, with the options, the errors and a worked case.
 ---
 
-In place of the sample mean, `data.exponentially_weighted_mean(half_life)` gives each asset's mean with recent periods weighted more: each period's weight halves every `half_life` periods back from the last row. `exponentially_weighted_mean_decay(λ)` takes the decay instead. It's pandas' `ewm().mean()`, the mean `CovarianceConfig::exponentially_weighted` uses, so the two go together:
+`data.exponentially_weighted_mean(half_life)` gives each asset's mean return with recent periods weighted more than old ones. It's an estimate of the expected returns to pass to a method's `expected_returns` setter in place of the sample mean, which weighs every period the same.
+
+## When to use it
+
+- **Use it when recent periods say more about the next one than old periods do:** a series whose level has moved, where the average over the whole history describes a past that's gone.
+- **Pair it with the [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance)** at the same half-life. That covariance is measured around this mean, so the two describe the same recent stretch.
+- **Don't use it to make the means less noisy.** It leans on fewer periods than the sample mean does, so it's the noisier of the two. To steady the means, shrink them with a [James-Stein or Bayes-Stein mean](/docs/estimators/shrinkage-means).
+- **Don't use it when the history is only a sample of one steady process.** Then every period counts the same, and the sample mean, the default, uses all of them.
+- **To take the means from a market portfolio instead of from each asset's own history,** use [CAPM returns](/docs/estimators/capm-returns).
+
+Only `MeanVariance` and `MaxSharpe` use expected returns. The other [methods](/docs/methods) ignore them.
+
+## The estimate
+
+The last row is the most recent period. Period $t$ of $T$, counting from 0, has the weight $\lambda^{T-1-t}$: 1 for the last row, $\lambda$ for the one before it, $\lambda^2$ for the one before that. The mean of asset $i$ is the weighted average of its returns $r_{ti}$:
+
+$$
+\hat\mu_i = \frac{\sum_{t} \lambda^{T-1-t}\, r_{ti}}{\sum_{t} \lambda^{T-1-t}}, \qquad \lambda = 2^{-1/h}
+$$
+
+$h$ is the half-life: the number of periods back at which the weight has halved. It's in periods, the unit of the rows, so with daily returns a half-life of 20 is about a month. It's pandas' `ewm(halflife=h).mean()` at the last row.
+
+## Options
+
+Two functions give the same estimate, and differ in how the decay is given. Neither has a default: a method uses the sample mean until you pass it something else.
+
+| Call | Takes | Accepts |
+| --- | --- | --- |
+| `data.exponentially_weighted_mean(half_life)` | The half-life $h$, in periods | Finite and above 0, and no shorter than about 0.001 periods |
+| `data.exponentially_weighted_mean_decay(lambda)` | The decay $\lambda$ itself | Above 0 and below 1, and no smaller than $e^{-708}$ |
+
+- **A decay is a half-life of $-\ln 2 / \ln\lambda$.** A decay of 0.5 is a half-life of 1, and a decay of 0.94 is a half-life of about 11.2 periods.
+- **A long half-life gives the sample mean,** since the weights are then all close to 1.
+- **A short half-life gives the last row,** since every earlier weight is then close to 0.
+- **The result is a `Vec<f64>`, one mean per asset in column order.** It isn't tied to a method: pass it to `MeanVariance::expected_returns` or `MaxSharpe::expected_returns`, or read it yourself.
+- **It doesn't set the covariance.** A method given this mean still uses the sample covariance unless you set that too.
 
 ```rust
-use cutup::{CovarianceConfig, CutupError, MaxSharpe, Returns};
+use cutup::{CutupError, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.006,  0.008, -0.003],
+    let data = Returns::new(&[
+        [ 0.030, -0.010],
+        [ 0.025,  0.000],
+        [ 0.000,  0.020],
+        [-0.010,  0.025],
+    ])?;
+
+    // A decay of 0.5 is a half-life of 1.
+    let by_half_life = data.exponentially_weighted_mean(1.0)?;
+    let by_decay = data.exponentially_weighted_mean_decay(0.5)?;
+    for (a, b) in by_half_life.iter().zip(&by_decay) {
+        assert!((a - b).abs() < 1e-15);
+    }
+
+    // A decay of 0.94 is a half-life of about 11.2.
+    let half_life = -(2.0f64.ln()) / 0.94f64.ln();
+    assert!((half_life - 11.2).abs() < 0.01);
+    let a = data.exponentially_weighted_mean(half_life)?;
+    let b = data.exponentially_weighted_mean_decay(0.94)?;
+    assert!((a[0] - b[0]).abs() < 1e-15 && (a[1] - b[1]).abs() < 1e-15);
+
+    // A long half-life gives the sample mean, and a short one the last row.
+    let sample = [
+        data.stats(&Weights::from(vec![1.0, 0.0]))?.expected_return(),
+        data.stats(&Weights::from(vec![0.0, 1.0]))?.expected_return(),
     ];
-    let data = Returns::new(&returns)?;
-    let method = MaxSharpe::default()
-        .expected_returns(data.exponentially_weighted_mean(3.0)?)
-        .covariance(CovarianceConfig::exponentially_weighted(3.0));
-    let weights = data.allocate(&method)?;
-    println!("Max Sharpe, recent: {:?}", weights.as_slice());
+    let long = data.exponentially_weighted_mean(1e12)?;
+    assert!((long[0] - sample[0]).abs() < 1e-12 && (long[1] - sample[1]).abs() < 1e-12);
+    let short = data.exponentially_weighted_mean(0.01)?;
+    assert!((short[0] + 0.010).abs() < 1e-15 && (short[1] - 0.025).abs() < 1e-15);
     Ok(())
 }
 ```
+
+## Errors
+
+Both functions return `CutupError::InvalidConfig`, with the field that's wrong and the value it was given. Nothing else about the data can fail here: `Returns` checked it when it was built.
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig { field: "half_life", .. }` | The half-life is 0, negative, NaN or infinite, or shorter than $\ln 2 / 708$, about 0.001 periods, where $\lambda$ would be below $e^{-708}$ |
+| `InvalidConfig { field: "decay", .. }` | The decay is 0 or below, 1 or above, NaN, or below $e^{-708}$, about 3.3e-308 |
+
+A decay of exactly 1 would be the sample mean, and it's refused: use the sample mean, the default, for that.
+
+The means are for the data they came from. A method run on data with another number of assets returns `DimensionMismatch` with the field `"expected_returns"`.
+
+```rust
+use cutup::{CutupError, MaxSharpe, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.030, -0.010],
+        [ 0.025,  0.000],
+        [ 0.000,  0.020],
+        [-0.010,  0.025],
+    ])?;
+
+    let err = data.exponentially_weighted_mean(0.0);
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "half_life", value: 0.0 }));
+    let err = data.exponentially_weighted_mean(f64::INFINITY);
+    assert!(matches!(err, Err(CutupError::InvalidConfig { field: "half_life", .. })));
+    // Too short a half-life, and one just long enough.
+    assert!(data.exponentially_weighted_mean(0.0009).is_err());
+    assert!(data.exponentially_weighted_mean(0.001).is_ok());
+
+    let err = data.exponentially_weighted_mean_decay(1.0);
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "decay", value: 1.0 }));
+    assert!(data.exponentially_weighted_mean_decay(0.0).is_err());
+
+    // Two means, for data with three assets.
+    let other = Returns::new(&[
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+    ])?;
+    let means = data.exponentially_weighted_mean(1.0)?;
+    let err = other.allocate(&MaxSharpe::default().expected_returns(means));
+    let mismatch = CutupError::DimensionMismatch { field: "expected_returns", expected: 3, actual: 2 };
+    assert_eq!(err, Err(mismatch));
+    Ok(())
+}
+```
+
+## A worked case
+
+Two assets over four periods. The first did well early and has fallen since, and the second did the opposite.
+
+```rust
+use cutup::{CutupError, MeanVariance, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.030, -0.010],
+        [ 0.025,  0.000],
+        [ 0.000,  0.020],
+        [-0.010,  0.025],
+    ])?;
+
+    // The sample means: 1.125% and 0.875% a period, the first asset ahead.
+    let sample = [
+        data.stats(&Weights::from(vec![1.0, 0.0]))?.expected_return(),
+        data.stats(&Weights::from(vec![0.0, 1.0]))?.expected_return(),
+    ];
+    assert!((sample[0] - 0.01125).abs() < 1e-15);
+    assert!((sample[1] - 0.00875).abs() < 1e-15);
+
+    // With a half-life of 1 the weights are 1/8, 1/4, 1/2 and 1, which sum to 1.875.
+    let recent = data.exponentially_weighted_mean(1.0)?;
+    let first = (0.030 / 8.0 + 0.025 / 4.0 + 0.000 / 2.0 - 0.010) / 1.875;
+    let second = (-0.010 / 8.0 + 0.000 / 4.0 + 0.020 / 2.0 + 0.025) / 1.875;
+    assert!((recent[0] - first).abs() < 1e-15 && (recent[1] - second).abs() < 1e-15);
+    // 0% and 1.8% a period: the second asset ahead.
+    assert!(recent[0].abs() < 1e-15);
+    assert!((recent[1] - 0.018).abs() < 1e-15);
+    // The last period has more than half of the weight.
+    assert!(1.0 / 1.875 > 0.5);
+
+    // Mean-variance holds 66% of the first asset on the sample means, and none of it on these.
+    let method = MeanVariance::risk_aversion(10.0);
+    let on_sample = data.allocate(&method)?;
+    let on_recent = data.allocate(&method.clone().expected_returns(recent))?;
+    assert!((on_sample[0] - 0.657).abs() < 1e-3);
+    assert!(on_recent[0].abs() < 1e-9 && (on_recent[1] - 1.0).abs() < 1e-9);
+    Ok(())
+}
+```
+
+With a half-life of 1 the weights, oldest period first, are $\tfrac18$, $\tfrac14$, $\tfrac12$ and 1, which sum to 1.875.
+
+- **The first asset's mean falls from 1.125% to 0%.** Its two early gains carry weights of $\tfrac18$ and $\tfrac14$, and its last period, a loss of 1%, carries a weight of 1: $(0.00375 + 0.00625 + 0 - 0.01) / 1.875 = 0$.
+- **The second asset's mean rises from 0.875% to 1.8%.** Its early loss carries $\tfrac18$ and its two recent gains carry $\tfrac12$ and 1: $(-0.00125 + 0 + 0.01 + 0.025) / 1.875 = 0.018$.
+- **The order of the two assets flips,** and the weights follow. `MeanVariance::risk_aversion(10.0)` holds 66% of the first asset on the sample means. On the weighted means the first asset has no expected return to pay for its risk, and all of the weight goes to the second.
+
+A half-life of 1 on four periods is short: the last period alone has more than half of the weight. It makes the arithmetic easy to follow, and it also shows the cost, which is that one period decides most of the estimate.
+
+## How it's checked
+
+The estimate is checked against its definition written out in NumPy, and cross-checked against other libraries. [Validation](/docs/validation) lists them.
