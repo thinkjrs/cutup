@@ -1,36 +1,215 @@
 ---
 title: Rebalancing
-description: Trade from current weights under a turnover cap, a penalty or transaction costs.
+description: Trade from the weights you hold under a turnover cap, a turnover penalty or transaction costs.
 ---
 
-Give `MinVariance` or `MeanVariance` your current weights to rebalance from them. Turnover is the total weight bought and sold, `Σ|wᵢ − w₀ᵢ|`. Transaction costs are in units of return, so only mean-variance takes them; for min variance with costs, use mean-variance with zero expected returns.
+Rebalancing starts from the weights you hold. Give `MinVariance` or `MeanVariance` your current weights $w_0$ and it can limit how far the new weights move from them, or charge for the move. Turnover is the total weight bought and sold,
+
+$$
+\sum_i |w_i - w_{0i}|
+$$
+
+so moving 10% of the portfolio from one asset to another is a turnover of 0.2.
+
+Reach for it when the portfolio already exists and trading has a cost or a limit. Without current weights, a method allocates as if from cash and moves as far as its objective takes it. To limit where the weights end up, whatever you hold now, use [bounds or groups](/docs/guides/group-constraints). To recompute weights over time, use [rolling windows](/docs/guides/rolling): each window is allocated on its own, with the same current weights if you set any, so it isn't a rebalancing schedule.
+
+## A turnover cap, a penalty and costs
 
 ```rust
-use cutup::{CutupError, MeanVariance, MinVariance, Returns};
+use cutup::{Constraint, CutupError, MeanVariance, MinVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // Two assets that move independently of each other. B moves twice as far as A,
+    // so it has four times A's variance.
+    let returns = [
+        [ 0.01,  0.02],
+        [-0.01,  0.02],
+        [ 0.01, -0.02],
+        [-0.01, -0.02],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+    // A's variance: 0.0004 / 3.
+    let variance_a = 0.0004 / 3.0;
+    let current = [0.5, 0.5];
+
+    // From cash, min variance holds 80% in A: a turnover of 0.6 from the current weights.
+    let free = data.allocate(&MinVariance::default())?;
+    assert!((free["A"] - 0.8).abs() < 1e-12);
+
+    // A turnover cap of 0.2 moves 10% from B to A, and no more.
+    let capped = MinVariance::default().current_weights(current).max_turnover(0.2);
+    let report = data.run(&capped).report()?;
+    assert!((report.weights()["A"] - 0.6).abs() < 1e-12);
+    assert!((report.weights()["B"] - 0.4).abs() < 1e-12);
+    // The cap binds, at a price of A's variance.
+    let price = report.shadow_price(&Constraint::Turnover).expect("the cap binds");
+    assert!((price - variance_a).abs() < 1e-15);
+
+    // A cap of 0 keeps the current weights.
+    let kept = data.allocate(&MinVariance::default().current_weights(current).max_turnover(0.0))?;
+    assert_eq!(kept.as_slice(), &current);
+
+    // A penalty the size of A's variance stops at 5/7, short of 80%, with no cap.
+    let penalized = MinVariance::default().current_weights(current).turnover_penalty(variance_a);
+    let weights = data.allocate(&penalized)?;
+    assert!((weights["A"] - 5.0 / 7.0).abs() < 1e-12);
+
+    // Costs of 1 basis point per unit traded stop at 70%. Costs are in units of return, so
+    // they go with mean-variance: with expected returns of zero, it trades variance for cost.
+    let costly = |cost: f64| {
+        MeanVariance::risk_aversion(3.0)
+            .expected_returns([0.0, 0.0])
+            .current_weights(current)
+            .transaction_costs(cost)
+    };
+    let weights = data.allocate(&costly(0.0001))?;
+    assert!((weights["A"] - 0.7).abs() < 1e-12);
+
+    // From 3 basis points up no trade earns its cost back. At 4, nothing moves.
+    let risk = 3.0 * variance_a;
+    assert!((risk - 0.0004).abs() < 1e-15 && (1.5 * risk - 0.0006).abs() < 1e-15);
+    let weights = data.allocate(&costly(0.0004))?;
+    assert_eq!(weights.as_slice(), &current);
+    Ok(())
+}
+```
+
+The numbers follow from the data. The assets are uncorrelated and B has four times A's variance $\sigma^2$, so with a share $a$ in A the variance is $\sigma^2\left(a^2 + 4(1 - a)^2\right)$, which is least at $a = 0.8$.
+
+- **The cap.** Moving a share $x$ from B to A is a turnover of $2x$, so a cap of 0.2 allows $x = 0.1$, and the variance falls all the way there: the weights are 60% and 40%.
+- **The penalty.** With a penalty $\kappa$ and equal current weights, the two weights are in the ratio $(4\sigma^2 + \kappa) : (\sigma^2 + \kappa)$. With $\kappa = \sigma^2$ that's 5 to 2, so A gets $\tfrac57$, about 71%.
+- **The costs.** With risk aversion $\gamma$, no expected returns and a cost $c$, the method minimizes $\tfrac{\gamma}{2}\sigma^2\left(a^2 + 4(1 - a)^2\right) + 2c\,|a - 0.5|$, which is least at $a = 0.8 - 0.4c/(\gamma\sigma^2)$. Here $\gamma\sigma^2 = 0.0004$, so a cost of 0.0001 gives 0.7. At $a = 0.5$ a first step gains $1.5\gamma\sigma^2 = 0.0006$ per unit of $a$ and costs $2c$, so from $c = 0.0003$ up nothing is traded.
+
+## What the report says
+
+`data.run(&method).report()` lists the turnover cap among `report.binding()` when the weights use all of it, as `Constraint::Turnover` with its shadow price: what the objective would gain per unit of turnover the cap is raised. Above, a share $x$ moved is a turnover of $2x$ and the variance's slope in $a$ at 0.6 is $-2\sigma^2$, so the price is $\sigma^2$. A cap the weights don't reach isn't listed, and a cap of 0 is priced by the least that holds every weight where it is. [Shadow prices](/docs/reports/shadow-prices) explains the price's units and sign.
+
+The report's objective counts the trading terms. A penalty is part of the variance `MinVariance` reports, and a risk aversion's utility is net of costs and the penalty.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.01,  0.02],
+        [-0.01,  0.02],
+        [ 0.01, -0.02],
+        [-0.01, -0.02],
     ];
     let data = Returns::new(&returns)?;
-    let current = [0.5, 0.3, 0.2];
+    let variance_a = 0.0004 / 3.0;
+    let method = MinVariance::default().current_weights([0.5, 0.5]).turnover_penalty(variance_a);
 
-    // The lowest-variance portfolio within 10% turnover of the current one.
-    let capped = data.allocate(&MinVariance::default().current_weights(current).max_turnover(0.1))?;
-    let turnover: f64 = capped.iter().zip(current).map(|(w, c)| (w - c).abs()).sum();
-    assert!(turnover <= 0.1 + 1e-12);
+    let report = data.run(&method).report()?;
+    let weights = report.weights();
+    let variance = variance_a * (weights[0].powi(2) + 4.0 * weights[1].powi(2));
+    let moved: f64 = weights.iter().map(|w| (w - 0.5).powi(2)).sum();
 
-    // Mean-variance net of 10 basis points a trade.
-    let net = data.allocate(
-        &MeanVariance::risk_aversion(100.0)
-            .current_weights(current)
-            .transaction_costs(0.001),
-    )?;
-    println!("Rebalanced weights: {:?}", net.as_slice());
+    // The objective is the variance plus the penalty.
+    let objective = report.objective().expect("min variance has an objective").value();
+    assert!((objective - (variance + variance_a * moved)).abs() < 1e-15);
+    assert!(objective > variance);
     Ok(())
 }
+```
+
+## Options
+
+Each setting is unset by default, and an unset one does nothing.
+
+| Setter | On | What it does |
+| --- | --- | --- |
+| `.current_weights(w0)` | `MinVariance`, `MeanVariance` | The weights held now: what turnover and costs are measured from |
+| `.max_turnover(cap)` | `MinVariance`, `MeanVariance` | Caps the turnover at `cap` |
+| `.turnover_penalty(kappa)` | `MinVariance`, `MeanVariance` | Adds $\kappa\lVert w - w_0\rVert^2$ to what's minimized |
+| `.transaction_costs(cost)` | `MeanVariance` | Charges `cost` per unit of weight traded, the same for every asset |
+| `.transaction_costs_per_asset(costs)` | `MeanVariance` | Charges each asset its own cost per unit traded. It replaces `.transaction_costs(..)`, and the other way round |
+
+- **Current weights** are a [value per asset](/docs/guides/labels): in column order, by asset, or the `Weights` from an earlier run. By asset, those left out are 0. They must be finite and sum to 1 within `1e-9`, so to hold cash, include it as an asset. They're checked even when no other setting uses them, and on their own they change no weights.
+- **The cap** is finite and at least 0. A cap of 0 keeps the current weights, if they're within the bounds.
+- **The penalty** is finite and at least 0. It's in the units of what it's added to: variance for `MinVariance` and for a mean-variance target return, so a useful value is on the scale of the assets' variances, and return for a mean-variance risk aversion. It pulls the weights toward the current ones without stopping them anywhere.
+- **Costs** are finite and at least 0, in units of return per unit of weight: 0.001 is 10 basis points. Costs of 0 charge nothing and change nothing.
+
+The cap, the penalty and costs can be set together. All of them work long-only, within any [bounds and groups](/docs/guides/group-constraints), and with `.allow_short()`.
+
+### With each objective
+
+| Method | What it solves with trading settings |
+| --- | --- |
+| `MinVariance` | Minimizes $w^\top\Sigma w + \kappa\lVert w - w_0\rVert^2$, within the cap. It takes no costs |
+| `MeanVariance::risk_aversion` | Maximizes $\mu^\top w - \tfrac{\gamma}{2}w^\top\Sigma w - \kappa\lVert w - w_0\rVert^2 - \sum_i c_i\lvert w_i - w_{0i}\rvert$, within the cap |
+| `MeanVariance::target_return` | Minimizes $w^\top\Sigma w + \kappa\lVert w - w_0\rVert^2$ at the target, within the cap. With any cost above 0, the target is a floor on the return net of costs, $\mu^\top w - \sum_i c_i\lvert w_i - w_{0i}\rvert \ge \rho$ |
+| `MeanVariance::target_volatility` | Not supported: a cap, a penalty or costs return `CutupError::NotSupported` |
+| [`Returns::frontier`](/docs/mean-variance/efficient-frontier) | Not supported: a method with a cap, a penalty or costs returns `CutupError::NotSupported` |
+
+Costs are in units of return, so only mean-variance, whose objective is too, takes them. For minimum variance with costs, use `MeanVariance::risk_aversion(γ)` with expected returns of zero, as the example does: $\gamma$ is then the rate at which you trade variance for cost.
+
+The other methods have no trading settings. [Methods](/docs/methods) lists what each one takes.
+
+## Errors
+
+The settings are checked when the method runs.
+
+| Error | When |
+| --- | --- |
+| `CutupError::MissingCurrentWeights` | A cap, a penalty or costs are set without current weights |
+| `CutupError::InvalidConfig` | The current weights don't sum to 1 within `1e-9` (`field` is `"current_weights"` and `value` their sum), or the cap, the penalty or a uniform cost is negative or not finite (`"max_turnover"`, `"turnover_penalty"`, `"transaction_costs"`) |
+| `CutupError::InvalidAssetValue` | A current weight isn't finite, or one asset's cost is negative or not finite |
+| `CutupError::DimensionMismatch` | Current weights or costs in column order don't have one value per asset, or costs by asset leave one out |
+| `CutupError::UnknownAsset`, `CutupError::DuplicateAsset` | Current weights or costs name an asset that isn't in the data, or name one twice |
+| `CutupError::InfeasibleTurnover` | The cap is below the turnover it takes to move the current weights within the bounds, and to the target return if there is one without costs. Its `minimum` is that turnover |
+| `CutupError::TargetReturnOutOfRange` | With costs, no portfolio within the bounds and the cap nets the target return. Its `lowest` is negative infinity and its `highest` the highest net return |
+| `CutupError::NotSupported` | A cap, a penalty or costs with a target volatility or a frontier. Its `setting` names one of them, and its `with` is `"a target volatility"` or `"a frontier"` |
+
+```rust
+use cutup::{CutupError, MeanVariance, MinVariance, Returns, WeightBounds};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.01,  0.02],
+        [-0.01,  0.02],
+        [ 0.01, -0.02],
+        [-0.01, -0.02],
+    ];
+    let data = Returns::new(&returns)?;
+
+    // A cap with nothing to measure it from.
+    assert_eq!(
+        data.allocate(&MinVariance::default().max_turnover(0.2)),
+        Err(CutupError::MissingCurrentWeights),
+    );
+
+    // Current weights that sum to 0.9.
+    assert_eq!(
+        data.allocate(&MinVariance::default().current_weights([0.5, 0.4])),
+        Err(CutupError::InvalidConfig { field: "current_weights", value: 0.9 }),
+    );
+
+    // Holding 90% of an asset capped at 60% takes a turnover of 0.6 to fix.
+    let outside = MinVariance::default()
+        .bounds(WeightBounds::uniform(0.0, 0.6))
+        .current_weights([0.9, 0.1])
+        .max_turnover(0.2);
+    match data.allocate(&outside) {
+        Err(CutupError::InfeasibleTurnover { minimum, cap }) => {
+            assert!((minimum - 0.6).abs() < 1e-12);
+            assert_eq!(cap, 0.2);
+        }
+        other => panic!("expected InfeasibleTurnover, got {other:?}"),
+    }
+
+    // A target volatility takes no trading settings.
+    let target = MeanVariance::target_volatility(0.02).current_weights([0.5, 0.5]).max_turnover(0.2);
+    assert_eq!(
+        data.allocate(&target),
+        Err(CutupError::NotSupported { setting: "max_turnover", with: "a target volatility" }),
+    );
+    Ok(())
+}
+```
+
+For a longer example on four assets, with each setting's weights, turnover and volatility side by side, run:
+
+```bash
+cargo run --example rebalance
 ```
