@@ -27,7 +27,7 @@ $$
 \delta = \frac{\pi - \rho}{T\,\lVert S - F\rVert^2}, \quad\text{held to } [0, 1]
 $$
 
-$T$ is the number of periods. $\pi$ is the sum, over every entry of $S$, of that entry's estimated variance. $\rho$ is how much of that error the target shares, since the target is built from the same data. For the constant variance target it's taken as 0. $\lVert S - F\rVert^2$ is the sum of the squared differences between the two matrices' entries. More periods, or a sample covariance further from the target, give a smaller intensity.
+$T$ is the number of periods. $\pi / T$ is the sum, over every entry of $S$, of that entry's estimated variance. $\rho / T$ is how much of that error the target shares, since the target is built from the same data. For the constant variance target $\rho$ is taken as 0. $\lVert S - F\rVert^2$ is the sum of the squared differences between the two matrices' entries. More periods, or a sample covariance further from the target, give a smaller intensity.
 
 ## Options
 
