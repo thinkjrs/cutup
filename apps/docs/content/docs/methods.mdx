@@ -313,7 +313,7 @@ fn main() -> Result<(), CutupError> {
 
 - **Fuller pages:** [Group constraints](/docs/guides/group-constraints), [Rebalancing](/docs/guides/rebalancing) and [Rolling allocation](/docs/guides/rolling).
 - **Report:** `Status::Optimal` or `Inexact`, the variance as its objective, the active set's steps, and the simplex method's where a solve uses it, as with groups, the residuals, and each binding constraint with its [shadow price](/docs/reports/shadow-prices) in variance per unit. It warns of `TooFewPeriods` and `NotUnique`.
-- **Examples:** [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Examples:** [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs), and as the baseline in [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) and [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs).
 - **Verified against:** long-short, [the closed form in NumPy](/docs/validation#minimum-variance), minimum-norm when $\Sigma$ is singular. Long-only, with bounds and groups, [support enumeration](/docs/validation#long-only-minimum-variance-and-mean-variance), cross-checked against PyPortfolioOpt. With a turnover cap or penalty, [support enumeration with the trading terms](/docs/validation#rebalancing-turnover-and-costs).
 
 ## Mean-variance
@@ -361,7 +361,7 @@ $$
 
 How they interact:
 
-- **A target volatility takes no rebalancing settings.** Any of them with it is `NotSupported`.
+- **A target volatility takes no rebalancing settings.** A cap, a penalty or costs with it is `NotSupported`.
 - **A target return with costs above 0 becomes a floor** on the return net of them, $\mu^\top w - \sum_i c_i \lvert w_i - w_{0i} \rvert \ge \rho$. If the least variance portfolio already nets $\rho$, that's the answer, and otherwise the net return is exactly $\rho$.
 - **The penalty's units follow the objective.** With a risk aversion $\kappa$ is in units of return. With a target return it's added to the variance, so it's in units of variance.
 - **A target volatility binds only where it can.** Long-only, a $\sigma$ at or above the volatility of the highest-return portfolio within the bounds gives that portfolio. Long-short it always binds, unless every asset has the same expected return.
@@ -375,8 +375,8 @@ How they interact:
 | `TargetReturnOutOfRange` | Long-only, a target return below the lowest or above the highest any portfolio within the bounds reaches. With costs, long-only or long-short, a target above the highest net return within the bounds and the cap, with `lowest` at $-\infty$. |
 | `DegenerateExpectedReturns` | Long-short, a target return when every asset has the same expected return and the target differs from it. |
 | `TargetVolatilityOutOfRange` | A target volatility below the minimum variance portfolio's, by more than `1e-12` of it. `minimum` has that volatility. |
-| `Unbounded` | Long-short, a risk aversion or a target volatility when $\Sigma$ is singular and some fully invested portfolio gains expected return without adding variance. Add shrinkage or regularization, or use more periods. |
-| `NotSupported` | A rebalancing setting with a target volatility, or Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
+| `Unbounded` | Long-short, a risk aversion or a target volatility when $\Sigma$ is singular and some fully invested portfolio gains expected return without adding variance, or a target return with transaction costs when one gains net return that way. Add shrinkage or regularization, or use more periods. |
+| `NotSupported` | A cap, a penalty or costs with a target volatility, or Ledoit-Wolf shrinkage with [another covariance estimate](#covariance-settings). |
 | `ZeroVariance` | An asset's returns have no variance and neither shrinkage nor regularization is applied. |
 | `NonFiniteCovariance` | The adjusted covariance, or the covariance times the risk aversion, isn't finite. |
 | `SingularCovariance` | No finite weights can be computed, or the covariance is too ill-conditioned for the weights to meet their constraints. |
