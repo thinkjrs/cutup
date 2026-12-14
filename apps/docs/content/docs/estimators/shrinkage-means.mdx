@@ -30,7 +30,7 @@ At $\alpha = 0$ these are the sample means, and at $\alpha = 1$ every asset has 
 | Intensity $\alpha$ | $\dfrac{\operatorname{tr}\Sigma - 2\lambda_{\max}}{T\,\lVert\mu - \bar\mu\mathbf{1}\rVert^2}$, held to $[0, 1]$ | $\dfrac{n + 2}{n + 2 + T\,(\mu - \mu_0\mathbf{1})^\top\Sigma^{-1}(\mu - \mu_0\mathbf{1})}$ |
 | Range of $\alpha$ | 0 to 1, with both ends reached | Above 0, up to 1 |
 | What it keeps | The average of the means | The minimum variance portfolio's expected return |
-| The same as | riskfolio-lib's `"JS"` with its default target | riskfolio-lib's `"BS"` with target `"b2"` |
+| The same as | riskfolio-lib's `"JS"` with its default target, where its intensity is within 0 to 1. riskfolio-lib doesn't hold it there | riskfolio-lib's `"BS"` with target `"b2"` |
 
 $\operatorname{tr}\Sigma$ is the sum of the variances, and $\lambda_{\max}$ is the largest eigenvalue of $\Sigma$: the variance of the direction the assets move most in.
 
