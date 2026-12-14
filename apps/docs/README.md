@@ -36,7 +36,12 @@ The changelog, the roadmap, the security policy, and the benchmarks, fuzzing and
 - **Links to other files go where they do from the site:** to the page that shows the file, or to the file on GitHub's `main`. A link to a file that isn't in the repository fails the build.
 - **A code block tagged as rustdoc tags one,** such as `rust,ignore`, is highlighted as its language. These blocks aren't run as snippets.
 
-To add one, add the page and its line in `lib/repository-pages.ts`. The files are Markdown, not MDX, so `<` and `{` in them are text.
+The first two reach the page as Markdown too, at `/docs/changelog.md` and in `/llms-full.txt`.
+
+To add one, add the page and its line in `lib/repository-pages.ts`. The files are Markdown, not MDX, so `{` and a `<` on its own are text. Two things in them need care:
+
+- **HTML fails the build,** with the file and the line: a tag, a comment, or a `Vec<f64>` outside backticks, which reads as a tag.
+- **`$…$` is math,** as on the other pages, so two dollar amounts in one paragraph are set as a formula.
 
 The bundler's root is the repository, in `next.config.mjs`, since these files are outside the app.
 
