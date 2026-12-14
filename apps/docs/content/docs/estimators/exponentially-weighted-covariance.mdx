@@ -172,7 +172,7 @@ $$
 | | Level $b_i$ | Divides by $D$ | The same as |
 | --- | --- | --- | --- |
 | `semicovariance()` | The asset's own sample mean | $T - 1$, since the mean is estimated | riskfolio-lib's `"semi"` |
-| `semicovariance_below(threshold)` | `threshold`, for every asset | $T$, since nothing is estimated | PyPortfolioOpt's `semicovariance` with `benchmark=threshold` |
+| `semicovariance_below(threshold)` | `threshold`, for every asset | $T$, since nothing is estimated | PyPortfolioOpt's `semicovariance` with `benchmark=threshold` and `frequency=1`. Its default multiplies by 252 |
 
 A return above the level counts as the level. Two assets have a semicovariance only from the periods where both fell short.
 
@@ -253,7 +253,7 @@ A method using one of these configs returns:
 | `NotSupported { setting: "ledoit_wolf", with }` | Ledoit-Wolf shrinkage is set with it. `with` is `"an exponentially weighted covariance"` or `"a semicovariance"` |
 | `ZeroVariance` | An asset's variance under the estimate is 0, to rounding, and no shrinkage or regularization gives it a positive one. The error names the asset |
 
-`ZeroVariance` is for an asset whose returns never change, under the exponentially weighted covariance and the semicovariance below the mean. Under `semicovariance_below` it's for an asset that's never below the threshold, which has no downside to measure. A shrinkage above 0 or a regularization above 0 gives such an asset a variance, and the method runs.
+`ZeroVariance` is for an asset whose returns never change, under the exponentially weighted covariance and the semicovariance below the mean. Under the exponentially weighted covariance it's also for an asset whose returns changed only in periods so far back that their weights have decayed to nothing, which takes a half-life far shorter than the history. Under `semicovariance_below` it's for an asset that's never below the threshold, which has no downside to measure. A shrinkage above 0 or a regularization above 0 gives such an asset a variance, and the method runs.
 
 ```rust
 use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, ShrinkageTarget};
