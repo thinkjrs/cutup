@@ -1,26 +1,220 @@
 ---
 title: James-Stein and Bayes-Stein means
-description: Sample means shrunk toward a common value.
+description: Sample means shrunk toward a common value by an intensity estimated from the data, with the errors and a worked case.
 ---
 
-Sample means are noisy, and mean-variance and max Sharpe amplify their differences. `data.james_stein_mean()` shrinks them toward their average, and `data.bayes_stein_mean()` toward the minimum variance portfolio's mean (Jorion, 1986), each by an intensity estimated from the data: the closer the means are next to their noise, the more they're shrunk. James-Stein keeps the average of the means, and Bayes-Stein the minimum variance portfolio's return.
+Sample means are noisy, and `MeanVariance` and `MaxSharpe` amplify the differences between them: the asset that happened to have the highest average gets the most weight. `data.james_stein_mean()` and `data.bayes_stein_mean()` shrink the sample means toward one common value, each by an intensity it estimates from the data. Shrinking means moving every mean the same fraction of the way to that value. The result goes to a method's `expected_returns` setter in place of the sample mean.
+
+## When to use them
+
+- **Use one when the weights follow the sample means too closely:** a mean-variance or maximum Sharpe portfolio that puts most of its weight on one or two assets whose averages you don't trust to last.
+- **James-Stein shrinks toward the average of the means.** It needs at least three assets, and assets whose variances are of a similar size. Where one direction has most of the variance, it changes nothing. See [when it gives the sample means](#when-james-stein-gives-the-sample-means).
+- **Bayes-Stein shrinks toward the mean of the minimum variance portfolio** (Jorion, 1986), the portfolio whose return is estimated most precisely. It measures the distance between the means against the whole covariance, so it works when the assets' variances differ. It needs a covariance that can be inverted: more periods than assets, and no asset that's a combination of others.
+- **Neither puts a lower mean above a higher one.** Every mean moves the same fraction of the way to the target. To change which assets are ahead, use a different estimate: the [exponentially weighted mean](/docs/estimators/exponentially-weighted-mean) to follow recent periods, or [CAPM returns](/docs/estimators/capm-returns) to take the means from a market.
+- **To doubt the covariance instead of the means,** use [Ledoit-Wolf shrinkage](/docs/estimators/ledoit-wolf). The two can be used together.
+- **To do without means,** use a [method](/docs/methods) that doesn't take them, such as `MinVariance` or `RiskParity`.
+
+## The estimates
+
+Both have the same form. With the sample means $\mu$, a target $\mu_0$ and an intensity $\alpha$ between 0 and 1,
+
+$$
+\hat\mu = (1 - \alpha)\,\mu + \alpha\,\mu_0\mathbf{1}
+$$
+
+At $\alpha = 0$ these are the sample means, and at $\alpha = 1$ every asset has the target. Below, $\Sigma$ is the sample covariance, $n$ the number of assets and $T$ the number of periods.
+
+| | `james_stein_mean()` | `bayes_stein_mean()` |
+| --- | --- | --- |
+| Target $\mu_0$ | The average of the means, $\bar\mu$ | The minimum variance portfolio's mean, $\dfrac{\mathbf{1}^\top\Sigma^{-1}\mu}{\mathbf{1}^\top\Sigma^{-1}\mathbf{1}}$ |
+| Intensity $\alpha$ | $\dfrac{\operatorname{tr}\Sigma - 2\lambda_{\max}}{T\,\lVert\mu - \bar\mu\mathbf{1}\rVert^2}$, held to $[0, 1]$ | $\dfrac{n + 2}{n + 2 + T\,(\mu - \mu_0\mathbf{1})^\top\Sigma^{-1}(\mu - \mu_0\mathbf{1})}$ |
+| Range of $\alpha$ | 0 to 1, with both ends reached | Above 0, up to 1 |
+| What it keeps | The average of the means | The minimum variance portfolio's expected return |
+| The same as | riskfolio-lib's `"JS"` with its default target | riskfolio-lib's `"BS"` with target `"b2"` |
+
+$\operatorname{tr}\Sigma$ is the sum of the variances, and $\lambda_{\max}$ is the largest eigenvalue of $\Sigma$: the variance of the direction the assets move most in.
+
+In both, the denominator grows with how far apart the means are next to their noise, and with the number of periods. So the further apart the means are, and the more data there is behind them, the less they're shrunk.
+
+## Options
+
+Neither function takes an argument, so there's nothing to set and no default to know.
+
+- **Both use the sample covariance.** A method's covariance settings don't reach them.
+- **The result is a `Vec<f64>`, one mean per asset in column order,** for `MeanVariance::expected_returns` or `MaxSharpe::expected_returns`.
+- **The intensity isn't returned.** To see it, divide how far a mean moved by how far it was from the target, as the worked case does.
+
+### When James-Stein gives the sample means
+
+The James-Stein intensity is held at 0 whenever its formula is 0 or negative, which is whenever $\operatorname{tr}\Sigma \le 2\lambda_{\max}$:
+
+- **With one or two assets,** always.
+- **When one direction has at least half of the total variance:** one asset far more volatile than the rest, or assets that mostly move together.
+- **When every mean is equal,** since there's nothing to shrink.
+
+On data like that, `james_stein_mean()` returns the sample means, and returns no error or warning. Compare its result with the sample means if you need to know, or use Bayes-Stein, whose intensity is never 0.
+
+## Errors
+
+| Function | Error | When |
+| --- | --- | --- |
+| `james_stein_mean()` | `SingularCovariance` | The covariance's eigenvalues can't be computed, which takes a NaN or a failure to converge |
+| `bayes_stein_mean()` | `ZeroVariance` | An asset's variance is 0, to rounding: its returns never change. The error names the asset |
+| `bayes_stein_mean()` | `SingularCovariance` | The correlation matrix is singular, to rounding, so $\Sigma^{-1}$ doesn't exist: no more periods than assets, or an asset that's a combination of others |
+
+An asset whose returns never change is fine for James-Stein, which doesn't invert anything.
+
+```rust
+use cutup::{CutupError, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // The second asset's return never changes.
+    let constant = Returns::new(&[[0.02, 0.001], [-0.01, 0.001], [0.03, 0.001]])?;
+    let err = constant.bayes_stein_mean();
+    assert_eq!(err, Err(CutupError::ZeroVariance { column: 1, asset: "1".into() }));
+    assert!(constant.james_stein_mean().is_ok());
+
+    // Three periods of three assets: the covariance can't be inverted.
+    let few = Returns::new(&[
+        [0.01,  0.02, 0.00],
+        [0.03, -0.01, 0.01],
+        [0.00,  0.01, 0.02],
+    ])?;
+    assert_eq!(few.bayes_stein_mean(), Err(CutupError::SingularCovariance));
+    assert!(few.james_stein_mean().is_ok());
+    Ok(())
+}
+```
+
+## A worked case
+
+Four assets over eight periods, built so the arithmetic can be followed. Each asset's return is its mean plus or minus 1%, in a pattern that leaves the four uncorrelated. Their means are 0.8%, 0.4%, 0% and −0.4% a period.
 
 ```rust
 use cutup::{CutupError, MeanVariance, Returns};
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
+    let data = Returns::new(&[
+        [ 0.018,  0.014,  0.010,  0.006],
+        [-0.002,  0.014,  0.010, -0.014],
+        [ 0.018, -0.006,  0.010, -0.014],
+        [-0.002, -0.006,  0.010,  0.006],
+        [ 0.018,  0.014, -0.010,  0.006],
+        [-0.002,  0.014, -0.010, -0.014],
+        [ 0.018, -0.006, -0.010, -0.014],
+        [-0.002, -0.006, -0.010,  0.006],
+    ])?;
+    let sample = [0.008, 0.004, 0.000, -0.004];
+    // Both targets are the average of the means here, 0.2%.
+    let target = 0.002;
+
+    // James-Stein: an intensity of 5/14, about 0.357.
+    let james_stein = data.james_stein_mean()?;
+    for (shrunk, mean) in james_stein.iter().zip(sample) {
+        let alpha = (mean - shrunk) / (mean - target);
+        assert!((alpha - 5.0 / 14.0).abs() < 1e-12);
+    }
+    assert!((5.0f64 / 14.0 - 0.357).abs() < 1e-3);
+    // The means: 0.586%, 0.329%, 0.071% and -0.186%.
+    assert!((james_stein[0] - 0.00586).abs() < 1e-5);
+    assert!((james_stein[1] - 0.00329).abs() < 1e-5);
+    assert!((james_stein[2] - 0.00071).abs() < 1e-5);
+    assert!((james_stein[3] + 0.00186).abs() < 1e-5);
+
+    // Bayes-Stein: an intensity of 6/11.6, about 0.517.
+    let bayes_stein = data.bayes_stein_mean()?;
+    for (shrunk, mean) in bayes_stein.iter().zip(sample) {
+        let alpha = (mean - shrunk) / (mean - target);
+        assert!((alpha - 6.0 / 11.6).abs() < 1e-12);
+    }
+    assert!((6.0f64 / 11.6 - 0.517).abs() < 1e-3);
+    // The means: 0.490%, 0.297%, 0.103% and -0.090%.
+    assert!((bayes_stein[0] - 0.00490).abs() < 1e-5);
+    assert!((bayes_stein[1] - 0.00297).abs() < 1e-5);
+    assert!((bayes_stein[2] - 0.00103).abs() < 1e-5);
+    assert!((bayes_stein[3] + 0.00090).abs() < 1e-5);
+
+    // Both keep the average of the means.
+    for means in [&james_stein, &bayes_stein] {
+        assert!((means.iter().sum::<f64>() / 4.0 - target).abs() < 1e-15);
+    }
+
+    // Mean-variance holds 94% of the first asset on the sample means, 78% on the James-Stein
+    // means and 71% on the Bayes-Stein ones. The rest is in the second asset.
+    let method = MeanVariance::risk_aversion(40.0);
+    let on_sample = data.allocate(&method)?;
+    let on_james_stein = data.allocate(&method.clone().expected_returns(james_stein))?;
+    let on_bayes_stein = data.allocate(&method.clone().expected_returns(bayes_stein))?;
+    assert!((on_sample[0] - 0.9375).abs() < 1e-6);
+    assert!((on_james_stein[0] - 0.78125).abs() < 1e-6);
+    assert!((on_bayes_stein[0] - 0.7112).abs() < 1e-4);
+    for weights in [&on_sample, &on_james_stein, &on_bayes_stein] {
+        assert!((weights[0] + weights[1] - 1.0).abs() < 1e-9);
+    }
+    Ok(())
+}
+```
+
+Each asset has the same variance, $v = 8 \times 0.01^2 / 7$, about 0.000114, and no covariance with the others. So $\Sigma = vI$, the minimum variance portfolio holds the four equally, and both targets are the average of the means, 0.2%. The means are 0.6%, 0.2%, −0.2% and −0.6% from it, and the squares of those sum to 0.00008.
+
+- **James-Stein's intensity is $\tfrac{5}{14}$, about 0.357.** The sum of the variances is $4v$ and the largest eigenvalue is $v$, so the numerator is $4v - 2v = 2v$. The denominator is $8 \times 0.00008$. Every mean moves 36% of the way to 0.2%: the highest from 0.8% to 0.586%, and the lowest from −0.4% to −0.186%.
+- **Bayes-Stein's intensity is $\tfrac{6}{11.6}$, about 0.517.** The distance between the means and the target, measured against the covariance, is $0.00008 / v = 0.7$. With $n + 2 = 6$ and $T = 8$, the intensity is $6 / (6 + 8 \times 0.7)$. Every mean moves 52% of the way: the highest to 0.490%, and the lowest to −0.090%.
+- **Both move every mean toward 0.2%,** the high ones down and the low ones up, and leave their order and their average as they were.
+- **The weights spread out.** `MeanVariance::risk_aversion(40.0)` holds 94% of the first asset on the sample means, 78% on the James-Stein means and 71% on the Bayes-Stein ones. The differences between the means are smaller, so the variance counts for more next to them.
+
+### Data where James-Stein does nothing
+
+On the six periods of four assets below, the second asset is far more volatile than the others. One direction has at least half of the variance, so the James-Stein intensity is 0. Bayes-Stein shrinks the same means 90% of the way to its target.
+
+```rust
+use cutup::{CutupError, MinVariance, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
         [ 0.010, -0.020,  0.005,  0.003],
         [-0.004,  0.015,  0.002, -0.001],
         [ 0.007,  0.003, -0.006,  0.004],
         [ 0.002, -0.001,  0.004,  0.000],
         [-0.006,  0.008, -0.003,  0.002],
         [ 0.004, -0.002,  0.001, -0.003],
-    ];
-    let data = Returns::new(&returns)?;
-    let method = MeanVariance::risk_aversion(3.0).expected_returns(data.bayes_stein_mean()?);
-    let weights = data.allocate(&method)?;
-    println!("Mean-variance, Bayes-Stein: {:?}", weights.as_slice());
+    ])?;
+    let sample: Vec<f64> = (0..4)
+        .map(|asset| {
+            let mut weights = vec![0.0; 4];
+            weights[asset] = 1.0;
+            Ok(data.stats(&Weights::from(weights))?.expected_return())
+        })
+        .collect::<Result<_, CutupError>>()?;
+
+    // James-Stein returns the sample means.
+    let james_stein = data.james_stein_mean()?;
+    for (shrunk, mean) in james_stein.iter().zip(&sample) {
+        assert!((shrunk - mean).abs() < 1e-15);
+    }
+
+    // Bayes-Stein's target is the minimum variance portfolio's mean, long-short: 0.092% a
+    // period. The average of the means is 0.1%.
+    let min_variance = data.allocate(&MinVariance::default().allow_short())?;
+    let target = data.stats(&min_variance)?.expected_return();
+    assert!((target - 0.00092).abs() < 1e-5);
+    assert!((sample.iter().sum::<f64>() / 4.0 - 0.001).abs() < 1e-15);
+
+    // Its intensity is 0.90.
+    let bayes_stein = data.bayes_stein_mean()?;
+    for (shrunk, mean) in bayes_stein.iter().zip(&sample) {
+        let alpha = (mean - shrunk) / (mean - target);
+        assert!((alpha - 0.90).abs() < 1e-3);
+    }
+
+    // The minimum variance portfolio's expected return is the same on the shrunk means.
+    let after: f64 = min_variance.iter().zip(&bayes_stein).map(|(w, m)| w * m).sum();
+    assert!((after - target).abs() < 1e-12);
     Ok(())
 }
 ```
+
+Six periods say little about four means, and the Bayes-Stein intensity of 0.90 says so: it leaves a tenth of the differences between them. Its target, 0.092%, isn't the average of the means, 0.1%, because the minimum variance portfolio doesn't hold the assets equally.
+
+## How they're checked
+
+Both are checked against their definitions written out in NumPy, and cross-checked against other libraries. [Validation](/docs/validation) lists them.
