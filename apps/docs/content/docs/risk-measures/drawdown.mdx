@@ -10,9 +10,9 @@ description: The least conditional drawdown at risk, from the path of the return
 - **Pick it when losses in a row are the risk.** Three losing periods in a row are a deeper drawdown than the same three spread out, and `MinCdar` is the one method that tells them apart.
 - **Pick [`MinCvar`](/docs/methods#minimum-cvar) when one bad period is the risk,** whenever it comes. CVaR averages the worst single periods and ignores their order.
 - **Pick [`MinVariance`](/docs/methods#minimum-variance) or [`MinMad`](/docs/risk-measures/mean-absolute-deviation) for the spread of the returns** around their mean, gains and losses alike.
-- **The rows have to be in time order.** It's the only method whose answer changes when the periods are reordered. On returns with no order, such as simulated scenarios, a drawdown means nothing.
+- **The rows have to be in time order.** It's the only method whose answer changes when the periods are reordered, unless another is given an [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance), which weighs recent periods more. On returns with no order, such as simulated scenarios, a drawdown means nothing.
 - **It sums returns, it doesn't compound them.** That keeps the program linear. With returns of a few percent a period the two differ only in the second order.
-- **It needs enough periods for a tail.** At a confidence $\beta$, the tail is $(1 - \beta)T$ of the $T$ periods. Under one period, CDaR is the maximum drawdown, which is what you get below 20 periods at the default of 0.95.
+- **It needs enough periods for a tail.** At a confidence $\beta$, the tail is $(1 - \beta)T$ of the $T$ periods. At one period or under, CDaR is the maximum drawdown, which is what you get with up to 20 periods at the default of 0.95.
 - **It's long-only.** A floor can't be negative, and there's no `.allow_short()`.
 
 ## Drawdowns and CDaR
@@ -136,8 +136,10 @@ fn main() -> Result<(), CutupError> {
     let default = data.allocate(&MinCdar::default())?;
     assert!(near(data.cdar(&default, 0.95)?, 0.01));
     assert!(near(data.stats(&default)?.max_drawdown(), 0.01));
-    // That's so below 20 periods: the tail, (1 − β)T, reaches one period at 20.
-    assert!((1.0 - 0.95) * 19.0 < 1.0 && (1.0 - 0.95) * 20.0 >= 1.0);
+    // That's so up to 20 periods: the tail, (1 − β)T, is one period at 20, and more than
+    // one from 21.
+    let tail = |periods: f64| (1.0 - 0.95) * periods;
+    assert!((tail(20.0) - 1.0).abs() < 1e-12 && tail(21.0) > 1.0 + 1e-12);
 
     // A confidence has to be inside 0 to 1.
     assert_eq!(
