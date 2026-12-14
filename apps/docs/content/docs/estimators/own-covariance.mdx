@@ -1,31 +1,234 @@
 ---
 title: Your own covariance
-description: Give a covariance matrix in place of the one estimated from the returns.
+description: Give a covariance matrix in place of the one estimated from the returns, with what's checked, the errors and a worked case.
 ---
 
-Every covariance-based method uses the sample covariance of your returns unless you give it another estimate, such as one from a factor model or another library, with `CovarianceConfig::matrix`. It takes one row and one column per asset, in column order, and checks the matrix is symmetric and positive semidefinite, to rounding. Shrinkage and regularization still apply on top of it.
+Every covariance-based method uses the sample covariance of your returns unless you give it another. `CovarianceConfig::matrix` takes a covariance matrix you already have, such as one from a factor model, another library or a longer history than the returns you're passing, and the method uses it as it is.
+
+## When to use it
+
+- **Use it when you have a better estimate than the returns can give:** a factor model's, a vendor's, one estimated on more history or at a higher frequency, or one you've stressed by hand.
+- **Use it to reproduce another tool's weights,** by giving cutup the same matrix that tool used.
+- **Don't use it for an estimate cutup makes itself.** An [exponentially weighted covariance or a semicovariance](/docs/estimators/exponentially-weighted-covariance) and [Ledoit-Wolf shrinkage](/docs/estimators/ledoit-wolf) are settings, and they stay in step with the returns as the data changes. A matrix you give is fixed.
+- **It replaces the covariance only.** The expected returns are still the sample mean of the returns unless you set `.expected_returns(..)`, and `MinCvar`, `MinMad` and `MinCdar` use the returns themselves and take no covariance.
+
+The methods that take it are `MinVariance`, `MeanVariance`, `MaxSharpe`, `MaxDiversification`, `RiskParity`, `Hrp`, `Herc` and `BlackLitterman`, each with `.covariance(config)`. `data.stats_with(&weights, &config)` measures a portfolio's volatility with it.
+
+## Options
+
+Three constructors take the same matrix in different shapes. Each checks it and returns a `CovarianceConfig`, or an error.
+
+| Constructor | Takes |
+| --- | --- |
+| `CovarianceConfig::matrix(&rows)` | Rows of values: arrays, slices or `Vec`s, one row per asset |
+| `CovarianceConfig::matrix_flat(&values, assets)` | One flat, row-major slice of `assets × assets` values, such as a JavaScript `Float64Array` |
+| `CovarianceConfig::from_matrix(matrix)` | A nalgebra `DMatrix`, with the `nalgebra` feature |
+
+The matrix has one row and one column per asset, in the data's column order. It isn't matched to [labels](/docs/guides/labels), so its order is yours to get right. It's in the units of the returns squared, per period: variances on the diagonal, covariances off it.
+
+What's checked, and what's allowed for rounding:
+
+- **Symmetric, to rounding.** Entries that differ from their transposes by up to $10^{-12}$ of the largest entry are averaged. A larger difference is an error.
+- **Positive semidefinite, to rounding.** No portfolio can have a negative variance, which is the same as no eigenvalue being negative. Eigenvalues down to $-10 n \varepsilon$ of the largest are allowed, where $n$ is the number of assets and $\varepsilon$ is the spacing of an `f64` at 1, about $2.2 \times 10^{-16}$.
+- **Its size against the data is checked later,** by the method that uses it, since the config doesn't know the data.
+
+How it combines with the other covariance settings:
+
+| Set with it | What happens |
+| --- | --- |
+| `.shrinkage(λ)` | Applies on top: toward the average of the matrix's own variances, with no correlation |
+| `.regularization(ε)` | Applies on top: $\varepsilon$ is added to every variance |
+| `.ledoit_wolf(target)` | The method returns `NotSupported`. The intensity is estimated from the returns a covariance comes from, and a given matrix has none |
+| A second `.covariance(config)` | Replaces the first, with any shrinkage or regularization set before it |
+
+With both adjustments the matrix $\Sigma$ becomes $\lambda\bar\sigma^2 I + (1 - \lambda)\Sigma + \varepsilon I$, where $\bar\sigma^2$ is the average of its variances. Neither has a default: unless one is set, the matrix is used as given.
+
+Three more things follow from the matrix not coming from the returns:
+
+- **`Hrp` and `Herc` still cluster on the correlations of the returns.** The matrix changes only how they split the weight within the clusters.
+- **A [report](/docs/reports) doesn't warn of too few periods.** That warning is about a covariance estimated from no more periods than assets, and the periods have no part in a given matrix.
+- **A variance of exactly 0 is taken as given.** A method returns `ZeroVariance` for that asset unless shrinkage or regularization gives it a positive variance. A variance rounded a little below 0, which the check allows, is treated the same way.
 
 ```rust
-use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, RiskParity};
+use cutup::{CovarianceConfig, CutupError};
+use nalgebra::dmatrix;
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-    ];
-    let data = Returns::new(&returns)?;
-    let covariance = CovarianceConfig::matrix(&[
-        [1.0e-4, 2.0e-5, 0.0],
-        [2.0e-5, 4.0e-4, 1.0e-5],
-        [0.0, 1.0e-5, 9.0e-5],
-    ])?;
+    // The same matrix, three ways.
+    let rows = CovarianceConfig::matrix(&[[1e-4, 2e-5], [2e-5, 4e-4]])?;
+    let flat = CovarianceConfig::matrix_flat(&[1e-4, 2e-5, 2e-5, 4e-4], 2)?;
+    let matrix = CovarianceConfig::from_matrix(dmatrix![1e-4, 2e-5; 2e-5, 4e-4])?;
+    assert_eq!(rows, flat);
+    assert_eq!(rows, matrix);
 
-    let min_variance = data.allocate(&MinVariance::default().covariance(covariance.clone()))?;
-    let risk_parity = data.allocate(&RiskParity::default().covariance(covariance.shrinkage(0.1)))?;
-    println!("Min variance: {:?}", min_variance.as_slice());
-    println!("Risk parity: {:?}", risk_parity.as_slice());
+    // A difference within rounding is averaged away.
+    let (above, below) = (2e-5, 2e-5 + 1e-18);
+    let rounded = CovarianceConfig::matrix(&[[1e-4, above], [below, 4e-4]])?;
+    let middle = (above + below) / 2.0;
+    assert_eq!(rounded, CovarianceConfig::matrix(&[[1e-4, middle], [middle, 4e-4]])?);
+
+    // No adjustment is set until you set one.
+    assert_eq!((rows.lambda(), rows.epsilon()), (None, None));
+    let adjusted = rows.shrinkage(0.1).regularization(1e-8);
+    assert_eq!((adjusted.lambda(), adjusted.epsilon()), (Some(0.1), Some(1e-8)));
     Ok(())
 }
 ```
+
+## Errors
+
+From the constructors:
+
+| Error | When |
+| --- | --- |
+| `NoAssets` | There are no rows, the rows are empty, or `assets` is 0 |
+| `RaggedRows` | A row has a different number of values from the first. For `matrix_flat`, the number of values isn't a multiple of `assets` |
+| `DimensionMismatch { field: "covariance", .. }` | The matrix isn't square: the rows don't have one value per row. For `matrix_flat`, the values don't make `assets` rows |
+| `NonFiniteValue { row, col }` | A value is NaN or infinite |
+| `AsymmetricCovariance { row, col }` | An entry differs from its transpose by more than rounding |
+| `IndefiniteCovariance { eigenvalue }` | An eigenvalue is negative beyond rounding, so some portfolio would have a negative variance. `eigenvalue` is the smallest one |
+| `NotConverged` | The matrix's eigenvalues couldn't be computed, so it couldn't be checked |
+
+From a method using the config:
+
+| Error | When |
+| --- | --- |
+| `DimensionMismatch { field: "covariance", .. }` | The matrix has another number of assets than the data |
+| `ZeroVariance` | An asset is given a variance of 0, and no shrinkage or regularization raises it. The error names the asset |
+| `NotSupported { setting: "ledoit_wolf", with: "a given covariance" }` | Ledoit-Wolf shrinkage is set with it |
+| `InvalidConfig { field: "shrinkage", .. }` or `{ field: "regularization", .. }` | A shrinkage set with it is outside 0 to 1, or a regularization is negative, NaN or infinite |
+| `SingularCovariance` | Every variance is 0 after the adjustments, which leaves nothing to allocate by |
+| `NonFiniteCovariance` | The matrix isn't finite after the adjustments, such as entries near the largest `f64` with a regularization as large added |
+
+A method can still return its own errors on a matrix that passes every check. A covariance that's singular, such as two assets given the same row, is a valid covariance, and what a method does with it is the method's to say: see [Methods](/docs/methods).
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, ShrinkageTarget};
+
+fn main() -> Result<(), CutupError> {
+    // A correlation of 2: some portfolio would have a negative variance.
+    let err = CovarianceConfig::matrix(&[[1e-4, 2e-4], [2e-4, 1e-4]]);
+    let Err(CutupError::IndefiniteCovariance { eigenvalue }) = err else {
+        panic!("expected an indefinite covariance");
+    };
+    assert!((eigenvalue + 1e-4).abs() < 1e-12);
+
+    let err = CovarianceConfig::matrix(&[[1e-4, 2e-5], [3e-5, 4e-4]]);
+    assert_eq!(err, Err(CutupError::AsymmetricCovariance { row: 0, col: 1 }));
+
+    // One row of two values isn't square.
+    let err = CovarianceConfig::matrix(&[[1e-4, 2e-5]]);
+    let not_square = CutupError::DimensionMismatch { field: "covariance", expected: 1, actual: 2 };
+    assert_eq!(err, Err(not_square));
+
+    let err = CovarianceConfig::matrix(&[vec![1e-4, 2e-5], vec![2e-5]]);
+    assert_eq!(err, Err(CutupError::RaggedRows { row: 1, expected: 2, actual: 1 }));
+    let err = CovarianceConfig::matrix(&[[1e-4, f64::NAN], [2e-5, 4e-4]]);
+    assert_eq!(err, Err(CutupError::NonFiniteValue { row: 0, col: 1 }));
+    let none: [[f64; 2]; 0] = [];
+    assert_eq!(CovarianceConfig::matrix(&none), Err(CutupError::NoAssets));
+
+    // The rest come from the method, which has the data.
+    let data = Returns::new(&[[0.010, 0.021], [-0.008, -0.015], [0.004, 0.009]])?;
+    let allocate =
+        |config: CovarianceConfig| data.allocate(&MinVariance::default().covariance(config));
+
+    let three = CovarianceConfig::matrix(&[
+        [1e-4, 0.0, 0.0],
+        [0.0, 1e-4, 0.0],
+        [0.0, 0.0, 1e-4],
+    ])?;
+    let wrong_size = CutupError::DimensionMismatch { field: "covariance", expected: 2, actual: 3 };
+    assert_eq!(allocate(three), Err(wrong_size));
+
+    // A variance of 0, until shrinkage gives the asset a share of the average.
+    let riskless = CovarianceConfig::matrix(&[[1e-4, 0.0], [0.0, 0.0]])?;
+    let zero = CutupError::ZeroVariance { column: 1, asset: "1".into() };
+    assert_eq!(allocate(riskless.clone()), Err(zero));
+    assert!(allocate(riskless.shrinkage(0.1)).is_ok());
+
+    let given = CovarianceConfig::matrix(&[[1e-4, 0.0], [0.0, 4e-4]])?;
+    let err = allocate(given.clone().ledoit_wolf(ShrinkageTarget::ConstantVariance));
+    let with = "a given covariance";
+    assert_eq!(err, Err(CutupError::NotSupported { setting: "ledoit_wolf", with }));
+    let err = allocate(given.clone().shrinkage(1.5));
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "shrinkage", value: 1.5 }));
+    let err = allocate(given.regularization(-1.0));
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "regularization", value: -1.0 }));
+
+    let zeros = CovarianceConfig::matrix(&[[0.0, 0.0], [0.0, 0.0]])?;
+    assert_eq!(allocate(zeros.shrinkage(0.5)), Err(CutupError::SingularCovariance));
+    let huge = CovarianceConfig::matrix(&[[1e308, 0.0], [0.0, 1e308]])?;
+    assert_eq!(allocate(huge.regularization(1e308)), Err(CutupError::NonFiniteCovariance));
+    Ok(())
+}
+```
+
+## A worked case
+
+Two assets with no correlation, the second with four times the variance of the first. The returns are there for the method to have data: with a given matrix, the minimum variance weights come from the matrix alone.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, MinVariance, Returns, RiskParity, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.010,  0.021],
+        [-0.008, -0.015],
+        [ 0.004,  0.009],
+    ])?;
+    let given = CovarianceConfig::matrix(&[[1e-4, 0.0], [0.0, 4e-4]])?;
+    let min_variance = |config: &CovarianceConfig| {
+        data.allocate(&MinVariance::default().covariance(config.clone()))
+    };
+
+    // As given: 80% and 20%.
+    let weights = min_variance(&given)?;
+    assert!((weights[0] - 0.8).abs() < 1e-12 && (weights[1] - 0.2).abs() < 1e-12);
+
+    // Other returns, the same weights.
+    let other = Returns::new(&[[0.02, -0.01], [0.00, 0.03], [-0.01, 0.01]])?;
+    let elsewhere = other.allocate(&MinVariance::default().covariance(given.clone()))?;
+    assert!((elsewhere[0] - weights[0]).abs() < 1e-12);
+
+    // The portfolio's variance under the matrix: 0.8² · 1e-4 + 0.2² · 4e-4 = 0.00008.
+    let stats = data.stats_with(&weights, &given)?;
+    assert!((stats.volatility().powi(2) - 8e-5).abs() < 1e-15);
+
+    // Shrunk halfway to the average variance, 2.5e-4: variances of 1.75e-4 and 3.25e-4, so
+    // 65% and 35%.
+    let shrunk = given.clone().shrinkage(0.5);
+    let first = data.stats_with(&Weights::from(vec![1.0, 0.0]), &shrunk)?;
+    assert!((first.volatility().powi(2) - 1.75e-4).abs() < 1e-15);
+    let weights = min_variance(&shrunk)?;
+    assert!((weights[0] - 0.65).abs() < 1e-12);
+
+    // Regularized by 1e-4: variances of 2e-4 and 5e-4, so 5/7 and 2/7.
+    let weights = min_variance(&given.clone().regularization(1e-4))?;
+    assert!((weights[0] - 5.0 / 7.0).abs() < 1e-12);
+
+    // Both: variances of 2.75e-4 and 4.25e-4, so 4.25/7, about 60.7%.
+    let weights = min_variance(&given.clone().shrinkage(0.5).regularization(1e-4))?;
+    assert!((weights[0] - 4.25 / 7.0).abs() < 1e-12);
+    assert!((4.25f64 / 7.0 - 0.607).abs() < 1e-3);
+
+    // Risk parity as given: two thirds and one third.
+    let weights = data.allocate(&RiskParity::default().covariance(given))?;
+    assert!((weights[0] - 2.0 / 3.0).abs() < 1e-9);
+    Ok(())
+}
+```
+
+With no correlation, the minimum variance weights are in proportion to one over each variance:
+
+$$
+w_i = \frac{1 / \sigma_i^2}{\sum_j 1 / \sigma_j^2}
+$$
+
+- **As given, the weights are 80% and 20%.** The variances are 0.0001 and 0.0004, so the first asset gets four times the weight of the second. The portfolio's variance is $0.8^2 \times 0.0001 + 0.2^2 \times 0.0004 = 0.00008$, below either asset's.
+- **With `.shrinkage(0.5)`, they're 65% and 35%.** Each variance moves halfway to the average, 0.00025: to 0.000175 and 0.000325. The assets look more alike, so the weights are closer to equal.
+- **With `.regularization(1e-4)`, they're $\tfrac57$ and $\tfrac27$.** Each variance rises by 0.0001, to 0.0002 and 0.0005. It also moves the weights toward equal, by adding the same amount to each and not by averaging.
+- **With both, the first asset has 60.7%.** The variances are 0.000275 and 0.000425, the same whichever adjustment is applied first.
+- **`RiskParity` gives two thirds and one third.** With no correlation, equal risk contributions are weights in proportion to one over each volatility, and the volatilities are 1% and 2%.
+
+To give the covariance and the expected returns from one model, see [Black-Litterman](/docs/mean-variance/black-litterman), whose posterior covariance is passed the same way.
