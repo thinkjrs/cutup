@@ -152,7 +152,7 @@ Two cases list less. Short of the target, the weights are the most return the bo
 
 | Error | When |
 | --- | --- |
-| `TargetVolatilityOutOfRange` | `σ` is below the minimum variance portfolio's volatility within the bounds, by more than `1e-12` of it. Its `minimum` is that volatility. So is a `σ` of 0, whenever the minimum variance portfolio has any variance. |
+| `TargetVolatilityOutOfRange` | `σ` is below the minimum variance portfolio's volatility within the bounds, by more than `1e-12` of it. Its `minimum` is that volatility. A `σ` of 0 is out of range too, whenever the minimum variance portfolio has any variance. |
 | `InvalidConfig` | `σ` is negative or not finite, the shrinkage is outside 0 to 1, the regularization is negative or not finite, a uniform bound or a group's limit is invalid, or current weights don't sum to 1 within `1e-9`. Its `field` names the setting. |
 | `NotSupported` | A turnover cap, a turnover penalty or transaction costs are set, or Ledoit-Wolf shrinkage is set on a covariance that isn't the sample one. |
 | `InvalidAssetValue` | An expected return isn't finite, an asset's floor is negative or not finite, or its cap is below its floor or NaN. |
@@ -165,3 +165,4 @@ Two cases list less. Short of the target, the weights are the most return the bo
 | `ZeroVariance` | An asset's returns are constant, and neither shrinkage nor regularization gives it a variance. |
 | `NonFiniteCovariance`, `SingularCovariance` | The adjusted covariance isn't finite, or no finite weights can be computed from it. |
 | `NotConverged` | The long-only solver stopped early, which only extreme inputs should cause. |
+| `NonFiniteWeight` | Long-short, `σ` is so large that a weight overflows, as near `f64::MAX`. |
