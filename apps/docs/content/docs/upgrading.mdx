@@ -1,7 +1,27 @@
 ---
 title: Upgrading from 0.3
-description: What 1.0 removed, and what replaces it.
+description: What changes between released versions, from 0.2 through 0.3 and 1.0 to 1.1, and what replaces each name that was removed.
 ---
+
+Two releases removed names: 0.3.0 and 1.0.0. Nothing breaks from 1.0.0 until 2.0. Find the version you're on:
+
+| From | To | What you change |
+| --- | --- | --- |
+| 1.0.x | 1.1.0 | Nothing. [Two fixes change weights](#from-10-to-11), on covariances some trade adds no variance to. |
+| 0.3.x | 1.0.0 | [Two names](#from-03-to-10), if your code still uses them. No weights change. |
+| 0.2.x | 0.3.0 | [Every allocation call](#from-02-to-03), and Rust 1.85. No weights change. |
+| 0.1.x | 0.2.0 | Constructors and the results' type, and every weight but equal weight's changes: see [below](#from-01-to-02). |
+
+The current release is 1.1.0:
+
+```toml
+[dependencies]
+cutup = "1.1.0"
+```
+
+The [changelog](/docs/changelog) has every release in full. This page is the part of it that asks something of your code.
+
+## From 0.3 to 1.0
 
 1.0.0 breaks one thing: it removes the two names that 0.3.0 deprecated. Code that builds on 0.3.13 without deprecation warnings builds on 1.0.0 unchanged, and no weights change.
 
@@ -10,4 +30,168 @@ description: What 1.0 removed, and what replaces it.
 | `PortfolioAllocator` | `Returns` |
 | `Returns::from_returns(&rows)` | `Returns::new(&rows)` |
 
-Code written for 0.2 has more to change, since 0.3.0 made the methods values passed to `allocate`: [`docs/UPGRADING.md`](https://github.com/thinkjrs/cutup/blob/main/docs/UPGRADING.md) maps each name it removed to its replacement.
+To check before you upgrade, build on 0.3.13 and look for deprecation warnings. Each one names its replacement.
+
+What else 1.0 settles:
+
+- **The Rust version** stays at 1.85, as through 0.3.x. After 1.0, raising it is a minor release, never a patch.
+- **The `nalgebra` and `ts-rs` features** follow those crates' versions. Moving either to a version that breaks its own API is a minor release too. To stay on one, pin cutup's minor version: see [Get started](/docs/get-started).
+- **The rest of the API,** with the JSON the [`serde` feature](/docs/guides/json) reads and writes, breaks only in 2.0.
+
+### Within 0.3.x
+
+No 0.3 patch removed anything, but two changes in 0.3.13 can show up in a build:
+
+- **Builders are `#[must_use]`.** A setter whose result is dropped, such as `method.bounds(b);` on a line of its own, never did anything. The compiler now warns about it.
+- **nalgebra's `macros` feature is off.** A crate that used `dmatrix!` or `dvector!` with its own nalgebra's default features off, relying on cutup to turn `macros` on, turns it on itself.
+
+## From 1.0 to 1.1
+
+1.1.0 adds [reports](/docs/reports) and names for constraints, and removes nothing. Code that builds on 1.0 builds on 1.1.0 unchanged.
+
+What it adds, if you want it:
+
+- **`data.run(&method).report()`** returns the weights with their status, the objective, the solvers' steps, the residuals of the optimality conditions and each binding constraint with its [shadow price](/docs/reports/shadow-prices). `data.allocate(&method)` is unchanged, and `data.run(&method).weights()` returns the same weights.
+- **`WeightBounds::named_group(name, members, lower, upper)`** adds a [group](/docs/guides/group-constraints) with a name, which errors and reports call it by. A group added with `group` reads as it did.
+- **`Constraint`** names each constraint a report can price.
+
+What to know of, though none of it needs a change:
+
+- **A method of your own** needn't implement the new `Allocation::solve`, which has a default. Its report says `Status::Uncertified`.
+- **`CutupError::DuplicateConstraint`** is new, for two named groups with the same name. `CutupError` is `#[non_exhaustive]`, so a `match` on it already has a wildcard arm.
+- **JSON:** every payload 1.0 writes reads and writes the same. A group takes an optional `"name"`, written only for a named group.
+- **The Rust version** is still 1.85, and nalgebra still 0.33.
+
+Two fixes change weights, and one changes an error. All three need a covariance that some trade adds no variance to, as with more assets than periods, or a very large `τ`:
+
+- **A turnover cap with transaction costs, long-short at a risk aversion.** The search for the cap's multiplier could end short of the cap, at the current weights. It now trades up to the cap, for more utility.
+- **A target return net of costs.** Where more portfolios than one have the least variance, the search could end past the target. It now ends at the least variance, with the net return at the target.
+- **A Black-Litterman posterior covariance at a `τ` past about `1e15`** could come back with a negative variance. It's now `CutupError::IndefiniteCovariance`.
+
+### The 1.0 patches
+
+1.0.1 to 1.0.5 change no public API. 1.0.2 to 1.0.5 change no method's results. 1.0.1 has four fixes that can:
+
+- **A target return the current weights already meet, with transaction costs,** was `TargetReturnOutOfRange` where the expected returns were exactly 0. It now returns the current weights.
+- **Ties in the linear programs** behind `MinCvar`, `MinMad`, `MinCdar` and the rebalancing settings were broken differently on different platforms and Rust versions. Where a problem has more than one optimal portfolio, 1.0.1 can return another of them than 1.0.0 did, never a worse one.
+- **Expected returns of `-0.0` and `0.0`** now tie, so a target return can end at other weights where the optimum isn't unique.
+- **Trading beside an asset of near-zero variance,** with a turnover cap, a penalty or costs, could stop short of the optimum. Those weights move to it.
+
+## From 0.2 to 0.3
+
+0.3.0 made the methods values passed to `allocate`. It removed the `PortfolioAllocator` methods, `run_portfolio_allocation` and the config structs that 0.2.8 deprecated: `MeanVarianceConfig`, `MeanVarianceObjective`, `MaxSharpeConfig`, `RiskParityConfig`, `HrpConfig` and `HercConfig`. Their [0.2.8 docs](https://docs.rs/cutup/0.2.8/cutup/) still have the deprecation notes.
+
+In 0.2.8, each removed method returned exactly what `allocate` returns for its replacement, so switching changes no weights. The tables give the names as they are in 1.0 and after, so they take 0.2 code straight there.
+
+**Mind the default.** The old min variance, mean-variance and max Sharpe methods are long-short unless their name starts with `long_only_`. `MinVariance`, `MeanVariance` and `MaxSharpe` are long-only unless you call `.allow_short()`. The other methods were always long-only.
+
+| Removed | Replacement |
+| --- | --- |
+| `allocator.ew_allocation()` | `data.allocate(&EqualWeight)?` |
+| `inverse_volatility_allocation()` | `allocate(&InverseVolatility)` |
+| `inverse_variance_allocation()` | `allocate(&InverseVariance)` |
+| `min_variance_allocation()` | `allocate(&MinVariance::default().allow_short())` |
+| `min_variance_allocation_with_config(&c)` | `allocate(&MinVariance::default().allow_short().covariance(c))` |
+| `long_only_min_variance_allocation()` | `allocate(&MinVariance::default())` |
+| `long_only_min_variance_allocation_with_config(&c)` | `allocate(&MinVariance::default().covariance(c))` |
+| `long_only_min_variance_allocation_with_bounds(&c, &b)` | `allocate(&MinVariance::default().covariance(c).bounds(b))` |
+| `mean_variance_allocation(&MeanVarianceConfig::risk_aversion(γ))` | `allocate(&MeanVariance::risk_aversion(γ).allow_short())` |
+| `long_only_mean_variance_allocation(&MeanVarianceConfig::target_return(ρ))` | `allocate(&MeanVariance::target_return(ρ))` |
+| `long_only_mean_variance_allocation_with_bounds(&config, &b)` | `allocate(&MeanVariance::risk_aversion(γ).bounds(b))`, or `target_return(ρ)` |
+| `max_sharpe_allocation(&config)` | `allocate(&MaxSharpe::default().allow_short())` |
+| `long_only_max_sharpe_allocation(&config)` | `allocate(&MaxSharpe::default())` |
+| `max_diversification_allocation()`, `_with_config(&c)` | `allocate(&MaxDiversification::default())`, `.covariance(c)` |
+| `risk_parity_allocation()`, `_with_config(&config)` | `allocate(&RiskParity::default())` |
+| `hrp_allocation()`, `_with_config(&config)` | `allocate(&Hrp::default())` |
+| `hrp_cluster_order(&config)` | `Hrp::default().linkage(l).cluster_order(&data)` |
+| `herc_allocation()`, `_with_config(&config)` | `allocate(&Herc::default())` |
+| `run_portfolio_allocation(prices)` | `Returns::from_prices(&prices)?.allocate(&MinVariance::default().allow_short())` |
+
+The config structs' settings are setters on the values, without the `with_`. [Methods](/docs/methods) lists every one with its default.
+
+| Removed | Replacement |
+| --- | --- |
+| `.with_expected_returns(dvector![..])` | `.expected_returns([..])`, which takes a `Vec<f64>`, an array or a slice, such as `mu.as_slice()` for a `DVector` |
+| `.with_risk_budgets(dvector![..])` | `.risk_budgets([..])` |
+| `.with_covariance(c)` | `.covariance(c)`, or `.shrinkage(λ)` and `.regularization(ε)` directly |
+| `.with_risk_free_rate(r)` | `.risk_free_rate(r)` |
+| `.with_linkage(l)`, `.with_clusters(k)`, `.with_max_clusters(m)` | `.linkage(l)`, `.clusters(k)`, `.max_clusters(m)` |
+
+The other changes in 0.3.0 that code can meet:
+
+| 0.2 | 0.3 and after |
+| --- | --- |
+| `CovarianceConfig::default().with_shrinkage(λ).with_regularization(ε)` | `CovarianceConfig::default().shrinkage(λ).regularization(ε)`. Its fields are private: set them with these, and read them with `config.lambda()` and `config.epsilon()` in place of `config.shrinkage` and `config.regularization`. |
+| `weights.to_hashmap()` | `weights.iter().copied().enumerate().collect::<HashMap<_, _>>()`, `weights.labeled().collect::<HashMap<_, _>>()` by label, or `weights.as_slice()` |
+| `InverseVolatility::default()`, `InverseVariance::default()` | Unchanged, and now also plain `InverseVolatility` and `InverseVariance`, as with `EqualWeight` |
+| `PortfolioAllocator` | `Returns`, since it holds the data and the methods are values. `PortfolioAllocator` was a deprecated alias through 0.3.x, and 1.0.0 removes it. |
+| `from_prices(dmatrix![..])`, `from_returns(dmatrix![..])` | `Returns::from_prices(&[[..], ..])` and `Returns::new(&[[..], ..])` with rows, or `from_prices_flat(&values, assets)` and `new_flat(&values, assets)` with one row-major slice. To keep passing a `DMatrix`, turn on the `nalgebra` feature and call `from_prices_matrix(m)` or `from_matrix(m)`. `from_returns` was a deprecated name for `new` through 0.3.x, and 1.0.0 removes it. |
+| `Hrp` and `Herc` are `Copy` and `Eq` | They're `Clone` and `PartialEq`, since they now take `.covariance(..)`, `.shrinkage(λ)` and `.regularization(ε)`. Clone a value to reuse it. |
+| `WeightBounds::per_asset(lower, upper)` takes `Vec<f64>`s | It takes values per asset, in column order or by asset. Arrays, `Vec`s and slices still work, but a bare `.collect()` passed to it no longer infers its type: collect into a `Vec<f64>`. |
+| Rust 1.78 or newer | Rust 1.85 or newer. cutup itself moves to edition 2024, which doesn't affect crates that depend on it. |
+
+Code that matches on errors, or compares weights, meets five more:
+
+- **Errors name assets by label as well as column.** `ZeroVariance` and `NonFiniteWeight` are `{ column, asset }`, with `asset` the label, where they were `{ asset }` with the column.
+- **A per-asset value out of range** is `InvalidAssetValue`, where it was `InvalidConfig`.
+- **`DimensionMismatch` has a `field`** naming the setting.
+- **A Black-Litterman `View`** on a column out of range is `UnknownAsset`, and a relative view of an asset against itself `DuplicateAsset`, where both were `InvalidConfig`.
+- **`Weights` compare their labels** as well as their values. Weights from labeled data aren't equal to `Weights::from(vec)` with the same values, which are labeled by column.
+
+Code written for 0.2, as it reads now:
+
+```rust
+use std::collections::HashMap;
+
+use cutup::{CovarianceConfig, CutupError, Hrp, Linkage, MinVariance, Returns};
+
+fn main() -> Result<(), CutupError> {
+    let rows = [
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.003,  0.006,  0.001],
+    ];
+    // 0.2: PortfolioAllocator::from_returns(dmatrix![..])
+    let data = Returns::new(&rows)?;
+    // Or from one row-major slice, with the number of assets.
+    let values: Vec<f64> = rows.iter().flatten().copied().collect();
+    let flat = Returns::new_flat(&values, 3)?;
+
+    // 0.2: CovarianceConfig::default().with_shrinkage(0.1).with_regularization(1e-6), then
+    // config.shrinkage and config.regularization
+    let config = CovarianceConfig::default().shrinkage(0.1).regularization(1e-6);
+    assert_eq!(config.lambda(), Some(0.1));
+    assert_eq!(config.epsilon(), Some(1e-6));
+
+    // 0.2: allocator.min_variance_allocation_with_config(&config), which was long-short
+    let method = MinVariance::default().allow_short().covariance(config.clone());
+    let weights = data.allocate(&method)?;
+    assert_eq!(weights, flat.allocate(&method)?);
+    // 0.2: allocator.long_only_min_variance_allocation_with_config(&config)
+    let long_only = data.allocate(&MinVariance::default().covariance(config))?;
+    assert!(long_only.iter().all(|&w| w >= 0.0));
+
+    // 0.2: weights.to_hashmap()
+    let by_column: HashMap<usize, f64> = weights.iter().copied().enumerate().collect();
+    assert_eq!(by_column[&0], weights[0]);
+    let by_label: HashMap<&str, f64> = weights.labeled().collect();
+    assert_eq!(by_label["0"], weights[0]);
+
+    // 0.2: allocator.hrp_cluster_order(&HrpConfig::default().with_linkage(Linkage::Ward))
+    let order = Hrp::default().linkage(Linkage::Ward).cluster_order(&data)?;
+    assert_eq!(order.len(), 3);
+    Ok(())
+}
+```
+
+## From 0.1 to 0.2
+
+0.2.0 fixed how every covariance-based method computed its weights, so every method but equal weight returns different weights than 0.1 did. It also made bad input an error:
+
+- **`PortfolioAllocator::new(prices)`** became `PortfolioAllocator::from_prices(prices)?`, which returns a `Result`. It's `Returns::from_prices` now.
+- **`mvo_allocation`** became `min_variance_allocation`, and `MvoConfig` became `CovarianceConfig`. Both have the replacements [above](#from-02-to-03).
+- **Results** became `Weights`, read by position, where they were a `HashMap<usize, f64>`.
+
+The [changelog](/docs/changelog)'s entry for 0.2.0 has the fixes, and a before and after.
