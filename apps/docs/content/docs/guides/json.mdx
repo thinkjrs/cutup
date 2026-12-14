@@ -163,7 +163,7 @@ Every key may be left out unless it's marked required, and a key left out is the
 
 In `WeightBounds`, a missing `lower` is 0 and a missing `upper` is no cap, as for `WeightBounds::default()`, and `assets` and `groups` may be left out. Inside `assets` and `groups` every limit is required: an asset's `asset`, `lower` and `upper`, and a group's `members`, `lower` and `upper`. A group's `name` is the only key there that may be left out.
 
-In `CovarianceConfig`, at most one of `matrix`, `exponentially_weighted`, `exponentially_weighted_decay`, `semicovariance` and `semicovariance_below` chooses the estimate, and without one it's the sample covariance. `shrinkage`, `ledoit_wolf`, which is `"constant_variance"` or `"constant_correlation"`, and `regularization` adjust it.
+In `CovarianceConfig`, at most one of `matrix`, `exponentially_weighted`, `exponentially_weighted_decay`, `semicovariance` and `semicovariance_below` chooses the estimate, and without one it's the sample covariance. At most one of `shrinkage` and `ledoit_wolf`, which is `"constant_variance"` or `"constant_correlation"`, shrinks it, and `regularization` adjusts it with either or alone.
 
 ```rust
 use cutup::{
