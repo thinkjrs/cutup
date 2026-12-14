@@ -1,26 +1,188 @@
 ---
 title: CAPM returns
-description: Expected returns from each asset's beta to a market portfolio.
+description: Expected returns from each asset's beta to a market portfolio, with the options, the errors and a worked case.
 ---
 
-`data.capm_returns(market_weights, risk_free_rate)` gives each asset the expected return the capital asset pricing model does, `r_f + βᵢ(E[r_m] − r_f)`: its beta to the market portfolio, from the sample covariance, times the market's mean excess return. The market weights are one per asset, in column order or by label, and capitalizations work too. With equal weights it's PyPortfolioOpt's `capm_return`, per period and without compounding. For the returns the market weights imply through a risk aversion instead, `δΣw`, use `BlackLitterman::prior_returns`.
+`data.capm_returns(market_weights, risk_free_rate)` gives each asset the expected return the capital asset pricing model (CAPM) does: the risk-free rate, plus the asset's beta times what the market portfolio earns above that rate. An asset's beta is how far it moves, on average, for each unit the market moves. The result goes to a method's `expected_returns` setter in place of the sample mean.
+
+## When to use it
+
+- **Use it when you trust how the assets move together more than each one's own average.** A sample mean is one noisy number per asset. A CAPM return uses the asset's own history only for its beta, and takes the level from the market as a whole.
+- **Use it as a neutral starting point.** These are the returns under which the market portfolio is the best trade of return for risk, so on their own they give a maximum Sharpe ratio no reason to leave the market weights. The worked case shows it.
+- **Don't use it without a market portfolio that means something:** weights you'd accept as the answer when you know nothing else, such as the sizes of the assets. With equal weights, the market is the average of the assets.
+- **To add views of your own to a market's returns,** use [Black-Litterman](/docs/mean-variance/black-litterman). Its prior, `BlackLitterman::prior_returns`, comes from the market weights through a risk aversion, $\delta\Sigma w$, and not through the market's mean.
+- **To keep each asset's own mean and make it less noisy,** use a [James-Stein or Bayes-Stein mean](/docs/estimators/shrinkage-means). To follow recent periods, use the [exponentially weighted mean](/docs/estimators/exponentially-weighted-mean).
+
+## The estimate
+
+With market weights $w$ that sum to 1, the market's return in period $t$ is $r_{mt} = \sum_i w_i r_{ti}$. Then
+
+$$
+\hat\mu_i = r_f + \beta_i\,(\bar r_m - r_f), \qquad \beta_i = \frac{\operatorname{Cov}(r_i, r_m)}{\operatorname{Var}(r_m)}
+$$
+
+where $\bar r_m$ is the market's sample mean and $r_f$ the risk-free rate. The covariance and the variance are the sample ones, over the same periods.
+
+The market's own beta is 1, so the market weights of these returns give back the market's mean: $\sum_i w_i \hat\mu_i = \bar r_m$.
+
+## Options
+
+Both arguments are required, so neither has a default.
+
+| Argument | Takes | Accepts |
+| --- | --- | --- |
+| `market_weights` | One value per asset: in column order, as an array, a slice or a `Vec`, or by asset, as pairs of a [label](/docs/guides/labels) and a value | Each finite and 0 or above, with a sum above 0 |
+| `risk_free_rate` | The rate per period, in the units of the returns | Any finite number |
+
+- **The market weights are divided by their sum,** so sizes work as well as weights: `[600.0, 300.0, 100.0]` is `[0.6, 0.3, 0.1]`.
+- **By asset, every asset needs a value.** One that's left out isn't taken as 0. Give it a 0 to leave it out of the market.
+- **An asset with a market weight of 0 still gets a return,** from its beta to the market the others make.
+- **The rate is per period,** as the returns are. With daily returns, give a daily rate.
+- **The betas always come from the sample covariance.** A method's covariance settings, such as [shrinkage](/docs/estimators/ledoit-wolf), don't reach them.
+- **The rate here and `MaxSharpe::risk_free_rate` are separate settings.** `MaxSharpe`'s is 0 until you set it, so set both to the same rate.
+- **With equal weights** it's PyPortfolioOpt's `capm_return` with its default market, per period and without compounding.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `DimensionMismatch { field: "market_weights", .. }` | There isn't one market weight per asset: in column order, or by asset with one left out |
+| `UnknownAsset` | A pair names an asset that isn't in the data |
+| `DuplicateAsset` | The pairs name an asset twice |
+| `InvalidAssetValue { field: "market_weights", .. }` | A market weight is negative, NaN or infinite. The error names the asset |
+| `InvalidConfig { field: "market_weights", .. }` | The market weights sum to 0 |
+| `InvalidConfig { field: "risk_free_rate", .. }` | The rate is NaN or infinite |
+| `RisklessMarket` | The market portfolio has no variance, to rounding, such as all of it in an asset whose return never changes. No asset has a beta to it |
 
 ```rust
-use cutup::{CutupError, MaxSharpe, Returns};
+use cutup::{CutupError, Returns};
 
 fn main() -> Result<(), CutupError> {
-    let returns = [
+    let data = Returns::new(&[
         [ 0.010, -0.020,  0.005],
         [-0.004,  0.015,  0.002],
         [ 0.007,  0.003, -0.006],
         [ 0.002, -0.001,  0.004],
         [-0.006,  0.008, -0.003],
-    ];
-    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
-    // Market capitalizations, and a risk-free rate of 0.01% a period.
-    let capm = data.capm_returns([("A", 600.0), ("B", 300.0), ("C", 100.0)], 0.0001)?;
-    let weights = data.allocate(&MaxSharpe::default().risk_free_rate(0.0001).expected_returns(capm))?;
-    println!("Max Sharpe, CAPM returns: {:?}", weights.as_slice());
+    ])?
+    .labeled(["A", "B", "C"])?;
+
+    let short = CutupError::DimensionMismatch { field: "market_weights", expected: 3, actual: 2 };
+    assert_eq!(data.capm_returns([1.0, 1.0], 0.0), Err(short.clone()));
+    // By asset, C can't be left out.
+    assert_eq!(data.capm_returns([("A", 1.0), ("B", 1.0)], 0.0), Err(short));
+
+    let err = data.capm_returns([("A", 1.0), ("Z", 1.0), ("C", 1.0)], 0.0);
+    assert!(matches!(err, Err(CutupError::UnknownAsset { .. })));
+    let err = data.capm_returns([("A", 1.0), ("A", 1.0), ("C", 1.0)], 0.0);
+    assert_eq!(err, Err(CutupError::DuplicateAsset { column: 0, asset: "A".into() }));
+
+    let err = data.capm_returns([1.0, -1.0, 1.0], 0.0);
+    let negative = CutupError::InvalidAssetValue {
+        field: "market_weights",
+        column: 1,
+        asset: "B".into(),
+        value: -1.0,
+    };
+    assert_eq!(err, Err(negative));
+    let err = data.capm_returns([0.0, 0.0, 0.0], 0.0);
+    assert_eq!(err, Err(CutupError::InvalidConfig { field: "market_weights", value: 0.0 }));
+    let err = data.capm_returns([1.0, 1.0, 1.0], f64::NAN);
+    assert!(matches!(err, Err(CutupError::InvalidConfig { field: "risk_free_rate", .. })));
+
+    // An asset with no weight in the market still gets a return.
+    let without_c = data.capm_returns([("A", 2.0), ("B", 1.0), ("C", 0.0)], 0.0)?;
+    assert!(without_c.len() == 3 && without_c[2].is_finite());
+
+    // A market that's all in an asset whose return never changes.
+    let with_cash = Returns::new(&[[0.02, 0.001], [-0.01, 0.001], [0.03, 0.001]])?;
+    assert_eq!(with_cash.capm_returns([0.0, 1.0], 0.0), Err(CutupError::RisklessMarket));
     Ok(())
 }
 ```
+
+## A worked case
+
+Three assets over five periods, with sizes of 600, 300 and 100, and a risk-free rate of 0.01% a period.
+
+```rust
+use cutup::{CutupError, MaxSharpe, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let data = Returns::new(&[
+        [ 0.010, -0.020,  0.005],
+        [-0.004,  0.015,  0.002],
+        [ 0.007,  0.003, -0.006],
+        [ 0.002, -0.001,  0.004],
+        [-0.006,  0.008, -0.003],
+    ])?
+    .labeled(["A", "B", "C"])?;
+    let rate = 0.0001;
+    let capm = data.capm_returns([("A", 600.0), ("B", 300.0), ("C", 100.0)], rate)?;
+
+    // Sizes are divided by their sum.
+    let from_weights = data.capm_returns([0.6, 0.3, 0.1], rate)?;
+    for (a, b) in capm.iter().zip(&from_weights) {
+        assert!((a - b).abs() < 1e-15);
+    }
+
+    // The market earns 0.142% a period, 0.132% above the rate.
+    let market = data.stats(&Weights::from(vec![0.6, 0.3, 0.1]))?.expected_return();
+    assert!((market - 0.00142).abs() < 1e-15);
+    let premium = market - rate;
+    assert!((premium - 0.00132).abs() < 1e-15);
+
+    // Each asset's beta, back from its return: 1.33, 0.90 and -0.66.
+    let betas: Vec<f64> = capm.iter().map(|mu| (mu - rate) / premium).collect();
+    assert!((betas[0] - 1.329).abs() < 1e-3);
+    assert!((betas[1] - 0.896).abs() < 1e-3);
+    assert!((betas[2] + 0.664).abs() < 1e-3);
+    // The market's own beta is 1.
+    let market_beta = 0.6 * betas[0] + 0.3 * betas[1] + 0.1 * betas[2];
+    assert!((market_beta - 1.0).abs() < 1e-12);
+
+    // The returns: 0.185%, 0.128% and -0.078% a period.
+    assert!((capm[0] - 0.001855).abs() < 1e-6);
+    assert!((capm[1] - 0.001282).abs() < 1e-6);
+    assert!((capm[2] + 0.000776).abs() < 1e-6);
+    // C's is below the rate, and its sample mean was 0.04%.
+    assert!(capm[2] < rate);
+    let sample = |weights: [f64; 3]| -> Result<f64, CutupError> {
+        Ok(data.stats(&Weights::from(weights.to_vec()))?.expected_return())
+    };
+    assert!((sample([0.0, 0.0, 1.0])? - 0.0004).abs() < 1e-15);
+    // A's and B's were 0.18% and 0.10%.
+    assert!((sample([1.0, 0.0, 0.0])? - 0.0018).abs() < 1e-15);
+    assert!((sample([0.0, 1.0, 0.0])? - 0.0010).abs() < 1e-15);
+
+    // The market weights of the returns are the market's mean.
+    let weighted = 0.6 * capm[0] + 0.3 * capm[1] + 0.1 * capm[2];
+    assert!((weighted - market).abs() < 1e-15);
+
+    // Maximum Sharpe at the same rate gives back the market weights.
+    let method = MaxSharpe::default().risk_free_rate(rate).expected_returns(capm);
+    let weights = data.allocate(&method)?;
+    for (w, m) in weights.iter().zip([0.6, 0.3, 0.1]) {
+        assert!((w - m).abs() < 1e-9);
+    }
+    Ok(())
+}
+```
+
+The market portfolio is 60% A, 30% B and 10% C. Over the five periods it earns 0.142% a period, which is 0.132% above the rate.
+
+| Asset | Beta | CAPM return | Sample mean |
+| --- | --- | --- | --- |
+| A | 1.33 | 0.185% | 0.18% |
+| B | 0.90 | 0.128% | 0.10% |
+| C | −0.66 | −0.078% | 0.04% |
+
+- **A's beta is above 1.** It's most of the market, and moves by more than the market does, so its return is above the market's: $0.01\% + 1.33 \times 0.132\% = 0.185\%$.
+- **B's beta is a little below 1,** and so is its return next to the market's.
+- **C's beta is negative.** It tends to rise when the market falls. The model pays for risk that adds to the market's, and C takes some away, so its return is below the risk-free rate, and below 0 here: $0.01\% - 0.66 \times 0.132\% = -0.078\%$. Its sample mean was positive. The estimate doesn't use it.
+- **The betas weighted by the market are 1,** so the returns weighted by the market are the market's 0.142%.
+- **`MaxSharpe` at the same rate returns 60%, 30% and 10%.** The returns above the rate are in proportion to each asset's covariance with the market, $\Sigma w$, and the maximum Sharpe weights are in proportion to $\Sigma^{-1}$ times those, which is $w$ again. A different covariance setting, a different rate, or bounds that bind would move the weights off the market's.
+
+## How it's checked
+
+The estimate is checked against its definition written out in NumPy, and cross-checked against other libraries. [Validation](/docs/validation) lists them.
