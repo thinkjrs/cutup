@@ -131,7 +131,7 @@ Labels are checked by `labeled`. A setting's assets are checked when a method us
 | `CutupError::DimensionMismatch` | `labeled` isn't given one label per asset: its `field` is `"labels"`. Or a setting in column order doesn't have one value per asset, or one by asset leaves an asset out where every asset needs a value |
 | `CutupError::DuplicateAsset` | `labeled` is given the same label twice, or a value per asset names one asset twice, by its label, by its column or by one of each |
 | `CutupError::UnknownAsset` | A setting names a label no asset has, or a column past the last one |
-| `CutupError::LabelMismatch` | `Weights` are used with data whose labels differ, or are in another order, as in [`data.stats(&weights)`](/docs/guides/statistics). Weights without labels of their own, such as `Weights::from(vec)`, are taken in column order |
+| `CutupError::LabelMismatch` | `Weights` are measured on data whose labels differ, or are in another order, as in [`data.stats(&weights)`](/docs/guides/statistics). There, weights without labels of their own, such as `Weights::from(vec)`, are taken in column order. As a value per asset they go by their labels, `"0"`, `"1"` and so on, and on labeled data that's `UnknownAsset` |
 
 ```rust
 use cutup::{Asset, CutupError, MinVariance, Returns, WeightBounds};
