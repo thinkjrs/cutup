@@ -1,43 +1,109 @@
 ---
 title: Choosing a method
-description: Which allocation method answers which question, and how large a problem each takes.
+description: Which allocation method answers which question, what each one needs from you, and how large a problem each takes.
 ---
 
 Start from the question you're asking:
 
-- **What's a baseline that needs no estimates?** `EqualWeight`, or `InverseVolatility` to give riskier assets less.
-- **What's the least risk?** `MinVariance` by variance, `MinCvar` by the average loss in the worst periods, `MinMad` by the mean absolute deviation or the shortfall below a threshold, and `MinCdar` by drawdowns, the one that depends on the order of the periods.
-- **What's the best return for the risk, from expected returns I trust?** `MeanVariance` for a risk aversion, a target return or a target volatility, and `MaxSharpe` for the best ratio. With views rather than a full set of returns, blend them into the market's with `BlackLitterman` first.
-- **How do I spread the risk without expected returns?** `RiskParity` for equal risk from each asset, `MaxDiversification` for the most diversified, and `Hrp` or `Herc` when the data is short or the covariance is near singular, since they never invert it.
-- **How do I trade from what I hold?** `MinVariance` or `MeanVariance` with `.current_weights(..)`, then a turnover cap, a penalty or transaction costs.
+- **What's a baseline?** [`EqualWeight`](/docs/methods#equal-weight) needs no estimates at all. [`InverseVolatility`](/docs/methods#inverse-volatility-and-inverse-variance) needs only each asset's variance, and gives riskier assets less.
+- **What's the least risk?** It depends on what you call risk:
+  - [`MinVariance`](/docs/methods#minimum-variance) by variance.
+  - [`MinCvar`](/docs/methods#minimum-cvar) by the average loss in the worst periods.
+  - [`MinMad`](/docs/methods#minimum-mad) by the [mean absolute deviation](/docs/risk-measures/mean-absolute-deviation), or the shortfall below a threshold.
+  - [`MinCdar`](/docs/methods#minimum-cdar) by [drawdowns](/docs/risk-measures/drawdown), the one that depends on the order of the periods.
+- **What's the best return for the risk, from expected returns I trust?** [`MeanVariance`](/docs/methods#mean-variance) for a risk aversion, a target return or a [target volatility](/docs/mean-variance/target-volatility), and [`MaxSharpe`](/docs/methods#maximum-sharpe-ratio) for the best ratio. With views rather than a full set of returns, blend them into the market's with [`BlackLitterman`](/docs/mean-variance/black-litterman) first.
+- **How do I spread the risk without expected returns?** [`RiskParity`](/docs/methods#risk-parity) for equal risk from each asset, [`MaxDiversification`](/docs/methods#maximum-diversification) for the most diversified, and [`Hrp`](/docs/methods#hierarchical-risk-parity) or [`Herc`](/docs/methods#hierarchical-equal-risk-contribution) when the data is short or the covariance is near singular, since they never invert it.
+- **How do I trade from what I hold?** `MinVariance` or `MeanVariance` with `.current_weights(..)`, then a turnover cap or a turnover penalty, and for `MeanVariance` transaction costs: see [Rebalancing](/docs/guides/rebalancing).
 
-Each method is a value you pass to `Returns::allocate`. Methods that can short are long-only unless you call `.allow_short()`. [Size limits](/docs/choosing-a-method#size-limits) says how many assets and periods each handles.
+Each method is a value you pass to `Returns::allocate`. The three that can short, `MinVariance`, `MeanVariance` and `MaxSharpe`, are long-only unless you call `.allow_short()`. [Methods](/docs/methods) has every option, default and error, and [Size limits](/docs/choosing-a-method#size-limits) says how many assets and periods each handles.
+
+## The methods side by side
 
 | Method | Uses | Long-only | Notes |
 | --- | --- | --- | --- |
-| `EqualWeight` | nothing | ✅ | A baseline that needs no estimates and can't fail. |
-| `InverseVolatility` | volatilities | ✅ | Riskier assets get less; correlations are ignored. |
-| `InverseVariance` | variances | ✅ | A stronger tilt than inverse volatility. Equals min variance when assets are uncorrelated. |
-| `MinVariance` | covariance | ✅ by default | The lowest-variance portfolio. Long-only, it usually concentrates in a few low-risk assets and holds none of the rest; `.bounds(..)` caps or floors each asset, or groups of them. Long-short, it's sensitive to estimation error, so consider `.shrinkage(..)`. From `.current_weights(..)`, `.max_turnover(..)` and `.turnover_penalty(..)` limit trading. |
-| `MeanVariance` | covariance, expected returns | ✅ by default | Markowitz, built from `MeanVariance::risk_aversion(..)` or `MeanVariance::target_return(..)`. Most sensitive to the expected returns you supply. Long-only, a target return must lie between the lowest and highest expected return, or the lowest and highest return the bounds and groups allow; `.bounds(..)` caps or floors each asset, or groups of them. `.transaction_costs(..)`, `.max_turnover(..)` and `.turnover_penalty(..)` rebalance from `.current_weights(..)`; with a target return and costs, the target is a floor on the return net of them. |
-| `MaxSharpe` | covariance, expected returns, risk-free rate | ✅ by default | The tangency portfolio. Long-only, it only needs some asset's expected return above the risk-free rate; long-short, the risk-free rate must be below the min variance portfolio's return. |
-| `MinCvar` | return scenarios | ✅ | The lowest average loss in the worst `1 − β` of the scenarios, 5% by default. Looks at the losses themselves rather than a covariance, so it reacts to skew and fat tails; needs enough scenarios for a tail, at least 20 at 95%. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
-| `MinMad` | returns | ✅ | The lowest mean absolute deviation: mean-variance's risk without the squares, so a few large deviations count for less. `.downside(τ)` counts only shortfalls below a fixed threshold `τ`. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
-| `MinCdar` | returns, in time order | ✅ | The lowest average of the worst `1 − β` of the drawdowns, 5% by default, or near `β = 1` the lowest maximum drawdown. The only method that depends on the order of the periods: losses in a row cost more than the same losses spread out. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
-| `MaxDiversification` | covariance | ✅ | The most diversified portfolio: the highest weighted average volatility per unit of portfolio volatility. Inverse volatility when assets are uncorrelated. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
-| `RiskParity` | covariance | ✅ | Every asset contributes the same risk, or the shares set by `.risk_budgets(..)`. Diversifies more than inverse volatility when correlations differ. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
-| `Hrp` | covariance, correlations | ✅ | Clusters correlated assets, then splits risk between clusters. Never inverts the covariance, so it's robust when data is short. |
-| `Herc` | covariance, correlations | ✅ | Like HRP, but splits where the clustering tree branches and groups similar assets, so the result doesn't depend on column order. |
+| [`EqualWeight`](/docs/methods#equal-weight) | Nothing | Always | A baseline that needs no estimates and can't fail. |
+| [`InverseVolatility`](/docs/methods#inverse-volatility-and-inverse-variance) | Volatilities | Always | Riskier assets get less. Correlations are ignored. |
+| [`InverseVariance`](/docs/methods#inverse-volatility-and-inverse-variance) | Variances | Always | A stronger tilt than inverse volatility. Equals min variance when assets are uncorrelated. |
+| [`MinVariance`](/docs/methods#minimum-variance) | Covariance | By default | The lowest-variance portfolio. Long-only, it usually concentrates in a few low-risk assets and holds none of the rest. Long-short, it's sensitive to estimation error, so consider [shrinkage](/docs/estimators/ledoit-wolf). |
+| [`MeanVariance`](/docs/methods#mean-variance) | Covariance, expected returns | By default | Markowitz, from a risk aversion, a target return or a target volatility. The most sensitive to the expected returns you supply. Long-only, a target return has to lie between the lowest and the highest return the bounds and groups allow. |
+| [`MaxSharpe`](/docs/methods#maximum-sharpe-ratio) | Covariance, expected returns, risk-free rate | By default | The tangency portfolio. Long-only, it needs some asset's expected return above the risk-free rate. Long-short, the rate has to be below the min variance portfolio's return. |
+| [`MaxDiversification`](/docs/methods#maximum-diversification) | Covariance | Always | The highest weighted average volatility per unit of portfolio volatility. Inverse volatility when assets are uncorrelated. |
+| [`RiskParity`](/docs/methods#risk-parity) | Covariance | Always | Every asset contributes the same risk, or the shares set by `.risk_budgets(..)`. Diversifies more than inverse volatility when correlations differ. |
+| [`Hrp`](/docs/methods#hierarchical-risk-parity) | Covariance, correlations | Always | Clusters correlated assets, then splits risk between clusters. Never inverts the covariance, so it works when data is short. |
+| [`Herc`](/docs/methods#hierarchical-equal-risk-contribution) | Covariance, correlations | Always | Like HRP, but splits where the clustering tree branches and keeps similar assets together, so the result doesn't depend on column order. |
+| [`MinCvar`](/docs/methods#minimum-cvar) | The returns, as scenarios | Always | The lowest average loss in the worst $1 - \beta$ of the periods, 5% by default. Looks at the losses themselves, so it reacts to skew and fat tails. Needs enough periods for a tail: at least 20 at 95%. |
+| [`MinMad`](/docs/methods#minimum-mad) | The returns | Always | The lowest mean absolute deviation: mean-variance's risk without the squares, so a few large deviations count for less. `.downside(τ)` counts only shortfalls below a fixed threshold. |
+| [`MinCdar`](/docs/methods#minimum-cdar) | The returns, in time order | Always | The lowest average of the worst $1 - \beta$ of the drawdowns, 5% by default, or near $\beta = 1$ the lowest maximum drawdown. Losses in a row cost more than the same losses spread out. |
 
-Long-only methods never return negative weights. The others can. To see every method on the same data:
+Long-only methods never return negative weights. The three with `.allow_short()` can.
+
+## What each one takes
+
+| Setting | Methods that take it |
+| --- | --- |
+| [Weight bounds](/docs/methods#weight-bounds), and [groups](/docs/guides/group-constraints) | `MinVariance`, `MeanVariance`, `MinCvar`, `MinMad`, `MinCdar` |
+| `.allow_short()` | `MinVariance`, `MeanVariance`, `MaxSharpe` |
+| [Covariance settings](/docs/methods#covariance-settings): [shrinkage](/docs/estimators/ledoit-wolf), regularization, [another estimate](/docs/estimators/exponentially-weighted-covariance) or [your own matrix](/docs/estimators/own-covariance) | `MinVariance`, `MeanVariance`, `MaxSharpe`, `MaxDiversification`, `RiskParity`, `Hrp`, `Herc` |
+| Expected returns of your own, from an [estimator](/docs/estimators/exponentially-weighted-mean) or [Black-Litterman](/docs/mean-variance/black-litterman) | `MeanVariance`, `MaxSharpe` |
+| A target return | `MeanVariance`, and `MinCvar`, `MinMad` and `MinCdar` by the sample mean |
+| [Turnover cap and penalty](/docs/guides/rebalancing) | `MinVariance`, `MeanVariance` with a risk aversion or a target return |
+| Transaction costs | `MeanVariance` with a risk aversion or a target return. With a target return, the target is a floor on the return net of them. |
+| The [efficient frontier](/docs/mean-variance/efficient-frontier) | `MeanVariance` |
+
+When data is short:
+
+- **No more periods than assets** leaves the sample covariance singular. `MaxDiversification` and `RiskParity` need every long-only portfolio to have some variance, and return `SingularCovariance` where one has none, so add shrinkage. `MinVariance` returns one of several portfolios that share the minimum.
+- **`Hrp` and `Herc`** never invert the covariance, and return weights there.
+- **A [report](/docs/reports) says so:** `Warning::TooFewPeriods`, and `Warning::NotUnique` where the solver can tell.
+
+The checks below are the claims above that can be run:
+
+```rust
+use cutup::{
+    CutupError, Herc, Hrp, InverseVariance, MaxDiversification, MinVariance, Returns, RiskParity,
+    Warning,
+};
+
+fn main() -> Result<(), CutupError> {
+    // Uncorrelated assets: inverse variance is the minimum variance portfolio.
+    let apart = Returns::new(&[[0.01, 0.02], [-0.01, -0.02], [0.01, -0.02], [-0.01, 0.02]])?;
+    let by_variance = apart.allocate(&InverseVariance)?;
+    let least = apart.allocate(&MinVariance::default())?;
+    assert!((by_variance[0] - least[0]).abs() < 1e-12);
+
+    // Three periods of five assets: fewer periods than assets.
+    let short = Returns::new(&[
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+    ])?;
+    let singular = Err(CutupError::SingularCovariance);
+    assert_eq!(short.allocate(&MaxDiversification::default()), singular);
+    assert_eq!(short.allocate(&RiskParity::default()), singular);
+    short.allocate(&MaxDiversification::default().shrinkage(0.1))?;
+    short.allocate(&RiskParity::default().shrinkage(0.1))?;
+    short.allocate(&Hrp::default())?;
+    short.allocate(&Herc::default())?;
+
+    // Min variance returns weights, and its report says what to make of them.
+    let report = short.run(&MinVariance::default()).report()?;
+    assert!(report.warnings().contains(&Warning::TooFewPeriods { periods: 3, assets: 5 }));
+    assert!(report.warnings().contains(&Warning::NotUnique));
+    Ok(())
+}
+```
+
+To see every method on the same data:
 
 ```bash
 cargo run --example compare
 ```
 
+[Examples](/docs/examples) says what to look for in its output, and [Portfolio statistics](/docs/guides/statistics) measures any weights the same way, to compare methods on your own data.
+
 ## Size limits
 
-How long one `allocate` takes, from `cargo bench` on an Apple M5, on generated daily returns with twice as many periods as assets. The same code can take twice as long on a busy machine as on an idle one, so read these as orders of magnitude. [`docs/BENCHMARKS.md`](https://github.com/thinkjrs/cutup/blob/main/docs/BENCHMARKS.md) has the setup.
+How long one `allocate` takes, from `cargo bench` on an Apple M5, on generated daily returns with twice as many periods as assets. The same code can take twice as long on a busy machine as on an idle one, so read these as orders of magnitude. [Benchmarks](/docs/benchmarks) has the setup.
 
 | Method | 10 assets | 100 assets | 500 assets |
 | --- | --- | --- | --- |
@@ -64,11 +130,82 @@ The three methods whose programs grow with the periods, at 20 assets:
 In practice:
 
 - **Up to 500 assets:** every method answers within a few seconds, and most within milliseconds.
-- **Clustering** (`Hrp`, `Herc`) grows the slowest: 500 assets take milliseconds.
+- **The fastest at 500 assets** are `Hrp`, `Herc` and `MaxSharpe`, each under 10 ms.
 - **`MinVariance` and `MeanVariance`** grow about as the cube of the assets, so 1,000 would take a few seconds at that rate. Bounds and groups that bind leave the solver fewer free weights, and make it faster. `MaxSharpe` and `MaxDiversification`, on the same solver, are faster on these returns.
 - **`MinCvar` and `MinMad`** grow with the assets and the periods together: about as the cube of the assets at two periods each. `MinCdar` solves its program by cutting planes, and grows the slowest of the three with either.
-- **Rolling allocation** runs the method once per window, so multiply by the number of windows.
+- **[Rolling allocation](/docs/guides/rolling)** runs the method once per window, so multiply by the number of windows.
+- **A [report](/docs/reports)** costs little over the weights alone: within 3% from 100 assets for `MinVariance`, `MeanVariance` and the linear programs, and up to 1.43 times at 10 assets, for `MaxSharpe`.
 - **`EqualWeight`, `InverseVolatility` and `InverseVariance`** aren't benchmarked: they solve nothing.
-- **No cap of its own:** cutup takes a problem of any size, and its time and memory grow with it as above. Where the data or the settings come from someone you don't trust, cap them first: [`SECURITY.md`](https://github.com/thinkjrs/cutup/blob/main/SECURITY.md) says what to cap.
-- **Scale:** returns can be in any units. Every method works whatever their common scale, from about `1e-140` to `1e150` in size, given settings that are returns or variances, such as a target return, in the same units. A variance is the square of a return, so beyond that an `f64` can't hold it, and the methods that use one return `ZeroVariance`, `NonFiniteCovariance` or, with shrinkage, `SingularCovariance` rather than weights. The small end comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so the methods that still return weights there return them with fewer correct digits the smaller the returns, and no error. `MinCvar`, `MinMad` and `MinCdar` never square a return, and go on down to `1e-300`.
+- **No cap of its own:** cutup takes a problem of any size, and its time and memory grow with it as above. Where the data or the settings come from someone you don't trust, cap them first: [Security](/docs/security) says what to cap.
+
+## Scale
+
+Returns can be in any units.
+
+- **A common scale:** every method works whatever the returns' common scale, from about `1e-140` to `1e150` in size, given settings that are returns or variances, such as a target return, in the same units. `MinCvar`, `MinMad` and `MinCdar` never square a return, and go on down to `1e-300`.
+- **Past the large end,** an `f64` can't hold a variance, which is the square of a return, and `Returns::new` returns `NonFiniteCovariance`.
+- **Past the small end,** the methods that use a variance return `ZeroVariance` or `NonFiniteCovariance` rather than weights. It comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so a method that still returns weights there returns them with fewer correct digits the smaller the returns, and no error.
 - **Assets of different scales:** the assets' returns needn't be of like size either, as a pegged asset's aren't next to a volatile one's. `MinVariance`, `MaxSharpe`, and `MeanVariance` with a risk aversion or a target return, return the optimum with returns up to `1e7` times apart, in every case of a sweep checked against exact arithmetic. Further apart, more and more of them fail with `SingularCovariance` or `NotConverged`.
+
+```rust
+use cutup::{
+    Allocation, CutupError, Hrp, MaxSharpe, MeanVariance, MinCdar, MinCvar, MinMad, MinVariance,
+    Returns, RiskParity,
+};
+
+/// Eight periods of five assets' returns, each times `scale`.
+fn returns(scale: f64) -> Result<Returns, CutupError> {
+    let rows = [
+        [ 0.004,  0.002,  0.030, -0.020,  0.015],
+        [-0.002,  0.003, -0.025,  0.030, -0.010],
+        [ 0.003, -0.001,  0.040, -0.015,  0.020],
+        [-0.001,  0.004, -0.030,  0.025, -0.012],
+        [ 0.002, -0.002,  0.020, -0.010,  0.008],
+        [ 0.003,  0.001, -0.015,  0.020, -0.005],
+        [-0.003,  0.002,  0.035, -0.025,  0.018],
+        [ 0.002, -0.001, -0.020,  0.015, -0.008],
+    ];
+    Returns::new(&rows.map(|row| row.map(|r| r * scale)))
+}
+
+/// Methods on returns of a scale: a target return is in their units, and a risk aversion in
+/// units of one over them.
+fn methods(scale: f64) -> Vec<Box<dyn Allocation>> {
+    vec![
+        Box::new(MinVariance::default()),
+        Box::new(MeanVariance::risk_aversion(50.0 / scale)),
+        Box::new(MeanVariance::target_return(0.003 * scale)),
+        Box::new(MaxSharpe::default()),
+        Box::new(RiskParity::default()),
+        Box::new(Hrp::default()),
+        Box::new(MinCvar::default().confidence(0.75)),
+        Box::new(MinMad::default()),
+        Box::new(MinCdar::default().confidence(0.75)),
+    ]
+}
+
+fn main() -> Result<(), CutupError> {
+    let unscaled = returns(1.0)?;
+    // The weights don't depend on the returns' common scale.
+    for scale in [1e-140, 1e150] {
+        let data = returns(scale)?;
+        for (method, same) in methods(scale).iter().zip(methods(1.0)) {
+            let (scaled, plain) = (data.allocate(method)?, unscaled.allocate(&same)?);
+            assert!(scaled.iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-9));
+        }
+    }
+
+    // At 1e-300 a variance underflows to 0, and the methods that never square a return go on.
+    let tiny = returns(1e-300)?;
+    let no_variance = tiny.allocate(&MinVariance::default());
+    assert!(matches!(no_variance, Err(CutupError::ZeroVariance { .. })));
+    for (method, same) in methods(1e-300).iter().zip(methods(1.0)).skip(6) {
+        let (scaled, plain) = (tiny.allocate(method)?, unscaled.allocate(&same)?);
+        assert!(scaled.iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-9));
+    }
+
+    // At 1e160 a variance overflows.
+    assert_eq!(returns(1e160).err(), Some(CutupError::NonFiniteCovariance));
+    Ok(())
+}
+```
