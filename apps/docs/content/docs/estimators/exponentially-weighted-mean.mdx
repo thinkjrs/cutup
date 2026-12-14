@@ -13,7 +13,7 @@ description: Expected returns that weigh recent periods more, with the options, 
 - **Don't use it when the history is only a sample of one steady process.** Then every period counts the same, and the sample mean, the default, uses all of them.
 - **To take the means from a market portfolio instead of from each asset's own history,** use [CAPM returns](/docs/estimators/capm-returns).
 
-Only `MeanVariance` and `MaxSharpe` use expected returns. The other [methods](/docs/methods) ignore them.
+Only `MeanVariance` and `MaxSharpe` take expected returns. The other [methods](/docs/methods) have no `expected_returns` setter, and a `.target_return(..)` on `MinCvar`, `MinMad` or `MinCdar` is always on the sample mean.
 
 ## The estimate
 
