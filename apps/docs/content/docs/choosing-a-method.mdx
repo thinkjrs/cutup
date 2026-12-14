@@ -144,7 +144,7 @@ Returns can be in any units.
 
 - **A common scale:** every method works whatever the returns' common scale, from about `1e-140` to `1e150` in size, given settings that are returns or variances, such as a target return, in the same units. `MinCvar`, `MinMad` and `MinCdar` never square a return, and go on down to `1e-300`.
 - **Past the large end,** an `f64` can't hold a variance, which is the square of a return, and `Returns::new` returns `NonFiniteCovariance`.
-- **Past the small end,** the methods that use a variance return `ZeroVariance` or `NonFiniteCovariance` rather than weights. It comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so a method that still returns weights there returns them with fewer correct digits the smaller the returns, and no error.
+- **Past the small end,** the methods that use a variance return `ZeroVariance` or `NonFiniteCovariance` rather than weights, or with shrinkage `SingularCovariance`. It comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so a method that still returns weights there returns them with fewer correct digits the smaller the returns, and no error.
 - **Assets of different scales:** the assets' returns needn't be of like size either, as a pegged asset's aren't next to a volatile one's. `MinVariance`, `MaxSharpe`, and `MeanVariance` with a risk aversion or a target return, return the optimum with returns up to `1e7` times apart, in every case of a sweep checked against exact arithmetic. Further apart, more and more of them fail with `SingularCovariance` or `NotConverged`.
 
 ```rust
@@ -199,6 +199,9 @@ fn main() -> Result<(), CutupError> {
     let tiny = returns(1e-300)?;
     let no_variance = tiny.allocate(&MinVariance::default());
     assert!(matches!(no_variance, Err(CutupError::ZeroVariance { .. })));
+    // Shrinking a covariance of zeros leaves it zero, which is singular.
+    let shrunk = tiny.allocate(&MinVariance::default().shrinkage(0.1));
+    assert_eq!(shrunk, Err(CutupError::SingularCovariance));
     for (method, same) in methods(1e-300).iter().zip(methods(1.0)).skip(6) {
         let (scaled, plain) = (tiny.allocate(method)?, unscaled.allocate(&same)?);
         assert!(scaled.iter().zip(&plain).all(|(a, b)| (a - b).abs() < 1e-9));
