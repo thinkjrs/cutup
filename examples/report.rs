@@ -8,11 +8,12 @@
 //! Each column is a channel's daily return on spend, as in the `groups` example, under the
 //! same limits: no channel above 35%, at least 5% on video, at most 40% on search and
 //! shopping's platform and at least 30% on video and social's. Here the two groups have
-//! names, which a report calls them by.
+//! names, which a report calls them by. Those limits are why this data: three of the five
+//! methods end up held by several of them at once, so their reports have prices to read.
 
 use cutup::{
     Allocation, Constraint, CutupError, EqualWeight, MeanVariance, MinCvar, MinVariance, Objective,
-    Report, Returns, RiskParity, WeightBounds,
+    Report, Returns, RiskParity, Status, WeightBounds,
 };
 
 const CHANNELS: [&str; 5] = ["search", "shopping", "video", "social", "display"];
@@ -72,10 +73,25 @@ fn main() -> Result<(), CutupError> {
         ("Risk parity", Box::new(RiskParity::default())),
         ("Equal weight", Box::new(EqualWeight)),
     ];
+    let mut reports = Vec::new();
     for (name, method) in &methods {
         // A run ends in the weights alone, as `allocate` does, or in a report of them.
-        print(name, &data.run(&**method).report()?);
+        let report = data.run(&**method).report()?;
+        print(name, &report);
+        reports.push(report);
     }
+    // What the statuses claim. The three programs are optimal, with every optimality
+    // condition within the tolerance, and each is held by at least three constraints.
+    for report in &reports[..3] {
+        assert!(report.status().is_optimal());
+        assert!(report.kkt().is_some_and(|kkt| kkt.within_tolerance()));
+        assert!(report.binding().len() >= 3);
+    }
+    // Risk parity's iteration converged, equal weight is a rule, and neither is held by
+    // anything.
+    assert_eq!(reports[3].status(), Status::Converged);
+    assert_eq!(reports[4].status(), Status::Rule);
+    assert!(reports[3].binding().is_empty() && reports[4].binding().is_empty());
 
     // A shadow price is what the objective gains for each unit its constraint is relaxed, so
     // it says what a limit costs before it's renegotiated. Min variance's price for the cap
@@ -88,17 +104,19 @@ fn main() -> Result<(), CutupError> {
     let after = data
         .run(&MinVariance::default().bounds(limits(0.4 + STEP)))
         .report()?;
-    if let (Some(price), Some(before), Some(after)) = (
-        before.shadow_price(&cap),
-        before.objective(),
-        after.objective(),
-    ) {
-        println!("Raising {cap} from 40% to 41%, with min variance:");
-        println!("  its price says  {:.4e}", price * STEP);
-        println!("  solving again   {:.4e}", before.value() - after.value());
-        // The price is the slope at 40%, and the gain flattens as the cap rises, so the
-        // price is the most a hundredth can gain.
-    }
+    // A constraint that doesn't bind has no price, and the cap binds at 40%.
+    let predicted = before.shadow_price(&cap).expect("the cap binds") * STEP;
+    let (Some(before), Some(after)) = (before.objective(), after.objective()) else {
+        unreachable!("min variance reports its variance");
+    };
+    let gained = before.value() - after.value();
+    println!("Raising {cap} from 40% to 41%, with min variance:");
+    println!("  its price says  {predicted:.4e}");
+    println!("  solving again   {gained:.4e}");
+    // The price is the slope at 40%, and the gain flattens as the cap rises, so the price is
+    // the most a hundredth can gain: the second solve gains a little less, within 5% of it.
+    assert!(gained > 0.0 && gained <= predicted);
+    assert!(gained > 0.95 * predicted);
     Ok(())
 }
 

@@ -11,11 +11,11 @@ cd cutup
 cargo run --example compare
 ```
 
-None needs a feature turned on. Each builds its own data in the program, and the output below is from a run of each.
+None needs a feature turned on. Each builds its own data in the program, and the output below is from a run of each. Each ends with `assert!`s of what its output claims, such as a cap being met or one row having less risk than another, so a run that finishes has passed its own checks.
 
 | Example | What it shows | Methods |
 | --- | --- | --- |
-| [`basic`](#basic) | Min variance from prices. | [`MinVariance`](/docs/methods#minimum-variance) |
+| [`basic`](#basic) | Min variance from prices, against an equal split. | [`MinVariance`](/docs/methods#minimum-variance), [`EqualWeight`](/docs/methods#equal-weight) |
 | [`compare`](#compare) | Every method's weights on the same prices, side by side. | All thirteen |
 | [`groups`](#groups) | Caps and a floor on single assets and on groups of them, and the errors for groups no portfolio can meet. | `MinVariance`, [`MeanVariance`](/docs/methods#mean-variance), [`MinCvar`](/docs/methods#minimum-cvar) |
 | [`rebalance`](#rebalance) | Trading from current weights, with a turnover cap, a turnover penalty and transaction costs. | `MinVariance`, `MeanVariance` |
@@ -23,57 +23,64 @@ None needs a feature turned on. Each builds its own data in the program, and the
 | [`tail_risk`](#tail_risk) | Min CVaR against min variance on an asset with rare large losses. | `MinCvar`, `MinVariance` |
 | [`drawdown`](#drawdown) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. | [`MinMad`](/docs/methods#minimum-mad), [`MinCdar`](/docs/methods#minimum-cdar), `MinVariance` |
 | [`rolling`](#rolling) | Min variance weights over rolling windows as one asset turns volatile. | `MinVariance` |
-| [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), [`EqualWeight`](/docs/methods#equal-weight) |
+| [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), `EqualWeight` |
 
 ## basic
 
-[`examples/basic.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) is the shortest whole program: 13 periods of 4 assets' prices in one flat slice, read with `Returns::from_prices_flat`, and long-only [min variance](/docs/methods#minimum-variance) on their returns.
+[`examples/basic.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) is the shortest whole program: 13 periods of 4 assets' prices in one flat slice, read with `Returns::from_prices_flat`, and three portfolios on their returns: an equal split, long-only [min variance](/docs/methods#minimum-variance), and min variance with short positions allowed. Each row has the weights' variance and volatility per period.
 
 ```bash
 cargo run --example basic
 ```
 
 ```text
+                          Asset 0  Asset 1  Asset 2  Asset 3    variance  volatility
+Equal weight                0.250    0.250    0.250    0.250   1.5484e-5     0.00393
+Long-only min variance      0.259    0.602    0.000    0.140   2.8246e-6     0.00168
+Min variance                0.260    0.611   -0.009    0.137   2.8122e-6     0.00168
+
 Long-only min variance weights: [0.2586858006058255, 0.6016505573498868, 0.0, 0.1396636420442877]
 ```
 
 What to look for:
 
-- **One weight per asset, in the order of the columns,** summing to 1.
-- **The third asset is left out.** Its weight is exactly 0: long-only min variance holds an asset at its floor where the long-short portfolio would short it.
+- **One weight per asset, in the order of the columns,** summing to 1. The last line is the long-only weights as `as_slice` gives them, in full.
+- **Min variance has under a fifth of the equal split's variance:** 2.8246e-6 against 1.5484e-5.
+- **The third asset is left out.** Its long-only weight is 0: long-only min variance holds an asset at its floor where the long-short portfolio shorts it, here at −0.009. Removing the floor lowers the variance only a little, to 2.8122e-6.
+- **The checks:** each row sums to 1, the long-only weights are within 0 and 1, min variance has less than a quarter of the equal split's variance, and the long-short row has less again.
 
 These are the prices [Get started](/docs/get-started) uses, there as rows.
 
 ## compare
 
-[`examples/compare.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) runs every [method](/docs/methods) on the same prices, some of them with two settings, and prints one row of weights each.
+[`examples/compare.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) runs every [method](/docs/methods) on the same prices, some of them with two settings, and prints one row of weights each, with their volatility per period by the sample covariance.
 
 ```bash
 cargo run --example compare
 ```
 
 ```text
-Method                                Asset 0  Asset 1  Asset 2  Asset 3
-Equal weight                            0.250    0.250    0.250    0.250
-Inverse volatility                      0.158    0.395    0.238    0.209
-Inverse variance                        0.089    0.554    0.201    0.156
-Min variance                            0.260    0.611   -0.009    0.137
-Min variance, 20% shrinkage             0.243    0.416    0.132    0.210
-Long-only min variance                  0.259    0.602    0.000    0.140
-Long-only min variance, ≤ 30% each      0.244    0.300    0.195    0.260
-Mean-variance, γ = 100                  0.219    0.060    0.375    0.345
-Long-only mean-variance, γ = 100        0.219    0.060    0.375    0.345
-Max Sharpe, r_f = 0                     0.259    0.592    0.005    0.145
-Long-only max Sharpe, r_f = 0           0.259    0.592    0.005    0.145
-Min CVaR, worst 25%                     0.253    0.555    0.061    0.131
-Min MAD                                 0.261    0.623    0.000    0.116
-Min CDaR, worst 25%                     0.000    0.000    0.410    0.590
-Max diversification                     0.261    0.596    0.000    0.143
-Risk parity                             0.246    0.514    0.071    0.168
-HRP, single linkage                     0.150    0.431    0.156    0.263
-HRP, Ward linkage                       0.150    0.431    0.156    0.263
-HERC, single linkage                    0.101    0.546    0.198    0.154
-HERC, Ward linkage                      0.150    0.431    0.156    0.263
+Method                                Asset 0  Asset 1  Asset 2  Asset 3  volatility
+Equal weight                            0.250    0.250    0.250    0.250     0.00393
+Inverse volatility                      0.158    0.395    0.238    0.209     0.00388
+Inverse variance                        0.089    0.554    0.201    0.156     0.00529
+Min variance                            0.260    0.611   -0.009    0.137     0.00168
+Min variance, 20% shrinkage             0.243    0.416    0.132    0.210     0.00254
+Long-only min variance                  0.259    0.602    0.000    0.140     0.00168
+Long-only min variance, ≤ 30% each      0.244    0.300    0.195    0.260     0.00343
+Mean-variance, γ = 100                  0.219    0.060    0.375    0.345     0.00558
+Long-only mean-variance, γ = 100        0.219    0.060    0.375    0.345     0.00558
+Max Sharpe, r_f = 0                     0.259    0.592    0.005    0.145     0.00169
+Long-only max Sharpe, r_f = 0           0.259    0.592    0.005    0.145     0.00169
+Min CVaR, worst 25%                     0.253    0.555    0.061    0.131     0.00194
+Min MAD                                 0.261    0.623    0.000    0.116     0.00174
+Min CDaR, worst 25%                     0.000    0.000    0.410    0.590     0.00958
+Max diversification                     0.261    0.596    0.000    0.143     0.00168
+Risk parity                             0.246    0.514    0.071    0.168     0.00196
+HRP, single linkage                     0.150    0.431    0.156    0.263     0.00377
+HRP, Ward linkage                       0.150    0.431    0.156    0.263     0.00377
+HERC, single linkage                    0.101    0.546    0.198    0.154     0.00499
+HERC, Ward linkage                      0.150    0.431    0.156    0.263     0.00377
 ```
 
 What to look for:
@@ -84,23 +91,25 @@ What to look for:
 - **Min CDaR disagrees with the other measures of risk.** It's the only method that looks at the order of the periods, and it holds only assets 2 and 3, where min variance, min CVaR and min MAD hold mostly assets 0 and 1.
 - **The linkage** doesn't change HRP's weights on four assets, and does change HERC's.
 - **The tails are 25%,** not the default 5%: 12 periods of returns are too few for a tail of 5%.
+- **No row has less volatility than min variance,** at 0.00168, and equal weight has more than twice that. The row with 20% shrinkage has more by this measure, 0.00254: it minimizes the variance of the shrunk covariance, and the column uses the sample's.
+- **The checks:** every row sums to 1, no row has less volatility than min variance, no row without a short position has less than long-only min variance, and the cap of 30% holds.
 
 ## groups
 
-[`examples/groups.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) splits a budget across five ad channels. Each column is a channel's daily return on spend. No channel may take more than 35%, and video at least 5%. Then two [groups](/docs/guides/group-constraints) are added: at most 40% on search and shopping together, and at least 30% on video and social together. Each method runs with and without the groups.
+[`examples/groups.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) splits a budget across five ad channels. Each column is a channel's daily return on spend. No channel may take more than 35%, and video at least 5%. Then two [groups](/docs/guides/group-constraints) are added: at most 40% on search and shopping together, and at least 30% on video and social together. Each method runs with and without the groups, and the last column is the risk it minimized: the variance for the first two methods, and the CVaR for the third.
 
 ```bash
 cargo run --example groups
 ```
 
 ```text
-Method                             search shopping    video   social  display   search+shop  video+social
-Min variance                        0.350    0.350    0.050    0.100    0.150         0.700         0.150
-  with groups                       0.068    0.332    0.050    0.250    0.300         0.400         0.300
-Mean-variance, 0.3% a day           0.125    0.350    0.050    0.139    0.337         0.475         0.189
-  with groups                       0.100    0.300    0.050    0.250    0.300         0.400         0.300
-Min CVaR, worst 25% of days         0.350    0.350    0.050    0.148    0.102         0.700         0.198
-  with groups                       0.350    0.050    0.050    0.250    0.300         0.400         0.300
+Method                             search shopping    video   social  display   search+shop  video+social        risk
+Min variance                        0.350    0.350    0.050    0.100    0.150         0.700         0.150   2.3420e-5
+  with groups                       0.068    0.332    0.050    0.250    0.300         0.400         0.300   4.2727e-5
+Mean-variance, 0.3% a day           0.125    0.350    0.050    0.139    0.337         0.475         0.189   3.6595e-5
+  with groups                       0.100    0.300    0.050    0.250    0.300         0.400         0.300   4.2797e-5
+Min CVaR, worst 25% of days         0.350    0.350    0.050    0.148    0.102         0.700         0.198   3.6203e-3
+  with groups                       0.350    0.050    0.050    0.250    0.300         0.400         0.300   5.4983e-3
 
 group `search + shopping` can't be met by any portfolio summing to 1 within the weight bounds
 
@@ -109,10 +118,12 @@ no portfolio summing to 1 within the weight bounds meets every group at once
 
 What to look for:
 
-- **The last two columns are the groups' totals.** Without groups each method puts 0.475 to 0.700 on search and shopping. With them, every row ends at 0.400 and 0.300: both limits bind.
+- **The two columns before the last are the groups' totals.** Without groups each method puts 0.475 to 0.700 on search and shopping. With them, every row ends at 0.400 and 0.300: both limits bind.
 - **The bounds on single assets hold too.** Video is at its floor of 0.050 in every row, and no channel is above 0.350.
 - **Within a group, each method chooses differently.** Under the same cap of 40%, min variance holds mostly shopping and min CVaR mostly search.
+- **The groups cost risk.** Min variance's variance rises from 2.3420e-5 to 4.2727e-5, and min CVaR's CVaR from 3.6203e-3 to 5.4983e-3.
 - **The two lines at the end are errors,** printed from `CutupError::InfeasibleGroups`. The first is a group of 75% on two channels capped at 35% each, named by its members. The second is two groups that can each be met, but not together, so no group is named.
+- **The checks:** every row sums to 1 within the channels' bounds, both groups' totals are at their limits with the groups and past them without, the risk is higher with the groups, and the two errors are the ones described.
 
 ## rebalance
 
@@ -141,6 +152,7 @@ What to look for:
 - **Less trading, less gained.** The volatility falls from 0.00313 to 0.00125 with no limit, and only to 0.00258 and 0.00297 under the caps.
 - **A penalty has no cap.** The higher it is, the less it trades, 0.739 then 0.224, but nothing fixes the turnover in advance.
 - **Costs hold weights where they are.** With costs, credit stays at 0.250, its current weight: no trade in it earns its cost back. At the higher cost, commodities stay too.
+- **The checks:** each cap is met exactly, the volatility rises from no limit to the wider cap to the tighter cap to no trade, and a higher penalty or a higher cost trades less.
 
 ## black_litterman
 
@@ -171,29 +183,31 @@ What to look for:
 - **With no views, the market's returns give back the market's weights:** 0.600, 0.200, 0.100 and 0.100 are the weights the program started from.
 - **The views tilt from there.** One view is a return for `japan`, and the other that `emerging` beats `europe`: `japan` and `emerging` rise, and `europe` falls.
 - **The posterior covariance moves little.** Using it in place of the sample covariance moves no weight by more than 0.02 here.
+- **The checks:** the sample mean puts everything in `us`, the market-implied weights are the market's, each view moves its return part of the way from the market's toward the view and not past it, and the weights move the way the views point.
 
 ## tail_risk
 
-[`examples/tail_risk.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) has 500 periods of three assets. One of them, `carry`, earns a steady return with little noise and loses 3% one period in 50. The program compares min variance with [min CVaR](/docs/methods#minimum-cvar) at two confidences, then adds a target return and a cap.
+[`examples/tail_risk.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) has 500 periods of three assets. One of them, `carry`, earns a steady return with little noise and loses 3% one period in 50. The program compares min variance with [min CVaR](/docs/methods#minimum-cvar) at two confidences, then adds a target return and a cap. Each row has the weights' mean return, volatility, CVaR at 95% and at 99%, and worst period.
 
 ```bash
 cargo run --example tail_risk
 ```
 
 ```text
-                                  bonds    carry   equity  volatility   CVaR 95     worst
-Min variance                      0.724    0.185    0.091     0.00190   0.00406   0.00750
-Min CVaR at 0.95                  0.897    0.065    0.038     0.00204   0.00338   0.00467
-Min CVaR at 0.99                  0.972    0.023    0.005     0.00218   0.00355   0.00380
-  0.03% a period, each ≤ 60%      0.330    0.120    0.550     0.00360   0.00605   0.00766
+                                  bonds    carry   equity      mean  volatility   CVaR 95   CVaR 99     worst
+Min variance                      0.724    0.185    0.091   0.00016     0.00190   0.00406   0.00644   0.00750
+Min CVaR at 0.95                  0.897    0.065    0.038   0.00013     0.00204   0.00338   0.00388   0.00467
+Min CVaR at 0.99                  0.972    0.023    0.005   0.00011     0.00218   0.00355   0.00375   0.00380
+  0.03% a period, each ≤ 60%      0.330    0.120    0.550   0.00030     0.00360   0.00605   0.00709   0.00766
 ```
 
 What to look for:
 
 - **Min variance holds 0.185 of `carry`.** Its volatility looks modest, and variance doesn't see that its losses come all at once.
 - **Min CVaR cuts it to 0.065,** and to 0.023 at 99%. The 95% CVaR falls from 0.00406 to 0.00338 and the worst period from 0.00750 to 0.00467, for a little more volatility.
-- **Each row is best at its own measure.** Min variance has the lowest volatility, min CVaR at 0.95 the lowest 95% CVaR, and min CVaR at 0.99 the smallest worst period, since 1% of 500 periods is the worst 5.
-- **A target return costs tail risk.** The last row has to earn 0.03% a period with no asset above 60%, and its CVaR is 0.00605.
+- **Each row is best at its own measure.** Min variance has the lowest volatility, min CVaR at 0.95 the lowest 95% CVaR, and min CVaR at 0.99 the lowest 99% CVaR, the average of the worst 5 of 500 periods. It has the smallest worst period too.
+- **A target return costs tail risk.** The first three rows earn 0.011% to 0.016% a period. The last row has to earn 0.03% with no asset above 60%, and its 95% CVaR is 0.00605.
+- **The checks:** each of the first three rows is the best at its own measure, min CVaR holds less than half of min variance's `carry` and has a 95% CVaR more than a tenth lower, and the last row meets its target and its cap.
 
 ## drawdown
 
@@ -218,34 +232,38 @@ What to look for:
 - **Min CDaR can.** It moves to 0.814 in `choppy` and 0.039 in `streaky`, and the maximum drawdown falls from 0.0273 to 0.0056, about a fifth.
 - **It pays for that in spread.** The volatility rises from 0.00235 to 0.00356, and the MAD with it.
 - **Near a confidence of 1, CDaR is the maximum drawdown.** The last row, at 0.999, has the smallest `max DD`, 0.0055, and the row above the smallest 95% CDaR.
+- **The checks:** each row is the best of the five at the measure it minimizes, min variance's weights in `streaky` and `choppy` are within 0.005 of each other, and min CDaR's drawdowns are less than a quarter as deep as min variance's, for more than 1.4 times the volatility.
 
 ## rolling
 
-[`examples/rolling.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) has 60 periods of three assets, the second with five times its volatility from period 30 on. It recomputes min variance, with no asset above 80%, over [rolling windows](/docs/guides/rolling) of 20 periods, 5 apart.
+[`examples/rolling.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) has 60 periods of three assets, the second with five times its volatility from period 30 on. It recomputes min variance, with no asset above 80%, over [rolling windows](/docs/guides/rolling) of 20 periods, 5 apart. Beside each window's weights are the volatility of `turns` within the window and the turnover from the window before.
 
 ```bash
 cargo run --example rolling
 ```
 
 ```text
-Periods      steady    turns    other
-0..20         0.313    0.592    0.095
-5..25         0.278    0.575    0.147
-10..30        0.315    0.486    0.199
-15..35        0.569    0.125    0.306
-20..40        0.640    0.047    0.313
-25..45        0.608    0.048    0.344
-30..50        0.659    0.050    0.291
-35..55        0.617    0.039    0.344
-40..60        0.623    0.071    0.305
-all           0.617    0.093    0.290
+Periods      steady    turns    other    turns' vol  turnover
+0..20         0.313    0.592    0.095       0.00234
+5..25         0.278    0.575    0.147       0.00229     0.105
+10..30        0.315    0.486    0.199       0.00225     0.177
+15..35        0.569    0.125    0.306       0.00646     0.723
+20..40        0.640    0.047    0.313       0.00894     0.157
+25..45        0.608    0.048    0.344       0.01014     0.064
+30..50        0.659    0.050    0.291       0.01168     0.107
+35..55        0.617    0.039    0.344       0.01158     0.107
+40..60        0.623    0.071    0.305       0.01124     0.077
+all           0.617    0.093    0.290       0.00826
 ```
 
 What to look for:
 
 - **Each row is one window,** named by the periods it covers: the first is periods 0 to 19.
 - **The weights follow the change.** `turns` holds 0.592 while it's calm. The window `15..35` is the first with volatile periods in it, and its weight drops to 0.125, then to about 0.05.
+- **The volatility column is the cause.** It's about 0.0023 in the first three windows and five times that, about 0.0116, in the windows from period 30 on.
+- **The turnover says what following costs.** Moving from one window's weights to the next takes about 0.06 to 0.18, except into `15..35`, which takes 0.723.
 - **The last row is the whole history at once.** One set of weights for all 60 periods hides when the change happened.
+- **The checks:** every window's weights sum to 1 within the cap, every window before period 30 gives `turns` more than 0.4, and every window with a volatile period in it less than 0.2.
 
 ## report
 
@@ -312,6 +330,7 @@ The residuals are rounding, and their last digits can differ from one machine to
 - **Each binding constraint has a price,** in the objective's units per unit of the constraint. Mean-variance lists its target return, whose price is positive: 0.35% a day is more than min variance earns under these limits, so the target costs variance.
 - **Risk parity and equal weight list none.** Nothing is optimized against constraints, so nothing binds. Risk parity takes no limits, which is why video gets 0.035 there, under the floor the other rows hold it to.
 - **The last three lines check a price.** Min variance prices the cap on the search platform at 6.1788e-5 of variance per unit of weight, so a hundredth more of cap is worth 6.1788e-7. Solving again at 41% gains 6.0354e-7: a little less, since a price is a slope and the gain flattens as the cap rises.
+- **The checks:** the three programs are `Optimal` with every residual within the tolerance, risk parity is `Converged` and equal weight `Rule` with nothing binding, and the second solve gains no more than the price says and at least 95% of it.
 
 ## Sample app
 
