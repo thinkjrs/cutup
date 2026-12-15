@@ -1,9 +1,10 @@
+import { GoogleTagManager } from '@next/third-parties/google';
 import { RootProvider } from 'fumadocs-ui/provider/next';
 import './global.css';
 import 'katex/dist/katex.css';
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
-import { appDescription, appName } from '@/lib/shared';
+import { appDescription, appName, gtmId } from '@/lib/shared';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -19,9 +20,14 @@ export const metadata: Metadata = {
   description: appDescription,
 };
 
+// Only the production deployment reports to the container, so previews and local runs don't
+// count as visits.
+const tagged = process.env.VERCEL_ENV === 'production';
+
 export default function Layout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" className={inter.className} suppressHydrationWarning>
+      {tagged && <GoogleTagManager gtmId={gtmId} />}
       <body className="flex min-h-screen flex-col">
         <RootProvider>{children}</RootProvider>
       </body>
