@@ -5,6 +5,9 @@ export const appDescription =
   'Portfolio allocation across any set of return series, in Rust: exact solvers, reports with shadow prices, and every method checked against independent implementations.';
 // The site's Google Tag Manager container.
 export const gtmId = 'GTM-W9SDZRDX';
+// Only the production deployment reports to the container, so previews and local runs don't
+// count as visits.
+export const tagged = process.env.VERCEL_ENV === 'production';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 
