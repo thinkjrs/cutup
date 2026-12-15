@@ -1,9 +1,179 @@
 ---
 title: Black-Litterman
-description: Blend the returns the market implies with your own views.
+description: Blend the returns the market implies with your own views, with every option, its errors and a worked case.
 ---
 
-Black-Litterman estimates expected returns rather than allocating. Start from the market weights (or capitalizations) and the market's risk aversion δ, add views, and pass the result to a method that uses expected returns:
+`BlackLitterman` estimates expected returns (Black and Litterman, 1992). It starts from the returns under which the market portfolio would be the one to hold, and moves them toward your views on some assets, each as far as you're sure of it. It doesn't allocate: you pass what it returns to a method that uses expected returns.
+
+## When to use it
+
+- **Use it when you have views on some assets, not expected returns for all of them.** The assets you say nothing about keep what the market implies, moved only as far as they're correlated with the ones you do.
+- **Use it when the sample mean pulls a mean-variance portfolio to extremes.** With no views, the implied returns give back the market weights, so the views are the only thing that moves the portfolio away from them.
+- **It needs a market portfolio:** weights or capitalizations that mean something for your assets. Without one, shrink the sample mean with a [James-Stein or Bayes-Stein mean](/docs/estimators/shrinkage-means), or weight recent periods more with an [exponentially weighted mean](/docs/estimators/exponentially-weighted-mean).
+- **With a market portfolio and no views,** [CAPM returns](/docs/estimators/capm-returns) are the other estimate that starts from the market.
+- **It isn't for methods that take no expected returns.** `MinVariance`, `RiskParity`, `Hrp` and the others that use only risk have nothing to do with it. See [Choosing a method](/docs/choosing-a-method).
+
+## The model
+
+With $\Sigma$ the covariance of the returns, $w_{\text{mkt}}$ the market weights, $\delta$ the market's risk aversion and $r_f$ the risk-free rate, the prior is the market-implied returns:
+
+$$
+\pi = \delta\, \Sigma\, w_{\text{mkt}} + r_f
+$$
+
+Each view says a portfolio $p$ of the assets returns $q$, with a variance $\omega$ for how unsure you are. Stacking the views' portfolios as the rows of $P$, their returns as $Q$ and their variances as the diagonal of $\Omega$, the posterior expected returns are
+
+$$
+\mu_{\text{BL}} = \pi + \tau \Sigma P^\top \left(\tau P \Sigma P^\top + \Omega\right)^{-1} \left(Q - P\pi\right)
+$$
+
+and the posterior covariance of the returns (He and Litterman, 1999) is
+
+$$
+\Sigma_{\text{BL}} = \Sigma + \tau \Sigma - \tau \Sigma P^\top \left(\tau P \Sigma P^\top + \Omega\right)^{-1} P\, \tau \Sigma
+$$
+
+$\tau$ scales the uncertainty in the prior. The covariance is $\Sigma$, plus the uncertainty $\tau\Sigma$ in the prior's expected returns, less what the views resolve of it.
+
+## Options
+
+The model:
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `BlackLitterman::new(market_weights, δ)` | None: both are required | Weights of 0 or more, one per asset in column order or by [label](/docs/guides/labels), with a sum above 0. They're divided by their sum, so capitalizations work. `δ` is positive and finite. |
+| `.view(view)` | No views | A `View`. Call it once per view. |
+| `.risk_free_rate(r)` | 0 | A finite rate per period, added to every implied return |
+| `.tau(τ)` | 0.05 | A positive, finite `τ` |
+| `.covariance(config)`, `.shrinkage(λ)`, `.ledoit_wolf(target)`, `.regularization(ε)` | The sample covariance | The same covariance settings as the methods take: see [Ledoit-Wolf](/docs/estimators/ledoit-wolf) |
+
+A view's portfolio:
+
+| Constructor | Says | Its portfolio $p$ |
+| --- | --- | --- |
+| `View::absolute(asset, q)` | The asset returns `q` | 1 on the asset |
+| `View::relative(long, short, q)` | `long` returns `q` more than `short` | 1 on `long` and −1 on `short` |
+| `View::portfolio(weights, q)` | The portfolio with those weights returns `q` | The weights as given. They needn't sum to anything, and by label, the assets left out are 0. |
+
+A view's uncertainty:
+
+| Setter | The view's variance $\omega$ | Accepts |
+| --- | --- | --- |
+| Neither, the default | $\tau\, p^\top \Sigma p$, in proportion to its portfolio's own variance (He and Litterman, 1999) | |
+| `.variance(ω)` | `ω` as given. Zero makes the view certain, and the posterior returns meet it exactly. | A finite `ω` of 0 or more |
+| `.confidence(c)` | $\tau\, \frac{1 - c}{c}\, p^\top \Sigma p$ (Idzorek, 2005, in the closed form of Walters, 2014) | A `c` from 0 to 1. At 1 the view is certain, at 0.5 it's the default, and at 0 the view is dropped. |
+
+How they interact:
+
+- **`.variance(..)` and `.confidence(..)` replace each other.** The last one called wins.
+- **`τ` cancels in the posterior returns when every view's variance is the default or from a confidence,** since each is `τ` times its portfolio's. It matters to the returns only next to a view with an explicit nonzero variance, where a larger `τ` moves them further toward the view. The posterior covariance changes with `τ` either way.
+- **`δ` is the same whatever the period of the returns,** since their mean and variance both scale with it. 2.5 is a common choice.
+- **Views and the risk-free rate are in the units and period of the returns.** A view on daily returns is a daily return.
+- **Use the same covariance settings here as on the method you pass the returns to,** unless you pass it the posterior covariance, which already has them.
+- **`posterior_covariance` returns a `CovarianceConfig`** holding the matrix, for a method's `.covariance(..)`. A fixed shrinkage and regularization can still be set on it. Ledoit-Wolf shrinkage can't, since it's estimated from the returns: set that on the model.
+
+Three calls read the model:
+
+- **`prior_returns(&data)`:** $\pi$, before any views.
+- **`expected_returns(&data)`:** $\mu_{\text{BL}}$, one per asset in column order. With no views it's the prior.
+- **`posterior_covariance(&data)`:** $\Sigma_{\text{BL}}$. With no views, or only views of confidence 0, it's $(1 + \tau)\Sigma$.
+
+## A worked case
+
+Two uncorrelated assets, each with a variance of $\sigma^2 = 0.0004 / 3$ a period, in a market that holds 75% of the first:
+
+```rust
+use cutup::{BlackLitterman, CutupError, MaxSharpe, MeanVariance, Returns, View, Weights};
+
+fn main() -> Result<(), CutupError> {
+    // Uncorrelated, each with a mean of 0 and a variance of 0.0004 / 3.
+    let returns = [[0.01, 0.01], [-0.01, 0.01], [0.01, -0.01], [-0.01, -0.01]];
+    let data = Returns::new(&returns)?;
+    let variance = 0.0004 / 3.0;
+    let model = BlackLitterman::new([0.75, 0.25], 3.0);
+    // For returns, which are near 0.0001, and for weights and ratios, which are near 1.
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-15;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+
+    // The prior: δ times each variance times its market weight, 0.0003 and 0.0001.
+    let prior = model.prior_returns(&data)?;
+    assert!(close(prior[0], 0.0003) && close(prior[1], 0.0001));
+    // With no views, those are the expected returns, and at the market's risk aversion
+    // mean-variance gives the market weights back.
+    assert_eq!(model.expected_returns(&data)?, prior);
+    let market = data.allocate(&MeanVariance::risk_aversion(3.0).expected_returns(prior))?;
+    assert!(near(market[0], 0.75) && near(market[1], 0.25));
+
+    // The view that asset 0 returns 0.0007, at each uncertainty.
+    let view = View::absolute(0, 0.0007);
+    let posterior = |view: View| model.clone().view(view).expected_returns(&data);
+    // By default, halfway from the prior to the view.
+    assert!(close(posterior(view.clone())?[0], 0.0005));
+    // At a confidence of 0.75, three quarters of the way.
+    assert!(close(posterior(view.clone().confidence(0.75))?[0], 0.0006));
+    // Certain, all the way. At a confidence of 0, nowhere.
+    assert!(close(posterior(view.clone().variance(0.0))?[0], 0.0007));
+    assert!(close(posterior(view.clone().confidence(0.0))?[0], 0.0003));
+    // With a variance three times the prior's, τσ², a quarter of the way.
+    assert!(close(posterior(view.clone().variance(3.0 * 0.05 * variance))?[0], 0.0004));
+    // Asset 1 is uncorrelated with asset 0, so no view on asset 0 moves it.
+    assert!(close(posterior(view.clone())?[1], 0.0001));
+
+    // τ matters to the returns only next to an explicit variance: here, 0.00001. The
+    // prior's own, τσ², is 0.0000067 at the default τ, so the view moves asset 0 by 0.4 of
+    // the way, and by 0.87 of it at a τ of 0.5.
+    let fraction = |tau: f64| tau * variance / (tau * variance + 1e-5);
+    assert!((0.05 * variance - 0.0000067).abs() < 5e-8);
+    assert!(near(fraction(0.05), 0.4) && (fraction(0.5) - 0.87).abs() < 5e-3);
+    let explicit = model.clone().view(view.clone().variance(1e-5));
+    assert!(close(explicit.expected_returns(&data)?[0], 0.00046));
+    assert!((explicit.tau(0.5).expected_returns(&data)?[0] - 0.000648).abs() < 5e-7);
+    let default = model.clone().view(view.clone());
+    assert!(close(default.clone().tau(0.5).expected_returns(&data)?[0], 0.0005));
+
+    // The posterior variance of each asset, as a multiple of σ².
+    let ratios = |view: View| -> Result<(f64, f64), CutupError> {
+        let covariance = model.clone().view(view).posterior_covariance(&data)?;
+        let of = |weights: Vec<f64>| -> Result<f64, CutupError> {
+            let stats = data.stats_with(&Weights::from(weights), &covariance)?;
+            Ok(stats.volatility().powi(2) / variance)
+        };
+        Ok((of(vec![1.0, 0.0])?, of(vec![0.0, 1.0])?))
+    };
+    // The view resolves half of asset 0's τ, and none of asset 1's.
+    let (first, second) = ratios(view.clone())?;
+    assert!(near(first, 1.025) && near(second, 1.05));
+    // At a confidence of 0.75, three quarters of it. Certain, all of it.
+    assert!(near(ratios(view.clone().confidence(0.75))?.0, 1.0125));
+    assert!(near(ratios(view.clone().variance(0.0))?.0, 1.0));
+
+    // Passed on: with the default view, the highest Sharpe ratio is at 5/6 in asset 0.
+    let weights = data.allocate(&MaxSharpe::default().expected_returns(posterior(view)?))?;
+    assert!(near(weights[0], 5.0 / 6.0) && near(weights[1], 1.0 / 6.0));
+    Ok(())
+}
+```
+
+Why the numbers come out as they do:
+
+- **The prior is 0.0003 and 0.0001.** The assets are uncorrelated, so $\pi_i = \delta\, \sigma^2\, w_i$: $3 \times \frac{0.0004}{3} \times 0.75$ and $3 \times \frac{0.0004}{3} \times 0.25$. Those are the returns at which a risk aversion of 3 holds 75% and 25%, which is why mean-variance gives the market weights back.
+- **A view on one asset moves it part of the way from the prior to the view.** With one absolute view on asset 0, the posterior is
+
+  $$
+  \pi_0 + \frac{\tau\sigma^2}{\tau\sigma^2 + \omega}\,\left(q - \pi_0\right)
+  $$
+
+  The default $\omega = \tau\sigma^2$ makes the fraction a half: $0.0003 + \frac{1}{2} \times 0.0004 = 0.0005$.
+- **A confidence is that fraction.** With $\omega = \tau \frac{1 - c}{c} \sigma^2$ the fraction is $c$, so 0.75 gives $0.0003 + 0.75 \times 0.0004 = 0.0006$, 1 gives the view itself, 0.0007, and 0 leaves the prior.
+- **A variance of $3\tau\sigma^2$ gives a quarter:** 0.0004.
+- **`τ` moves the returns only next to an explicit variance.** With $\omega = 0.00001$ and the default $\tau$ of 0.05, $\tau\sigma^2$ is $0.0000067$ and the fraction is 0.4, for 0.00046. At a $\tau$ of 0.5 the fraction is 0.87, for 0.000648. With the default variance, the posterior is 0.0005 at either.
+- **Asset 1 stays at 0.0001.** A view reaches the assets its portfolio is correlated with, and these two aren't. On correlated assets, one view moves them all.
+- **The posterior variances are 1.025 and 1.05 times $\sigma^2$.** Each starts at $(1 + \tau)\sigma^2$. The view takes the fraction above, a half, off asset 0's $\tau$: $1 + 0.05 - 0.025$. At a confidence of 0.75 that's $1 + 0.05 - 0.0375 = 1.0125$, and a certain view leaves $\sigma^2$ itself.
+- **`MaxSharpe` holds 5/6 in asset 0.** With equal variances, no correlation and a risk-free rate of 0, its weights are in proportion to the expected returns, 0.0005 to 0.0001.
+
+## Passing it to a method
+
+The posterior returns go to `MeanVariance` or `MaxSharpe` through `.expected_returns(..)`, alone or with the posterior covariance:
 
 ```rust
 use cutup::{BlackLitterman, CutupError, MeanVariance, Returns, View};
@@ -18,41 +188,68 @@ fn main() -> Result<(), CutupError> {
     ];
     let data = Returns::new(&returns)?;
 
-    let mu = BlackLitterman::new([0.5, 0.3, 0.2], 2.5)
+    let model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5)
         // Asset 0 returns 0.1% a period, and you're 60% sure of it.
         .view(View::absolute(0, 0.001).confidence(0.6))
         // Asset 1 beats asset 2 by 0.05% a period.
-        .view(View::relative(1, 2, 0.0005))
-        .expected_returns(&data)?;
+        .view(View::relative(1, 2, 0.0005));
+    let prior = model.prior_returns(&data)?;
+    let mu = model.expected_returns(&data)?;
 
-    let weights = data.allocate(&MeanVariance::risk_aversion(2.5).expected_returns(mu))?;
-    println!("Black-Litterman weights: {:?}", weights.as_slice());
-    Ok(())
-}
-```
+    // The first view pulls asset 0 from the prior toward 0.1%, but not all the way.
+    assert!(prior[0] < mu[0] && mu[0] < 0.001);
+    // These assets are correlated, so the views move every asset's return.
+    assert!(mu.iter().zip(&prior).all(|(m, p)| m != p));
 
-`posterior_covariance` gives the posterior covariance too, `Σ + τΣ` less what the views resolve, as a `CovarianceConfig` to pass along with the posterior returns:
+    // The returns alone, with the sample covariance.
+    let method = MeanVariance::risk_aversion(2.5).expected_returns(mu.clone());
+    let weights = data.allocate(&method)?;
+    assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 
-```rust
-use cutup::{BlackLitterman, CutupError, MeanVariance, Returns, View};
-
-fn main() -> Result<(), CutupError> {
-    let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
-    ];
-    let data = Returns::new(&returns)?;
-    let model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5)
-        .view(View::relative(1, 2, 0.0005).confidence(0.7));
-
+    // The returns with the posterior covariance.
     let method = MeanVariance::risk_aversion(2.5)
-        .expected_returns(model.expected_returns(&data)?)
+        .expected_returns(mu)
         .covariance(model.posterior_covariance(&data)?);
     let weights = data.allocate(&method)?;
-    println!("Black-Litterman weights, posterior covariance: {:?}", weights.as_slice());
+    assert!((weights.iter().sum::<f64>() - 1.0).abs() < 1e-12);
     Ok(())
 }
 ```
+
+## Reports
+
+`BlackLitterman` isn't a method, so it has no [report](/docs/reports) of its own. The method you pass its returns to has one, under those returns: `data.run(&method).report()`. With the posterior covariance, as with any covariance you give, that report doesn't warn of `Warning::TooFewPeriods`, though the posterior covariance is singular wherever $\Sigma$ is.
+
+## Errors
+
+`prior_returns`, `expected_returns` and `posterior_covariance` each return these:
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The market weights sum to 0 (`field: "market_weights"`), `δ` isn't positive and finite or is so large that the implied returns overflow (`"risk_aversion"`), the risk-free rate isn't finite or overflows them (`"risk_free_rate"`), or a covariance setting is invalid. |
+| `InvalidAssetValue` | A market weight is negative or not finite. |
+| `DimensionMismatch` | There isn't one market weight per asset, or a covariance of your own isn't the data's size. |
+| `UnknownAsset`, `DuplicateAsset` | The market weights name an asset that isn't in the data, or name one twice. |
+| `ZeroVariance` | An asset's returns are constant, and neither shrinkage nor regularization gives it a variance. |
+| `NonFiniteCovariance`, `SingularCovariance` | The adjusted covariance isn't finite, or is all zeros. |
+| `NotSupported` | Ledoit-Wolf shrinkage is set on a covariance that isn't the sample one. |
+
+`expected_returns` and `posterior_covariance` check `τ` and the views too:
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | `τ` isn't positive and finite (`field: "tau"`), a view's return isn't finite (`"view_return"`), its variance is negative or not finite (`"view_variance"`), its confidence is outside 0 to 1 (`"view_confidence"`), or its portfolio has no nonzero weight (`"view_weights"`). |
+| `InvalidAssetValue` | A view portfolio's weight isn't finite. |
+| `UnknownAsset` | A view names an asset that isn't in the data. |
+| `DuplicateAsset` | A relative view is of an asset against itself, or a view's portfolio names an asset twice. |
+| `DimensionMismatch` | A `View::portfolio` in column order doesn't have one weight per asset. |
+| `DegenerateViews` | $\tau P \Sigma P^\top + \Omega$ is singular, or within rounding of it: certain views that repeat or contradict each other, or a view with the default variance or a confidence on a portfolio with no variance, which would make it certain. Give such a view an explicit `.variance(..)`. From `expected_returns`, also when the posterior returns overflow. |
+
+`posterior_covariance` has two more:
+
+| Error | When |
+| --- | --- |
+| `NonFiniteCovariance` | The posterior covariance overflows. |
+| `IndefiniteCovariance` | Rounding leaves it a negative eigenvalue, as it can at a very large `τ`. Keep `τ` between 0.01 and 1. |
+
+A `τ` that isn't valid is an error only where it's used: `prior_returns` doesn't read it.

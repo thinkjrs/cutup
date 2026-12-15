@@ -1,39 +1,188 @@
 ---
 title: Drawdown risk
-description: The least conditional drawdown at risk, from the path of the returns.
+description: The least conditional drawdown at risk, from the path of the returns, with every option, its errors and a worked case.
 ---
 
-`MinCdar` is the long-only portfolio with the lowest conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of its worst `1 − β` drawdowns, 5% by default. A drawdown is how far the running sum of the portfolio's returns, from 0 before the first period, is below its highest so far, one after each period; the returns are summed, not compounded, which keeps the program linear. With `(1 − β)T` under one period, CDaR is the maximum drawdown, so a confidence near 1 minimizes that.
+`MinCdar` is the long-only portfolio with the lowest conditional drawdown at risk, or CDaR (Chekhlov, Uryasev and Zabarankin, 2005): the average of its worst drawdowns. A drawdown is how far the portfolio is below its best so far, so this is the method for a budget or a book that mustn't fall far behind its peak.
 
-It's the one method that depends on the order of the rows, which must be in time order: losses in a row are a deeper drawdown than the same losses spread out, so it suits a budget or a book that mustn't fall far behind its best. It takes bounds, groups and a target return. The full linear program has rows for every period and takes over a minute at 1,000 periods, so `MinCdar` solves it by cutting planes, on a program with a row per cut that each round starts from where the last ended, in milliseconds at that size for tens of assets and a fraction of a second for hundreds. `data.cdar(&weights, β)` measures any portfolio, and `data.stats(&weights)` gives the maximum and average drawdowns too.
+## When to use it
+
+- **Pick it when losses in a row are the risk.** Three losing periods in a row are a deeper drawdown than the same three spread out, and `MinCdar` is the one method that tells them apart.
+- **Pick [`MinCvar`](/docs/methods#minimum-cvar) when one bad period is the risk,** whenever it comes. CVaR averages the worst single periods and ignores their order.
+- **Pick [`MinVariance`](/docs/methods#minimum-variance) or [`MinMad`](/docs/risk-measures/mean-absolute-deviation) for the spread of the returns** around their mean, gains and losses alike.
+- **The rows have to be in time order.** It's the only method whose answer changes when the periods are reordered, unless another is given an [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance), which weighs recent periods more. On returns with no order, such as simulated scenarios, a drawdown means nothing.
+- **It sums returns, it doesn't compound them.** That keeps the program linear. With returns of a few percent a period the two differ only in the second order.
+- **It needs enough periods for a tail.** At a confidence $\beta$, the tail is $(1 - \beta)T$ of the $T$ periods. At one period or under, CDaR is the maximum drawdown, which is what you get with up to 20 periods at the default of 0.95.
+- **It's long-only.** A floor can't be negative, and there's no `.allow_short()`.
+
+## Drawdowns and CDaR
+
+With $r_t$ the assets' returns in period $t$ of $T$, the running sum of the portfolio's returns, and its drawdown after each period, are
+
+$$
+S_t(w) = \sum_{s=1}^{t} r_s^\top w,\quad S_0 = 0,
+\qquad
+D_t(w) = \max_{0 \le s \le t} S_s(w) - S_t(w)
+$$
+
+The sum starts from 0 before the first period, so a portfolio that opens with a loss is in a drawdown from the start. CDaR at a confidence $\beta$ is the average of the worst $(1 - \beta)T$ of the $D_t$. When that isn't a whole number of periods, the last drawdown in the tail counts in part. `MinCdar` solves
+
+$$
+\min_{w,\,\alpha} \;\; \alpha + \frac{1}{(1 - \beta)\,T} \sum_{t=1}^{T} \max\!\left(D_t(w) - \alpha,\; 0\right)
+\quad\text{subject to}\quad
+\mathbf{1}^\top w = 1,\;\;
+l \le w \le u
+$$
+
+with the [groups](/docs/guides/group-constraints) too, and $\bar r^\top w = \rho$ with a target return $\rho$, where $\bar r$ is the sample mean of the returns.
+
+Written out as a linear program, this has rows for every period's peak and drawdown. `MinCdar` solves it by cutting planes (Kelley, 1960) instead. CDaR is convex in the weights, and at any portfolio a cut, a linear function of the weights, equals it there and is no higher than it anywhere else. Each round minimizes the highest of the cuts so far, a linear program with a row per cut, and adds a cut. It stops when the best portfolio's CDaR meets that lower bound, which makes it the optimum. The program grows with the rounds, not the periods: [Size limits](/docs/choosing-a-method#size-limits) has how long it takes.
+
+## Options
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `MinCdar::default()` | A confidence of 0.95, long-only with no caps and no target | |
+| `.confidence(β)` | 0.95 | A `β` above 0 and below 1. CDaR averages the worst `1 − β` of the drawdowns. |
+| `.bounds(bounds)` | Long-only with no caps | A `WeightBounds`: a floor of 0 or more and a cap per asset, and limits on groups |
+| `.target_return(ρ)` | No target | A finite expected return for the portfolio |
+
+How they interact:
+
+- **The confidence and the number of periods set the tail together.** At 0.6 over five periods it's the worst two drawdowns. At 0.5 it's two and a half: the worst two, and half of the third. At 0.95 it's a quarter of one, so CDaR is the maximum drawdown.
+- **The target return is by the sample mean of the returns.** `MinCdar` has no `.expected_returns(..)`. The target has to lie between the lowest and the highest sample mean any portfolio within the bounds and groups reaches.
+- **The target is in the units and period of the returns.**
+
+To measure any weights, `data.cdar(&weights, β)` gives their CDaR. `data.stats(&weights)` has it too, with `max_drawdown()` and `average_drawdown()`, among [the other statistics](/docs/guides/statistics).
+
+## A worked case
+
+Two assets over five periods. A gains 2%, loses 3% and then 1%, and recovers. B's losses are 1% each and never two in a row.
 
 ```rust
-use cutup::{CutupError, MinCdar, MinCvar, Returns};
+use cutup::{Constraint, CutupError, MinCdar, MinCvar, Objective, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
-    // Asset 0 loses three periods in a row; asset 1's losses are as large but spread out.
     let returns = [
-        [ 0.012,  0.004, 0.002],
-        [-0.010, -0.010, 0.001],
-        [-0.010,  0.012, 0.001],
-        [-0.010, -0.010, 0.002],
-        [ 0.015,  0.012, 0.001],
-        [ 0.013, -0.010, 0.002],
-        [ 0.010,  0.012, 0.001],
+        [ 0.02, -0.01],
+        [-0.03,  0.02],
+        [-0.01, -0.01],
+        [ 0.04,  0.02],
+        [ 0.01, -0.01],
     ];
-    let data = Returns::new(&returns)?;
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    let of = |a: f64| Weights::from(vec![a, 1.0 - a]);
 
-    let cdar = data.allocate(&MinCdar::default().confidence(0.7))?;
-    let cvar = data.allocate(&MinCvar::default().confidence(0.7))?;
-    for (name, weights) in [("min CDaR", &cdar), ("min CVaR", &cvar)] {
-        let stats = data.stats(weights)?;
-        println!(
-            "{name}: {:.2?}, CDaR {:.4}, max drawdown {:.4}",
-            weights.as_slice(),
-            stats.cdar(0.7)?,
-            stats.max_drawdown(),
-        );
+    // A alone: drawdowns of 0, 3%, 4%, 0 and 0 after the five periods.
+    let alone = data.stats(&of(1.0))?;
+    assert!(near(alone.max_drawdown(), 0.04));
+    assert!(near(alone.average_drawdown(), 0.014));
+    // At 0.6 the tail is the worst two of five: 4% and 3%.
+    assert!(near(alone.cdar(0.6)?, 0.035));
+    // At 0.5 it's two and a half: 4%, 3% and half of the next, which is 0.
+    assert!(near(alone.cdar(0.5)?, 0.028));
+    // At 0.95 it's a quarter of one: the maximum drawdown.
+    assert!(near(alone.cdar(0.95)?, 0.04));
+    // B alone has a CDaR of 1%, and so does half in each.
+    assert!(near(data.cdar(&of(0.0), 0.6)?, 0.01));
+    assert!(near(data.cdar(&of(0.5), 0.6)?, 0.01));
+
+    // The least CDaR at 0.6 is 0.006, at 40% in A.
+    let report = data.run(&MinCdar::default().confidence(0.6)).report()?;
+    let weights = report.weights();
+    assert!(near(weights["A"], 0.4) && near(weights["B"], 0.6));
+    assert!(matches!(report.objective(), Some(Objective::Cdar(cdar)) if near(cdar, 0.006)));
+    // The budget's price is the CDaR itself.
+    assert!(near(report.shadow_price(&Constraint::Budget).expect("the budget binds"), 0.006));
+
+    // Its drawdowns, from the definition: the running sum's gap from its highest so far.
+    let (mut sum, mut peak) = (0.0f64, 0.0f64);
+    let drawdowns: Vec<f64> = returns
+        .iter()
+        .map(|period| {
+            sum += period[0] * weights["A"] + period[1] * weights["B"];
+            peak = peak.max(sum);
+            peak - sum
+        })
+        .collect();
+    for (drawdown, expected) in drawdowns.iter().zip([0.0, 0.0, 0.01, 0.0, 0.002]) {
+        assert!(near(*drawdown, expected));
     }
+    let stats = data.stats(weights)?;
+    assert!(near(stats.max_drawdown(), 0.01) && near(stats.average_drawdown(), 0.0024));
+
+    // Either side of 40% is worse: 0.007 at 30% in A.
+    assert!(near(data.cdar(&of(0.3), 0.6)?, 0.007));
+
+    // Min CVaR at the same confidence holds 3/7 in A, where CDaR is 0.006429.
+    let cvar = data.allocate(&MinCvar::default().confidence(0.6))?;
+    assert!(near(cvar["A"], 3.0 / 7.0));
+    assert!((data.cdar(&cvar, 0.6)? - 0.006429).abs() < 5e-7);
+
+    // The same periods in the reverse order: min CDaR moves to 25% in A, at a CDaR of
+    // 0.0075, and min CVaR doesn't move.
+    let mut reversed = returns;
+    reversed.reverse();
+    let back = Returns::new(&reversed)?.labeled(["A", "B"])?;
+    let cdar_back = back.allocate(&MinCdar::default().confidence(0.6))?;
+    assert!(near(cdar_back["A"], 0.25));
+    assert!(near(back.cdar(&cdar_back, 0.6)?, 0.0075));
+    let cvar_back = back.allocate(&MinCvar::default().confidence(0.6))?;
+    assert!(near(cvar_back["A"], 3.0 / 7.0));
+
+    // At the default confidence of 0.95, five periods leave a tail under one period, and
+    // the least CDaR is the least maximum drawdown, 0.01.
+    let default = data.allocate(&MinCdar::default())?;
+    assert!(near(data.cdar(&default, 0.95)?, 0.01));
+    assert!(near(data.stats(&default)?.max_drawdown(), 0.01));
+    // That's so up to 20 periods: the tail, (1 − β)T, is one period at 20, and more than
+    // one from 21.
+    let tail = |periods: f64| (1.0 - 0.95) * periods;
+    assert!((tail(20.0) - 1.0).abs() < 1e-12 && tail(21.0) > 1.0 + 1e-12);
+
+    // A confidence has to be inside 0 to 1.
+    assert_eq!(
+        data.allocate(&MinCdar::default().confidence(1.0)),
+        Err(CutupError::InvalidConfig { field: "confidence", value: 1.0 })
+    );
     Ok(())
 }
 ```
+
+Why the numbers come out as they do:
+
+- **A alone has drawdowns of 0, 3%, 4%, 0 and 0.** Its running sum is 0.02, −0.01, −0.02, 0.02 and 0.03, against a highest so far of 0.02 until the last period. The largest is 0.04 and the average 0.014.
+- **A's CDaR is 0.035 at 0.6, 0.028 at 0.5 and 0.04 at 0.95.** At 0.6 it's the worst two: $\frac{0.04 + 0.03}{2}$. At 0.5 the tail is two and a half periods, and the third worst drawdown is 0: $\frac{0.04 + 0.03 + 0.5 \times 0}{2.5}$. At 0.95 the tail is a quarter of a period, all of it the worst one.
+- **The least CDaR is 0.006, at 40% in A.** The portfolio's returns there are 0.002, 0, −0.01, 0.028 and −0.002, so its running sum is 0.002, 0.002, −0.008, 0.02 and 0.018, and its drawdowns are 0, 0, 0.01, 0 and 0.002. The worst two average $\frac{0.01 + 0.002}{2} = 0.006$.
+- **40% is where the second period's return is exactly 0:** $-0.03 \times 0.4 + 0.02 \times 0.6$. With more in A that period is a loss, and the drawdown of the third period starts a period earlier. With less, the last period's loss, $0.02a - 0.01$ at a weight $a$ in A, is deeper, and nothing is gained in the third, where both assets lose 1%. At 30% the CDaR is 0.007.
+- **Half in each has the same CDaR as B alone,** 0.01. Past the kink, A's run of losses costs as much as B's share saves.
+- **Min CVaR holds 3/7 in A,** a little past the kink, and its CDaR is 0.006429. It looks at each period's loss on its own.
+- **Reversing the periods moves min CDaR to 25% in A,** at a CDaR of 0.0075, and leaves min CVaR where it was. The same returns in another order are another path, with other drawdowns, and the same set of single-period losses.
+- **The budget's price is the CDaR itself.** CDaR doubles with the portfolio, so with no other limit holding the weights, a unit more to invest adds one CDaR.
+
+## Its report
+
+`data.run(&method).report()` gives a [report](/docs/reports) with:
+
+- **`objective()`:** `Objective::Cdar`, the weights' CDaR at the method's confidence.
+- **`binding()`:** the budget, a target return, and each bound and group that binds, each with its [shadow price](/docs/reports/shadow-prices) in CDaR per unit.
+- **`iterations()`:** the simplex method's pivots, in the programs that check the bounds, the groups and a target return, and in every round of cuts.
+- **`kkt()`:** the residuals of the last round's program, whose multipliers weigh its cuts into a slope of the CDaR at the weights.
+- **`warnings()`:** always empty. There's no covariance to warn about.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The confidence isn't above 0 and below 1 (`field: "confidence"`), the target return isn't finite (`"target_return"`), or a uniform bound or a group's limit is invalid. |
+| `TargetReturnOutOfRange` | No portfolio within the bounds and groups has the target return, by the sample mean. Its `lowest` and `highest` are the ends of the range that can be reached. |
+| `InvalidAssetValue` | An asset's floor is negative or not finite, or its cap is below its floor or NaN. |
+| `DimensionMismatch` | Per-asset bounds don't have one value per asset. |
+| `UnknownAsset`, `DuplicateAsset` | The bounds or a group name an asset that isn't in the data, or name one twice. |
+| `InfeasibleBounds` | The floors sum to more than 1 or the caps to less. |
+| `InfeasibleGroups` | No portfolio within the bounds meets every group. |
+| `DuplicateConstraint` | Two named groups share a name. |
+| `NotConverged` | A linear program stopped early, or the cuts didn't meet the optimum within 1,000 rounds, which only extreme inputs should cause. |
+
+`data.cdar` and `stats.cdar` return `InvalidConfig` for a confidence outside that range, too.

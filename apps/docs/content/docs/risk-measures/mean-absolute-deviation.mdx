@@ -1,30 +1,166 @@
 ---
 title: Mean absolute deviation
-description: The least mean absolute deviation, or the least shortfall below a threshold.
+description: The least mean absolute deviation, or the least shortfall below a threshold, with every option, its errors and a worked case.
 ---
 
-`MinMad` is the long-only portfolio with the lowest mean absolute deviation of its returns around their mean, `(1/T) Σₜ |rₜ − r̄|` (Konno and Yamazaki, 1991). It's the variance's role without the squares, so a few large deviations count for less, and it needs no covariance. With `.downside(threshold)`, it's the lowest mean shortfall below a minimum acceptable return instead, `(1/T) Σₜ max(τ − rₜ, 0)`: only returns below `τ` count. The threshold is fixed, since below the portfolio's own mean the shortfalls would be half the MAD, with the same weights. Both are linear programs, solved exactly like `MinCvar`, and take bounds, groups and a target return. `data.mad(&weights)` and `data.downside_mad(&weights, threshold)` measure any portfolio.
+`MinMad` is the long-only portfolio whose return strays least from its mean: it minimizes the mean absolute deviation (MAD), the average distance of each period's return from the average return (Konno and Yamazaki, 1991). With `.downside(threshold)` it minimizes the mean shortfall below a minimum acceptable return instead, where only the periods that fall short count.
+
+## When to use it
+
+- **Pick it over [`MinVariance`](/docs/methods#minimum-variance) when a few extreme periods shouldn't decide the weights.** The variance squares each deviation, so one large one outweighs many small ones. The MAD counts each in proportion.
+- **Pick it when you'd rather not estimate a covariance.** It reads the returns themselves, period by period, so it has no covariance settings and nothing to shrink.
+- **Pick `.downside(τ)` when only falling short matters:** a return you need each period, with anything above it neither good nor bad.
+- **Pick [`MinCvar`](/docs/methods#minimum-cvar) when the worst periods are the risk.** The MAD weighs every period equally. CVaR averages only the worst.
+- **Pick [`MinCdar`](/docs/risk-measures/drawdown) when losses in a row are the risk.** The MAD is the same in whatever order the periods come.
+- **It's long-only.** A floor can't be negative, and there's no `.allow_short()`.
+- **It grows with the periods as well as the assets,** since its program has a variable per period. [Size limits](/docs/choosing-a-method#size-limits) has how long it takes.
+
+## The problem
+
+With $r_t$ the assets' returns in period $t$ of $T$, and $\bar r$ their means over the periods:
+
+$$
+\min_w \; \frac{1}{T} \sum_{t=1}^{T} \left\lvert (r_t - \bar r)^\top w \right\rvert
+\quad\text{subject to}\quad
+\mathbf{1}^\top w = 1,\;\;
+l \le w \le u
+$$
+
+With `.downside(τ)`, the objective is the mean shortfall below $\tau$, the first lower partial moment:
+
+$$
+\min_w \; \frac{1}{T} \sum_{t=1}^{T} \max\!\left(\tau - r_t^\top w,\; 0\right)
+$$
+
+Either is subject to the [groups](/docs/guides/group-constraints) too, and to $\bar r^\top w = \rho$ with a target return $\rho$. Both are linear programs, solved exactly by the built-in simplex solver, as [`MinCvar`](/docs/methods#minimum-cvar) is. A linear program can have more than one optimal portfolio, and each has the same MAD.
+
+## Options
+
+| Setter | Default | Accepts |
+| --- | --- | --- |
+| `MinMad::default()` | The MAD, long-only with no caps and no target | |
+| `.bounds(bounds)` | Long-only with no caps | A `WeightBounds`: a floor of 0 or more and a cap per asset, and limits on groups |
+| `.target_return(ρ)` | No target | A finite expected return for the portfolio |
+| `.downside(τ)` | Off: the MAD is minimized | A finite threshold, a return per period |
+
+How they interact:
+
+- **`.downside(τ)` changes what's minimized,** not a constraint. The bounds, groups and target return apply to either objective.
+- **The threshold is fixed.** Measured below the portfolio's own mean, the shortfalls add up to the excesses above it, so they'd be half the MAD and the weights would be the same as without `.downside(..)`.
+- **The target return is by the sample mean of the returns.** `MinMad` has no `.expected_returns(..)`. The target has to lie between the lowest and the highest sample mean any portfolio within the bounds and groups reaches.
+- **The threshold and the target are in the units and period of the returns.**
+
+To measure any weights, `data.mad(&weights)` gives their MAD and `data.downside_mad(&weights, threshold)` their mean shortfall. `data.stats(&weights)` has both, with [the other statistics](/docs/guides/statistics).
+
+## A worked case
+
+Two assets over four periods. A's returns are 0.03, −0.01, 0.02 and 0, with a mean of 0.01. B's are −0.01, 0.02, 0.01 and 0, with a mean of 0.005.
 
 ```rust
-use cutup::{CutupError, MinMad, MinVariance, Returns, WeightBounds};
+use cutup::{Constraint, CutupError, MinMad, MinVariance, Objective, Returns, WeightBounds, Weights};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.03, -0.01],
+        [-0.01,  0.02],
+        [ 0.02,  0.01],
+        [ 0.00,  0.00],
     ];
-    let data = Returns::new(&returns)?;
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
 
-    let least = data.allocate(&MinMad::default().bounds(WeightBounds::uniform(0.0, 0.6)))?;
+    // Alone, A's MAD is 0.015 and B's is 0.01.
+    assert!(near(data.mad(&Weights::from(vec![1.0, 0.0]))?, 0.015));
+    assert!(near(data.mad(&Weights::from(vec![0.0, 1.0]))?, 0.01));
+
+    // The least MAD is 1/280, about 0.003571, at 3/7 in A.
+    let report = data.run(&MinMad::default()).report()?;
+    let weights = report.weights();
+    assert!(near(weights["A"], 3.0 / 7.0) && near(weights["B"], 4.0 / 7.0));
+    assert!(near(data.mad(weights)?, 1.0 / 280.0));
+    assert!((data.mad(weights)? - 0.003571).abs() < 5e-7);
+    // The report's objective is that MAD, and so is the budget's price.
+    assert!(matches!(report.objective(), Some(Objective::Mad(mad)) if near(mad, 1.0 / 280.0)));
+    assert!(near(report.shadow_price(&Constraint::Budget).expect("the budget binds"), 1.0 / 280.0));
+
+    // Min variance holds 40% in A, where the MAD is 0.004.
     let variance = data.allocate(&MinVariance::default())?;
-    println!("MAD {:.5} for min MAD, {:.5} for min variance", data.mad(&least)?, data.mad(&variance)?);
+    assert!((variance["A"] - 0.4).abs() < 1e-9);
+    assert!((data.mad(&variance)? - 0.004).abs() < 1e-9);
 
-    // The least average shortfall below a loss of 0.1% a period.
-    let downside = data.allocate(&MinMad::default().downside(-0.001))?;
-    println!("short of -0.1% by {:.5} a period", data.downside_mad(&downside, -0.001)?);
+    // With A capped at 30% the MAD is 0.0055, and a unit more of cap would take 0.015 off it.
+    let capped = MinMad::default().bounds(WeightBounds::default().asset("A", 0.0, 0.3));
+    let report = data.run(&capped).report()?;
+    assert!(near(report.objective().expect("a MAD").value(), 0.0055));
+    assert!(near(report.shadow_price(&Constraint::upper("A")).expect("the cap binds"), 0.015));
+
+    // A target return of 0.009 takes 80% in A, at a MAD of 0.011. Each unit more of return
+    // costs 4 of MAD.
+    let report = data.run(&MinMad::default().target_return(0.009)).report()?;
+    assert!(near(report.weights()["A"], 0.8));
+    assert!(near(report.objective().expect("a MAD").value(), 0.011));
+    assert!((report.shadow_price(&Constraint::TargetReturn).expect("a target") - 4.0).abs() < 1e-9);
+
+    // The least shortfall below 0.01 a period is 0.00375, at half in each.
+    let downside = data.allocate(&MinMad::default().downside(0.01))?;
+    assert!(near(downside["A"], 0.5));
+    assert!(near(data.downside_mad(&downside, 0.01)?, 0.00375));
+    // Below a portfolio's own mean, the shortfall is half its MAD.
+    let mean = data.stats(weights)?.expected_return();
+    assert!(near(data.downside_mad(weights, mean)?, data.mad(weights)? / 2.0));
+
+    // No portfolio of the two has a mean above A's 0.01 or below B's 0.005.
+    match data.allocate(&MinMad::default().target_return(0.02)) {
+        Err(CutupError::TargetReturnOutOfRange { lowest, highest, .. }) => {
+            assert!(near(lowest, 0.005) && near(highest, 0.01));
+        }
+        other => panic!("expected TargetReturnOutOfRange, got {other:?}"),
+    }
     Ok(())
 }
 ```
+
+Why the numbers come out as they do. With $a$ the weight in A and $1 - a$ in B, the portfolio's mean is $0.005 + 0.005a$, and its deviation from that mean in each period is
+
+$$
+0.035a - 0.015,\qquad 0.015 - 0.035a,\qquad 0.005 + 0.005a,\qquad -(0.005 + 0.005a)
+$$
+
+so its MAD is
+
+$$
+\frac{\lvert 0.035a - 0.015 \rvert + 0.005 + 0.005a}{2}
+$$
+
+- **Alone, A's MAD is 0.015 and B's is 0.01:** the formula at $a = 1$ and at $a = 0$.
+- **The least is at $a = 3/7$,** where $0.035a = 0.015$. There A's deviations in the first two periods cancel B's exactly, and what's left is the last two periods': $\frac{0.005 + 0.005 \times 3/7}{2} = \frac{1}{280}$, about 0.003571. The optimum of a linear program sits at a kink like this one.
+- **Min variance stops at 40% in A,** with a MAD of 0.004. The two measures agree roughly on these returns, and differ in where exactly the least is.
+- **A cap of 30% on A gives 0.0055.** Below $3/7$ the MAD is $0.01 - 0.015a$, so each unit of cap is worth 0.015, the cap's price.
+- **A target return of 0.009 needs 80% in A,** since $0.005 + 0.005a = 0.009$ at $a = 0.8$. Above $3/7$ the MAD is $0.02a - 0.005$, which is 0.011 there. A unit more of return takes $1/0.005$ more of $a$, at 0.02 of MAD each: 4.
+- **The shortfall below 0.01 is least at half in each.** The four periods' returns are $0.04a - 0.01$, $0.02 - 0.03a$, $0.01 + 0.01a$ and 0. At $a = 0.5$ they're 0.01, 0.005, 0.015 and 0, short of 0.01 by 0, 0.005, 0 and 0.01: a mean of 0.00375. With more in A the second period falls further short, and with less the first one does.
+- **The budget's price is the MAD itself.** The MAD doubles with the portfolio, so with no other limit holding the weights, a unit more to invest adds one MAD. A threshold doesn't scale that way, so with `.downside(..)` the budget's price is what a unit more to invest changes with the threshold where it is.
+
+## Its report
+
+`data.run(&method).report()` gives a [report](/docs/reports) with:
+
+- **`objective()`:** `Objective::Mad`, the weights' MAD, or with a threshold their mean shortfall below it.
+- **`binding()`:** the budget, a target return, and each bound and group that binds, each with its [shadow price](/docs/reports/shadow-prices) in MAD, or in shortfall, per unit.
+- **`iterations()`:** the simplex method's pivots.
+- **`warnings()`:** always empty. There's no covariance to warn about.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `InvalidConfig` | The threshold isn't finite (`field: "threshold"`), the target return isn't finite (`"target_return"`), or a uniform bound or a group's limit is invalid. |
+| `TargetReturnOutOfRange` | No portfolio within the bounds and groups has the target return, by the sample mean. Its `lowest` and `highest` are the ends of the range that can be reached. |
+| `InvalidAssetValue` | An asset's floor is negative or not finite, or its cap is below its floor or NaN. |
+| `DimensionMismatch` | Per-asset bounds don't have one value per asset. |
+| `UnknownAsset`, `DuplicateAsset` | The bounds or a group name an asset that isn't in the data, or name one twice. |
+| `InfeasibleBounds` | The floors sum to more than 1 or the caps to less. |
+| `InfeasibleGroups` | No portfolio within the bounds meets every group. |
+| `DuplicateConstraint` | Two named groups share a name. |
+| `NotConverged` | The linear program stopped early, which only extreme inputs should cause. |
+
+`data.downside_mad` returns `InvalidConfig` for a threshold that isn't finite, too.
