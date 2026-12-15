@@ -75,6 +75,10 @@ proptest = "1"
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"
 
+[[example]]
+name = "json"
+required-features = ["serde"]
+
 [[bench]]
 name = "allocate"
 harness = false
