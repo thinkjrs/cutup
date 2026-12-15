@@ -1,7 +1,7 @@
 'use client';
 
 import { GoogleTagManager } from '@next/third-parties/google';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 type Choice = 'granted' | 'denied';
 
@@ -23,8 +23,9 @@ function stored(): Choice | null {
     const value = window.localStorage.getItem(storageKey);
     return value === 'granted' || value === 'denied' ? value : null;
   } catch {
-    // Storage can be blocked. The choice then lasts for the page.
-    return null;
+    // Storage can be blocked, and then a choice to turn analytics off couldn't be kept. So
+    // analytics starts off there, with no banner, and turning it on lasts for the page.
+    return 'denied';
   }
 }
 
@@ -77,16 +78,21 @@ function clearCookies() {
  *
  * Analytics is on until a visitor turns it off: a banner says so, with "OK" and a way to the
  * preferences. A browser that sends Global Privacy Control has already said no, so it starts
- * off there and shows no banner. Turned off, the container isn't loaded at all on later pages,
- * and on this one its tags are told consent is denied and their cookies are removed.
+ * off there and shows no banner, unless the visitor has turned analytics on here themselves.
+ * Turned off, the container isn't loaded at all: a page that has it already is told consent
+ * is denied, has Google Analytics' cookies removed, and is loaded again without it.
  */
 export function Analytics({ gtmId }: { gtmId: string }) {
-  // Whether the container is on the page. Once loaded it stays, and consent updates steer it.
+  // Whether the container is on the page. Only loading the page again takes it off.
   const [loaded, setLoaded] = useState(false);
   const [analytics, setAnalytics] = useState<Choice>('granted');
   const [view, setView] = useState<'none' | 'banner' | 'preferences'>('none');
+  // Whether the banner is still waiting for an answer.
+  const [unanswered, setUnanswered] = useState(false);
   // The checkbox in the preferences, before it's saved.
   const [checked, setChecked] = useState(true);
+  // What had the focus before the preferences took it, to hand it back.
+  const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const choice = stored();
@@ -97,12 +103,21 @@ export function Analytics({ gtmId }: { gtmId: string }) {
       // The default has to be in the data layer before the container reads it.
       consent('default', settings('granted'));
       setLoaded(true);
+    } else {
+      // Cookies from before the signal, or that another tab wrote after the choice.
+      clearCookies();
     }
-    if (choice === null && !signal) setView('banner');
+    if (choice === null && !signal) {
+      setUnanswered(true);
+      setView('banner');
+    }
   }, []);
 
   useEffect(() => {
-    const open = () => setView('preferences');
+    const open = () => {
+      if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+      setView('preferences');
+    };
     window.addEventListener(preferencesEvent, open);
     return () => window.removeEventListener(preferencesEvent, open);
   }, []);
@@ -111,9 +126,9 @@ export function Analytics({ gtmId }: { gtmId: string }) {
     if (view === 'preferences') setChecked(analytics === 'granted');
   }, [view, analytics]);
 
-  function decide(choice: Choice) {
-    store(choice);
+  function apply(choice: Choice) {
     setAnalytics(choice);
+    setUnanswered(false);
     setView('none');
     if (choice === 'granted' && !loaded) {
       consent('default', settings('granted'));
@@ -121,7 +136,40 @@ export function Analytics({ gtmId }: { gtmId: string }) {
     } else if (loaded) {
       consent('update', settings(choice));
     }
-    if (choice === 'denied') clearCookies();
+    if (choice === 'denied') {
+      clearCookies();
+      // Links here don't load a page, so the container would stay for the rest of the visit.
+      if (loaded) window.location.reload();
+    }
+  }
+
+  // A choice made in another tab is this one's too.
+  const sync = useEffectEvent((event: StorageEvent) => {
+    if (event.key !== storageKey) return;
+    if (event.newValue === 'granted' || event.newValue === 'denied') apply(event.newValue);
+  });
+
+  useEffect(() => {
+    const changed = (event: StorageEvent) => sync(event);
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+
+  function refocus() {
+    opener.current?.focus();
+    opener.current = null;
+  }
+
+  function decide(choice: Choice) {
+    store(choice);
+    apply(choice);
+    refocus();
+  }
+
+  // Leaves the preferences as they were. A banner that hasn't been answered comes back.
+  function cancel() {
+    setView(unanswered ? 'banner' : 'none');
+    refocus();
   }
 
   const card =
@@ -150,12 +198,21 @@ export function Analytics({ gtmId }: { gtmId: string }) {
         </div>
       )}
       {view === 'preferences' && (
-        <div role="dialog" aria-label="Privacy preferences" className={card}>
+        <div
+          role="dialog"
+          aria-label="Privacy preferences"
+          className={card}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') cancel();
+          }}
+        >
           <p className="font-medium">Privacy preferences</p>
           <label className="mt-3 flex items-start gap-2">
             <input
               type="checkbox"
               className="mt-0.5"
+              // The dialog is at the end of the page, a long way from the link that opens it.
+              autoFocus
               checked={checked}
               onChange={(event) => setChecked(event.target.checked)}
             />
@@ -173,7 +230,7 @@ export function Analytics({ gtmId }: { gtmId: string }) {
             >
               Save
             </button>
-            <button type="button" className={secondary} onClick={() => setView('none')}>
+            <button type="button" className={secondary} onClick={cancel}>
               Cancel
             </button>
           </div>
