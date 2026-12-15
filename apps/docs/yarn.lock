@@ -452,6 +452,13 @@
   resolved "https://registry.yarnpkg.com/@next/swc-win32-x64-msvc/-/swc-win32-x64-msvc-16.5.0.tgz#a93839a4ac1378cec03d43c30d425a2456f20cae"
   integrity sha512-oYw8PhjiF/vs0EMowkzmCvkZ906dNI3rnTLt2NipsDVJLBtytyvexUQMHc0koRaSNcteSlMuaiRXhU8y6TZvBw==
 
+"@next/third-parties@16.5.0":
+  version "16.5.0"
+  resolved "https://registry.yarnpkg.com/@next/third-parties/-/third-parties-16.5.0.tgz#b0e37932b7bb0beb529ebe39bf0fc9bad33bb69b"
+  integrity sha512-fsERr1LOcKoXM8DlwzHKPq0r7Vm6xFNetRnp+bF0Yqw2rdgk/zBWdS7K22mZt/QIm8JHKcM8VRUWntQQfEkeEw==
+  dependencies:
+    third-party-capital "1.0.20"
+
 "@shikijs/core@4.6.1":
   version "4.6.1"
   resolved "https://registry.yarnpkg.com/@shikijs/core/-/core-4.6.1.tgz#429b9dd4b22c7a2f5b6ba9c95dbc23fc74f1c090"
@@ -2467,6 +2474,11 @@ tapable@^2.3.3:
   version "2.3.6"
   resolved "https://registry.yarnpkg.com/tapable/-/tapable-2.3.6.tgz#11f2e0da3abdf07149a6a59127f82182f8d2453f"
   integrity sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==
+
+third-party-capital@1.0.20:
+  version "1.0.20"
+  resolved "https://registry.yarnpkg.com/third-party-capital/-/third-party-capital-1.0.20.tgz#e218a929a35bf4d2245da9addb8ab978d2f41685"
+  integrity sha512-oB7yIimd8SuGptespDAZnNkzIz+NWaJCu2RMsbs4Wmp9zSDUM8Nhi3s2OOcqYuv3mN4hitXc8DVx+LyUmbUDiA==
 
 tinyexec@^1.4.0:
   version "1.5.1"
