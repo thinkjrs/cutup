@@ -15,7 +15,7 @@ None needs a feature turned on. Each builds its own data in the program, and the
 
 | Example | What it shows | Methods |
 | --- | --- | --- |
-| [`basic`](#basic) | Min variance from prices, against an equal split. | [`MinVariance`](/docs/methods#minimum-variance), `EqualWeight` |
+| [`basic`](#basic) | Min variance from prices, against an equal split. | [`MinVariance`](/docs/methods#minimum-variance), [`EqualWeight`](/docs/methods#equal-weight) |
 | [`compare`](#compare) | Every method's weights on the same prices, side by side. | All thirteen |
 | [`groups`](#groups) | Caps and a floor on single assets and on groups of them, and the errors for groups no portfolio can meet. | `MinVariance`, [`MeanVariance`](/docs/methods#mean-variance), [`MinCvar`](/docs/methods#minimum-cvar) |
 | [`rebalance`](#rebalance) | Trading from current weights, with a turnover cap, a turnover penalty and transaction costs. | `MinVariance`, `MeanVariance` |
@@ -23,7 +23,7 @@ None needs a feature turned on. Each builds its own data in the program, and the
 | [`tail_risk`](#tail_risk) | Min CVaR against min variance on an asset with rare large losses. | `MinCvar`, `MinVariance` |
 | [`drawdown`](#drawdown) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. | [`MinMad`](/docs/methods#minimum-mad), [`MinCdar`](/docs/methods#minimum-cdar), `MinVariance` |
 | [`rolling`](#rolling) | Min variance weights over rolling windows as one asset turns volatile. | `MinVariance` |
-| [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), [`EqualWeight`](/docs/methods#equal-weight) |
+| [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), `EqualWeight` |
 
 ## basic
 
