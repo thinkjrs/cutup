@@ -122,7 +122,8 @@ fn main() -> Result<(), CutupError> {
     assert!((held["search"] - weights["search"]).abs() < 1e-12);
 
     // Labels are checked when they're given, and the names in a setting when a method uses
-    // it. Each error says which label or column it's about.
+    // it. Each error names what it's about: the label, the column, or the setting whose count
+    // is off.
     let unlabeled = Returns::new(&RETURNS)?;
     let six = unlabeled.clone().labeled(["a", "b", "c", "d", "e", "f"]);
     let twice = unlabeled.labeled(["a", "b", "c", "d", "a"]);
@@ -156,10 +157,18 @@ fn main() -> Result<(), CutupError> {
     for (what, error) in &errors {
         println!("  {what:<26}{error}");
     }
+    assert!(matches!(
+        errors[0].1,
+        CutupError::DimensionMismatch { actual: 6, .. }
+    ));
     let (column, asset) = (4, "a".into());
     assert_eq!(errors[1].1, CutupError::DuplicateAsset { column, asset });
     let asset = "radio".into();
     assert_eq!(errors[2].1, CutupError::UnknownAsset { asset });
+    assert!(matches!(
+        errors[3].1,
+        CutupError::DimensionMismatch { actual: 4, .. }
+    ));
     assert!(matches!(
         errors[4].1,
         CutupError::LabelMismatch { column: 0, .. }
