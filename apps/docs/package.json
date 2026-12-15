@@ -12,6 +12,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "@next/third-parties": "16.5.0",
     "fumadocs-core": "16.20.4",
     "fumadocs-mdx": "16.1.1",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.4",

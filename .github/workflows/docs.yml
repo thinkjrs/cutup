@@ -85,5 +85,9 @@ jobs:
       - name: Check types
         run: yarn typecheck
 
+      # As the production deployment builds it, with Google Tag Manager in the layout. Previews
+      # and a plain `yarn build` leave that out, so nothing else builds it before main does.
       - name: Build
         run: yarn build
+        env:
+          VERCEL_ENV: production

@@ -68,10 +68,10 @@ Inputs are plain Rust slices, so you don't need a matrix library. cutup uses `na
 Start from the question you're asking:
 
 - **What's a baseline that needs no estimates?** `EqualWeight`, or `InverseVolatility` to give riskier assets less.
-- **What's the least risk?** `MinVariance` by variance, `MinCvar` by the average loss in the worst periods, `MinMad` by the mean absolute deviation or the shortfall below a threshold, and `MinCdar` by drawdowns, the one that depends on the order of the periods.
+- **What's the least risk?** `MinVariance` by variance, `MinCvar` by the average loss in the worst periods, `MinMad` by the mean absolute deviation or the shortfall below a threshold, and `MinCdar` by drawdowns, the one whose measure depends on the order of the periods.
 - **What's the best return for the risk, from expected returns I trust?** `MeanVariance` for a risk aversion, a target return or a target volatility, and `MaxSharpe` for the best ratio. With views rather than a full set of returns, blend them into the market's with `BlackLitterman` first.
 - **How do I spread the risk without expected returns?** `RiskParity` for equal risk from each asset, `MaxDiversification` for the most diversified, and `Hrp` or `Herc` when the data is short or the covariance is near singular, since they never invert it.
-- **How do I trade from what I hold?** `MinVariance` or `MeanVariance` with `.current_weights(..)`, then a turnover cap, a penalty or transaction costs.
+- **How do I trade from what I hold?** `MinVariance` or `MeanVariance` with `.current_weights(..)`, then a turnover cap or a penalty, or for `MeanVariance` transaction costs.
 
 Each method is a value you pass to `Returns::allocate`. Methods that can short are long-only unless you call `.allow_short()`. [Size limits](#size-limits) says how many assets and periods each handles.
 
@@ -81,11 +81,11 @@ Each method is a value you pass to `Returns::allocate`. Methods that can short a
 | `InverseVolatility` | volatilities | ✅ | Riskier assets get less; correlations are ignored. |
 | `InverseVariance` | variances | ✅ | A stronger tilt than inverse volatility. Equals min variance when assets are uncorrelated. |
 | `MinVariance` | covariance | ✅ by default | The lowest-variance portfolio. Long-only, it usually concentrates in a few low-risk assets and holds none of the rest; `.bounds(..)` caps or floors each asset, or groups of them. Long-short, it's sensitive to estimation error, so consider `.shrinkage(..)`. From `.current_weights(..)`, `.max_turnover(..)` and `.turnover_penalty(..)` limit trading. |
-| `MeanVariance` | covariance, expected returns | ✅ by default | Markowitz, built from `MeanVariance::risk_aversion(..)` or `MeanVariance::target_return(..)`. Most sensitive to the expected returns you supply. Long-only, a target return must lie between the lowest and highest expected return, or the lowest and highest return the bounds and groups allow; `.bounds(..)` caps or floors each asset, or groups of them. `.transaction_costs(..)`, `.max_turnover(..)` and `.turnover_penalty(..)` rebalance from `.current_weights(..)`; with a target return and costs, the target is a floor on the return net of them. |
+| `MeanVariance` | covariance, expected returns | ✅ by default | Markowitz, built from `MeanVariance::risk_aversion(..)`, `MeanVariance::target_return(..)` or `MeanVariance::target_volatility(..)`. Most sensitive to the expected returns you supply. Long-only, a target return must lie between the lowest and highest expected return, or the lowest and highest return the bounds and groups allow; `.bounds(..)` caps or floors each asset, or groups of them. `.transaction_costs(..)`, `.max_turnover(..)` and `.turnover_penalty(..)` rebalance from `.current_weights(..)`, with a risk aversion or a target return; with a target return and costs, the target is a floor on the return net of them. |
 | `MaxSharpe` | covariance, expected returns, risk-free rate | ✅ by default | The tangency portfolio. Long-only, it only needs some asset's expected return above the risk-free rate; long-short, the risk-free rate must be below the min variance portfolio's return. |
 | `MinCvar` | return scenarios | ✅ | The lowest average loss in the worst `1 − β` of the scenarios, 5% by default. Looks at the losses themselves rather than a covariance, so it reacts to skew and fat tails; needs enough scenarios for a tail, at least 20 at 95%. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
 | `MinMad` | returns | ✅ | The lowest mean absolute deviation: mean-variance's risk without the squares, so a few large deviations count for less. `.downside(τ)` counts only shortfalls below a fixed threshold `τ`. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
-| `MinCdar` | returns, in time order | ✅ | The lowest average of the worst `1 − β` of the drawdowns, 5% by default, or near `β = 1` the lowest maximum drawdown. The only method that depends on the order of the periods: losses in a row cost more than the same losses spread out. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
+| `MinCdar` | returns, in time order | ✅ | The lowest average of the worst `1 − β` of the drawdowns, 5% by default, or near `β = 1` the lowest maximum drawdown. It depends on the order of the periods: losses in a row cost more than the same losses spread out. No other method does, unless it's given an exponentially weighted covariance. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
 | `MaxDiversification` | covariance | ✅ | The most diversified portfolio: the highest weighted average volatility per unit of portfolio volatility. Inverse volatility when assets are uncorrelated. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
 | `RiskParity` | covariance | ✅ | Every asset contributes the same risk, or the shares set by `.risk_budgets(..)`. Diversifies more than inverse volatility when correlations differ. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
 | `Hrp` | covariance, correlations | ✅ | Clusters correlated assets, then splits risk between clusters. Never inverts the covariance, so it's robust when data is short. |
@@ -115,7 +115,7 @@ How long one `allocate` takes, from `cargo bench` on an Apple M5, on generated d
 | `MinCvar` | 78 µs | 15 ms | 1.9 s |
 | `MinMad` | 85 µs | 19 ms | 2.4 s |
 
-The three methods whose programs grow with the periods, at 20 assets:
+The three methods whose cost grows with the periods, at 20 assets:
 
 | Method | 250 periods | 1,000 periods | 5,000 periods |
 | --- | --- | --- | --- |
@@ -126,13 +126,13 @@ The three methods whose programs grow with the periods, at 20 assets:
 In practice:
 
 - **Up to 500 assets:** every method answers within a few seconds, and most within milliseconds.
-- **Clustering** (`Hrp`, `Herc`) grows the slowest: 500 assets take milliseconds.
+- **The fastest at 500 assets** are `Hrp`, `Herc` and `MaxSharpe`, each under 10 ms.
 - **`MinVariance` and `MeanVariance`** grow about as the cube of the assets, so 1,000 would take a few seconds at that rate. Bounds and groups that bind leave the solver fewer free weights, and make it faster. `MaxSharpe` and `MaxDiversification`, on the same solver, are faster on these returns.
 - **`MinCvar` and `MinMad`** grow with the assets and the periods together: about as the cube of the assets at two periods each. `MinCdar` solves its program by cutting planes, and grows the slowest of the three with either.
 - **Rolling allocation** runs the method once per window, so multiply by the number of windows.
 - **`EqualWeight`, `InverseVolatility` and `InverseVariance`** aren't benchmarked: they solve nothing.
 - **No cap of its own:** cutup takes a problem of any size, and its time and memory grow with it as above. Where the data or the settings come from someone you don't trust, cap them first: [`SECURITY.md`](https://github.com/thinkjrs/cutup/blob/main/SECURITY.md) says what to cap.
-- **Scale:** returns can be in any units. Every method works whatever their common scale, from about `1e-140` to `1e150` in size, given settings that are returns or variances, such as a target return, in the same units. A variance is the square of a return, so beyond that an `f64` can't hold it, and the methods that use one return `ZeroVariance`, `NonFiniteCovariance` or, with shrinkage, `SingularCovariance` rather than weights. The small end comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so the methods that still return weights there return them with fewer correct digits the smaller the returns, and no error. `MinCvar`, `MinMad` and `MinCdar` never square a return, and go on down to `1e-300`.
+- **Scale:** returns can be in any units. Every method works whatever their common scale, from about `1e-140` to `1e150` in size, given settings that are returns or variances, such as a target return, in the same units. A variance is the square of a return, so beyond that an `f64` can't hold it. Past the large end, `Returns::new` returns `NonFiniteCovariance`. Past the small end, the methods that use a variance return `ZeroVariance` or `NonFiniteCovariance` rather than weights, or with shrinkage `SingularCovariance`. The small end comes on gradually: for returns between about `1e-154` and `1e-162` in size, an `f64` holds a variance with only some of its digits, so the methods that still return weights there return them with fewer correct digits the smaller the returns, and no error. `MinCvar`, `MinMad` and `MinCdar` never square a return, and go on down to `1e-300`.
 - **Assets of different scales:** the assets' returns needn't be of like size either, as a pegged asset's aren't next to a volatile one's. `MinVariance`, `MaxSharpe`, and `MeanVariance` with a risk aversion or a target return, return the optimum with returns up to `1e7` times apart, in every case of a sweep checked against exact arithmetic. Further apart, more and more of them fail with `SingularCovariance` or `NotConverged`.
 
 ## Installation
@@ -347,6 +347,8 @@ fn main() -> Result<(), CutupError> {
 
 `MeanVariance::target_volatility(σ)` gives the highest expected return at a volatility of at most `σ`, the efficient frontier portfolio at that risk, like PyPortfolioOpt's `efficient_risk`. `σ` is a standard deviation per period, in the units of the returns. Below the minimum variance portfolio's volatility no portfolio is that safe, and it returns `CutupError::TargetVolatilityOutOfRange` with that minimum. Long-only, from the volatility of the highest-return portfolio within the bounds up, the limit doesn't bind and that portfolio is returned.
 
+Here the limit binds. The highest-return portfolio within the bounds, 40% and 60% in the first two assets, has a volatility of about 0.005853, so a `σ` of 0.003 is below it, and the weights' volatility is 0.003. They return 0.004823 under the expected returns given.
+
 ```rust
 use cutup::{CutupError, MeanVariance, Returns, WeightBounds};
 
@@ -359,12 +361,19 @@ fn main() -> Result<(), CutupError> {
         [-0.003,  0.006,  0.001],
     ];
     let data = Returns::new(&returns)?;
-    let method = MeanVariance::target_volatility(0.006)
-        .expected_returns([0.004, 0.006, 0.002])
+    let expected = [0.004, 0.006, 0.002];
+    let method = MeanVariance::target_volatility(0.003)
+        .expected_returns(expected)
         .bounds(WeightBounds::uniform(0.0, 0.6));
     let weights = data.allocate(&method)?;
-    let stats = data.stats(&weights)?;
-    println!("{:.4} at a volatility of {:.4}", stats.expected_return(), stats.volatility());
+
+    // The limit binds: the volatility is the target.
+    let volatility = data.stats(&weights)?.volatility();
+    assert!((volatility - 0.003).abs() < 1e-12);
+    // The expected return under `expected`. `data.stats` uses the sample mean instead.
+    let expected_return: f64 = weights.iter().zip(expected).map(|(w, m)| w * m).sum();
+    assert!((expected_return - 0.004823).abs() < 5e-7);
+    println!("{expected_return:.6} at a volatility of {volatility:.4}");
     Ok(())
 }
 ```
@@ -716,7 +725,7 @@ fn main() -> Result<(), CutupError> {
 
 `MinCdar` is the long-only portfolio with the lowest conditional drawdown at risk (Chekhlov, Uryasev and Zabarankin, 2005): the average of its worst `1 − β` drawdowns, 5% by default. A drawdown is how far the running sum of the portfolio's returns, from 0 before the first period, is below its highest so far, one after each period; the returns are summed, not compounded, which keeps the program linear. With `(1 − β)T` under one period, CDaR is the maximum drawdown, so a confidence near 1 minimizes that.
 
-It's the one method that depends on the order of the rows, which must be in time order: losses in a row are a deeper drawdown than the same losses spread out, so it suits a budget or a book that mustn't fall far behind its best. It takes bounds, groups and a target return. The full linear program has rows for every period and takes over a minute at 1,000 periods, so `MinCdar` solves it by cutting planes, on a program with a row per cut that each round starts from where the last ended, in milliseconds at that size for tens of assets and a fraction of a second for hundreds. `data.cdar(&weights, β)` measures any portfolio, and `data.stats(&weights)` gives the maximum and average drawdowns too.
+It depends on the order of the rows, which must be in time order: losses in a row are a deeper drawdown than the same losses spread out. No other method's answer changes when the periods are reordered, unless it's given an [exponentially weighted covariance](#exponentially-weighted-covariance-and-semicovariance), which weights recent periods more. So it suits a budget or a book that mustn't fall far behind its best. It takes bounds, groups and a target return. The full linear program has rows for every period and takes over a minute at 1,000 periods, so `MinCdar` solves it by cutting planes, on a program with a row per cut that each round starts from where the last ended, in milliseconds at that size for tens of assets and a fraction of a second for hundreds. `data.cdar(&weights, β)` measures any portfolio, and `data.stats(&weights)` gives the maximum and average drawdowns too.
 
 ```rust
 use cutup::{CutupError, MinCdar, MinCvar, Returns};
@@ -951,19 +960,23 @@ The forms:
 | `CutupError` | `"no_assets"`, or `{"invalid_config": {"field": "risk_aversion", "value": -1.0}}` |
 
 **Rules:**
-- **Defaults:** a setting that's left out is the default, and a setting at its default is left out when writing.
+- **Defaults:** a setting that's left out is the default, and a method's setting at its default is left out when writing, so `MinVariance::default()` is `{}`. Bounds that aren't the default are written with both `lower` and `upper`. Reading, the bounds' own `lower` left out is 0 and their `upper` left out is no cap, as for `WeightBounds::default()`.
 - **Errors:**
   - An unknown key, such as `"uper"`.
   - An array where an object is expected: a method, bounds, an asset's bounds, a group's limits, a covariance config, a Black-Litterman model, a view and a frontier point are each an object.
   - Keys that exclude each other, such as `bounds` with `allow_short`, or two objectives.
   - A missing required key, such as mean-variance's objective.
-- **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Only an explicit `null` reads back as infinity, so an asset's or a group's missing `upper` is still an error.
+- **No cap is `null`:** an upper bound of `f64::INFINITY` is written as `null`, which JSON can carry. Inside `assets` and `groups` only an explicit `null` reads back as no cap, so an asset's or a group's missing `upper` is an error.
 - **Nothing else that isn't finite is written:** serializing a setting, a bound or a value per asset that's NaN or `-f64::INFINITY` is an error, and so is a setting, or an asset's or a group's `lower`, that's `f64::INFINITY`, and a weight among `Weights`, or a frontier point's return or volatility, that isn't finite. JSON would write each as `null`, which reads back as not set, as no cap, or not at all. A value per asset of `f64::INFINITY` is `null`, as a cap is. An error's value is written as it is, so one that isn't finite is `null`.
 - **Weights are in the order of their keys:** read them with a reader that keeps it, as `serde_json::from_str`, `from_slice` and `from_reader` do. `serde_json::Value` sorts an object's keys unless serde_json's `preserve_order` feature is on, and weights read through it in another order than the data's are a `LabelMismatch` when used with the data.
 - **Checks:** a given covariance matrix is checked as `CovarianceConfig::matrix` checks it. Everything else is checked when a method uses it, as for the builders.
 - **Formats:** values per asset take several forms and limits can be `null`, so this needs a self-describing format such as JSON, not one like bincode. It also needs one that writes an object's keys: MessagePack through `rmp_serde::to_vec` writes an object as an array of its values, which is an error to read, and `rmp_serde::to_vec_named` writes the keys. serde_json's `arbitrary_precision` feature, turned on anywhere in a build, hands numbers over in a form these don't read: a bound or a value per asset written as a decimal then fails to parse.
 
-### Upgrading from 0.3
+<a id="upgrading-from-03"></a>
+
+### Upgrading
+
+cutup's own API breaks only in 2.0. A minor release can still raise the Rust version it needs, or move the `nalgebra` and `ts-rs` features to a breaking version of those crates, as [Installation](#installation) says. Code that builds on 1.0 builds on 1.1.0 unchanged. [Upgrading](https://cutup.thinkjrs.dev/docs/upgrading) covers every version, with the fixes that change weights.
 
 1.0.0 breaks one thing: it removes the two names that 0.3.0 deprecated. Code that builds on 0.3.13 without deprecation warnings builds on 1.0.0 unchanged, and no weights change.
 
@@ -980,7 +993,7 @@ Each runs with `cargo run --example <name>` and prints a table to compare.
 
 | Example | What it shows |
 | --- | --- |
-| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices. |
+| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices, long-only and long-short, against an equal split. |
 | [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) | Every method's weights on the same prices, side by side. |
 | [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) | Caps and a floor on single assets and on groups of them, with min variance, mean-variance and min CVaR, and the errors for groups no portfolio can meet. |
 | [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) | Trading from current weights: min variance with no limit, a turnover cap and a turnover penalty, and mean-variance net of transaction costs. |

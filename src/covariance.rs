@@ -186,6 +186,8 @@ impl CovarianceConfig {
     ///   than rounding.
     /// * [`CutupError::IndefiniteCovariance`] if it has a negative eigenvalue beyond rounding,
     ///   so some portfolio would have a negative variance.
+    /// * [`CutupError::NotConverged`] if the eigenvalues that check that can't be computed,
+    ///   which takes a failure to converge.
     ///
     /// # Example
     ///
@@ -418,8 +420,9 @@ impl CovarianceConfig {
     /// Uses the semicovariance of the returns below `threshold`, such as 0 or a risk-free rate
     /// per period, in place of the sample covariance: each return above it counts as the
     /// threshold. With `dₜᵢ = min(rₜᵢ − threshold, 0)` it's `Σₜ dₜᵢ dₜⱼ / T`, PyPortfolioOpt's
-    /// `semicovariance` with `benchmark=threshold`. Nothing is estimated, so it divides by `T`,
-    /// unlike [`CovarianceConfig::semicovariance`], whose mean takes a degree of freedom.
+    /// `semicovariance` with `benchmark=threshold` and `frequency=1`, where its default
+    /// multiplies by 252. Nothing is estimated, so it divides by `T`, unlike
+    /// [`CovarianceConfig::semicovariance`], whose mean takes a degree of freedom.
     ///
     /// A constant asset below the threshold has a semivariance: each period loses against it.
     ///

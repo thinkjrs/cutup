@@ -97,7 +97,8 @@ macro_rules! turnover_setters {
         /// Sets your current weights, [one per asset](PerAsset) in column order or by asset:
         /// what turnover and trading costs are measured against. By asset, those left out are
         /// 0. They must sum to 1, within `1e-9`; to hold cash, include it as an asset. On their
-        /// own they change nothing.
+        /// own they change no weights, but they're still checked, so current weights that
+        /// aren't valid return their error without a cap, costs or a penalty too.
         ///
         /// # Example
         ///

@@ -61,8 +61,13 @@ mod serde_impl;
 /// * [`CutupError::UnknownAsset`] or [`CutupError::DuplicateAsset`] if a setting names an
 ///   asset that isn't in the data, or names one twice.
 /// * [`CutupError::InfeasibleBounds`] if the bounds can't sum to 1.
+/// * [`CutupError::InvalidConfig`] if a [group](WeightBounds::group) has no members, its
+///   lower limit is negative or not finite, or its upper limit is below it or NaN, or a
+///   [named group](WeightBounds::named_group)'s name is empty.
 /// * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
 ///   [group](WeightBounds::group).
+/// * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)
+///   have the same name.
 /// * [`CutupError::TargetReturnOutOfRange`] if no portfolio within the bounds and groups has
 ///   the target return, by the sample mean of the returns.
 /// * [`CutupError::NotConverged`] if the linear program stops early, which only extreme inputs

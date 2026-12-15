@@ -3,6 +3,8 @@ import { createGetUrl } from 'fumadocs-core/source';
 export const appName = 'cutup';
 export const appDescription =
   'Portfolio allocation across any set of return series, in Rust: exact solvers, reports with shadow prices, and every method checked against independent implementations.';
+// The site's Google Tag Manager container.
+export const gtmId = 'GTM-W9SDZRDX';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 
