@@ -68,6 +68,9 @@ mod serde_impl;
 /// * [`CutupError::UnknownAsset`] or [`CutupError::DuplicateAsset`] if a setting names an
 ///   asset that isn't in the data, or names one twice.
 /// * [`CutupError::InfeasibleBounds`] if the bounds can't sum to 1.
+/// * [`CutupError::InvalidConfig`] if a [group](WeightBounds::group) has no members, its
+///   lower limit is negative or not finite, or its upper limit is below it or NaN, or a
+///   [named group](WeightBounds::named_group)'s name is empty.
 /// * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
 ///   [group](WeightBounds::group).
 /// * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)

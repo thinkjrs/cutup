@@ -328,7 +328,8 @@ impl BlackLitterman {
     /// [`CutupError::DegenerateViews`] it returns when the posterior returns overflow, which
     /// this doesn't compute, [`CutupError::NonFiniteCovariance`] if the result overflows, and
     /// [`CutupError::IndefiniteCovariance`] if rounding leaves it a negative eigenvalue beyond
-    /// what [`CovarianceConfig::matrix`] allows, as it can at a very large `τ`.
+    /// what [`CovarianceConfig::matrix`] allows, as it can at a very large `τ`. As there, it's
+    /// [`CutupError::NotConverged`] if the eigenvalues that check that can't be computed.
     ///
     /// # Example
     ///

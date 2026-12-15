@@ -60,8 +60,9 @@ mod serde_impl;
 ///
 /// # Errors
 ///
-/// * [`CutupError::InvalidConfig`] if `regularization` is negative or not finite, or
-///   `shrinkage` is outside `[0, 1]`.
+/// * [`CutupError::InvalidConfig`] if `regularization` is negative or not finite,
+///   `shrinkage` is outside `[0, 1]`, or the half-life, decay or threshold of the covariance's
+///   estimate is invalid.
 /// * [`CutupError::InvalidAssetValue`] if an asset's lower bound is negative or not finite, or
 ///   its upper bound is below its lower bound or NaN. For [uniform](WeightBounds::uniform)
 ///   bounds, it's [`CutupError::InvalidConfig`].
@@ -70,6 +71,9 @@ mod serde_impl;
 ///   asset that isn't in the data, or names one twice.
 /// * [`CutupError::InfeasibleBounds`] if the lower bounds sum to more than 1 or the upper
 ///   bounds to less, by more than `1e-12`.
+/// * [`CutupError::InvalidConfig`] if a [group](WeightBounds::group) has no members, its
+///   lower limit is negative or not finite, or its upper limit is below it or NaN, or a
+///   [named group](WeightBounds::named_group)'s name is empty.
 /// * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
 ///   [group](WeightBounds::group).
 /// * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)

@@ -48,6 +48,7 @@ mod serde_impl;
 ///   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
 /// * [`CutupError::ZeroVariance`] if any asset's returns have zero variance and neither
 ///   shrinkage nor regularization is applied.
+/// * [`CutupError::NonFiniteCovariance`] if the adjusted covariance isn't finite.
 /// * [`CutupError::SingularCovariance`] if some long-only portfolio has zero variance.
 /// * [`CutupError::NotConverged`] if the solver stops early, which takes risk budgets more
 ///   than about 10¹⁴ apart.

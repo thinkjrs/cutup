@@ -53,7 +53,8 @@ const HERC_MAX_CLUSTERS: usize = 10;
 ///
 /// * [`CutupError::InvalidConfig`] if the number of clusters is 0 or more than the number of
 ///   assets, or, when the number isn't set, the most clusters is 0; or if the shrinkage is
-///   outside `[0, 1]` or the regularization is negative or not finite.
+///   outside `[0, 1]`, the regularization is negative or not finite, or the half-life, decay
+///   or threshold of the covariance's estimate is invalid.
 /// * [`CutupError::NotSupported`] for
 ///   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
 ///   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its

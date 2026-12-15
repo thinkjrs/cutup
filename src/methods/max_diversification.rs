@@ -27,8 +27,9 @@ mod serde_impl;
 ///
 /// # Errors
 ///
-/// * [`CutupError::InvalidConfig`] if `regularization` is negative or not finite, or
-///   `shrinkage` is outside `[0, 1]`.
+/// * [`CutupError::InvalidConfig`] if `regularization` is negative or not finite,
+///   `shrinkage` is outside `[0, 1]`, or the half-life, decay or threshold of the covariance's
+///   estimate is invalid.
 /// * [`CutupError::NotSupported`] for
 ///   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
 ///   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its

@@ -45,8 +45,9 @@ mod serde_impl;
 ///
 /// * [`CutupError::ZeroVariance`] if any asset's returns have zero variance, even with
 ///   shrinkage or regularization: a constant asset has no correlation to cluster on.
-/// * [`CutupError::InvalidConfig`] if the shrinkage is outside `[0, 1]` or the regularization
-///   is negative or not finite.
+/// * [`CutupError::InvalidConfig`] if the shrinkage is outside `[0, 1]`, the regularization
+///   is negative or not finite, or the half-life, decay or threshold of the covariance's
+///   estimate is invalid.
 /// * [`CutupError::NotSupported`] for
 ///   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
 ///   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
