@@ -359,7 +359,7 @@ What to look for:
 - **Both shrunk means pull toward one value.** James-Stein moves every mean 44.4% of the way to their average, and `video` falls from 0.940% to 0.706%. Bayes-Stein moves them 25.1% of the way to the long-short min variance portfolio's mean.
 - **Mean-variance bets less on the highest mean.** Its largest weight, in `video`, falls from 0.648 to 0.524 and 0.588.
 
-The program ends by asserting each of these: the gaps' order, the intensity recovered from every variance, the variances the constant correlation target keeps, and one James-Stein intensity above 0 for all six means.
+The program ends by asserting each of these: the gaps' order, the intensity recovered from every variance, the variances the constant correlation target keeps, and one James-Stein intensity above 0 for all six means, as one Bayes-Stein intensity is.
 
 ## frontier
 
@@ -481,7 +481,7 @@ What to look for:
 - **`weights["video"]` and `weights[2]` are the same weight.** A name no asset has is `None` from `weights.weight("radio")`, and a panic from indexing.
 - **The report names constraints as the settings did:** a channel's floor or cap by its label, and the group by the name it was given.
 - **Reversing the columns changes the order and nothing else.** The limits still name the same channels, and each channel's weight is the same.
-- **Each error names the label or the column it's about.** The first two come from `labeled`, and the others when a method or `stats` uses the setting or the weights.
+- **Each error names what it's about:** the label, the column, or the setting whose count is off. The first two come from `labeled`, and the others when a method or `stats` uses the setting or the weights.
 
 The program ends by asserting that the weight by label is the weight by column, that each channel's weight on the reversed data matches by label, that the first run's weights passed as current weights are held on the reversed data, and the errors' variants.
 
