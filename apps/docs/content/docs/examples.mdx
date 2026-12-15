@@ -1,9 +1,9 @@
 ---
 title: Examples
-description: The nine programs in the repository's examples folder, how to run each and what to look for in its output, and a sample app.
+description: The fourteen programs in the repository's examples folder, how to run each and what to look for in its output, and a sample app.
 ---
 
-The repository has nine programs in [`examples/`](https://github.com/thinkjrs/cutup/tree/main/examples). They aren't in the published crate, so run them from a clone:
+The repository has fourteen programs in [`examples/`](https://github.com/thinkjrs/cutup/tree/main/examples). They aren't in the published crate, so run them from a clone:
 
 ```bash
 git clone https://github.com/thinkjrs/cutup
@@ -11,7 +11,7 @@ cd cutup
 cargo run --example compare
 ```
 
-None needs a feature turned on. Each builds its own data in the program, and the output below is from a run of each.
+Only [`json`](#json) needs a feature turned on, `serde`. Each builds its own data in the program, and the output below is from a run of each.
 
 | Example | What it shows | Methods |
 | --- | --- | --- |
@@ -24,6 +24,11 @@ None needs a feature turned on. Each builds its own data in the program, and the
 | [`drawdown`](#drawdown) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. | [`MinMad`](/docs/methods#minimum-mad), [`MinCdar`](/docs/methods#minimum-cdar), `MinVariance` |
 | [`rolling`](#rolling) | Min variance weights over rolling windows as one asset turns volatile. | `MinVariance` |
 | [`report`](#report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), [`EqualWeight`](/docs/methods#equal-weight) |
+| [`estimators`](#estimators) | The same short history under three covariance estimates and three estimates of the means, and how far the weights move with each. | `MinVariance`, `MeanVariance` |
+| [`frontier`](#frontier) | The efficient frontier's points, with min variance at its left end and max Sharpe placed on it. | `MeanVariance`, `MinVariance`, [`MaxSharpe`](/docs/methods#maximum-sharpe-ratio) |
+| [`target_volatility`](#target_volatility) | The most return at a set volatility: where the target binds, what happens on either side of that, and its shadow price checked by raising it. | `MeanVariance`, `MinVariance` |
+| [`labels`](#labels) | Weights, settings, a report and errors by the assets' names, and the same answer with the columns in another order. | `MinVariance`, `MeanVariance` |
+| [`json`](#json) | Methods and their settings read from JSON, and weights, a report and an error written to it. Needs the `serde` feature. | `MinVariance`, `MeanVariance`, `RiskParity` |
 
 ## basic
 
@@ -312,6 +317,252 @@ The residuals are rounding, and their last digits can differ from one machine to
 - **Each binding constraint has a price,** in the objective's units per unit of the constraint. Mean-variance lists its target return, whose price is positive: 0.35% a day is more than min variance earns under these limits, so the target costs variance.
 - **Risk parity and equal weight list none.** Nothing is optimized against constraints, so nothing binds. Risk parity takes no limits, which is why video gets 0.035 there, under the floor the other rows hold it to.
 - **The last three lines check a price.** Min variance prices the cap on the search platform at 6.1788e-5 of variance per unit of weight, so a hundredth more of cap is worth 6.1788e-7. Solving again at 41% gains 6.0354e-7: a little less, since a price is a slope and the gain flattens as the cap rises.
+
+## estimators
+
+[`examples/estimators.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/estimators.rs) has twelve weeks of six ad channels' weekly return on spend: a short history, where the estimate chosen matters. It runs min variance on the sample covariance, on two [Ledoit-Wolf](/docs/estimators/ledoit-wolf) shrinkages of it and on an [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance), then mean-variance on the sample means and on the [James-Stein and Bayes-Stein means](/docs/estimators/shrinkage-means). `display` is calm for eight weeks and swings in the last four.
+
+```bash
+cargo run --example estimators
+```
+
+```text
+Min variance, by covariance
+                             search shopping    video   social  display    email  from equal
+Sample                        0.052    0.079    0.277    0.000    0.432    0.159       0.266
+Ledoit-Wolf, variance         0.124    0.120    0.179    0.135    0.249    0.194       0.083
+Ledoit-Wolf, correlation      0.113    0.058    0.160    0.110    0.419    0.140       0.252
+Half-life of 4 weeks          0.000    0.107    0.053    0.220    0.380    0.240       0.213
+  shrunk 30%                  0.117    0.114    0.129    0.134    0.290    0.217       0.123
+
+Ledoit-Wolf's intensity toward a constant variance: 0.583
+
+Means, % a week
+                             search shopping    video   social  display    email   intensity
+Sample                        0.183    0.488    0.940    0.253    0.173    0.443       0.000
+James-Stein                   0.285    0.455    0.706    0.324    0.280    0.430       0.444
+Bayes-Stein                   0.271    0.499    0.837    0.322    0.263    0.465       0.251
+
+Mean-variance at a risk aversion of 60, by means
+                             search shopping    video   social  display    email     largest
+Sample                        0.000    0.200    0.648    0.000    0.000    0.151       0.648
+James-Stein                   0.000    0.218    0.524    0.000    0.063    0.195       0.524
+Bayes-Stein                   0.000    0.225    0.588    0.000    0.000    0.187       0.588
+```
+
+What to look for:
+
+- **`from equal` is the largest gap between a weight and a sixth.** On the sample covariance it's 0.266, with nothing in `social`. Shrinking toward a constant variance cuts it to 0.083 and holds every channel.
+- **The constant correlation target moves less,** to 0.252: it keeps each channel's variance, so `display`, the least volatile, keeps most of its weight.
+- **The intensity is estimated, and isn't returned.** The program reads 0.583 off the variances, which each move that fraction of the way to their average.
+- **A half-life of 4 weeks sees `display`'s last four,** and holds 0.380 of it where the sample covariance holds 0.432. It leans on fewer weeks, so a fixed shrinkage of 30% steadies it.
+- **Both shrunk means pull toward one value.** James-Stein moves every mean 44.4% of the way to their average, and `video` falls from 0.940% to 0.706%. Bayes-Stein moves them 25.1% of the way to the long-short min variance portfolio's mean.
+- **Mean-variance bets less on the highest mean.** Its largest weight, in `video`, falls from 0.648 to 0.524 and 0.588.
+
+The program ends by asserting each of these: the gaps' order, the intensity recovered from every variance, the variances the constant correlation target keeps, and one James-Stein intensity above 0 for all six means.
+
+## frontier
+
+[`examples/frontier.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs) traces the [efficient frontier](/docs/mean-variance/efficient-frontier) of the five channels of the [`groups`](#groups) example in nine points, long-only on the sample means, then finds [max Sharpe](/docs/methods#maximum-sharpe-ratio) and places it between two of them. `ratio` is the return over the volatility.
+
+```bash
+cargo run --example frontier
+```
+
+```text
+             return %  volatility %   ratio     search shopping    video   social  display
+Point 0         0.161         0.318   0.506      0.464    0.510    0.000    0.000    0.026
+Point 1         0.204         0.341   0.598      0.312    0.533    0.000    0.029    0.126
+Point 2         0.247         0.402   0.616      0.161    0.551    0.000    0.062    0.226
+Point 3         0.291         0.486   0.598      0.010    0.570    0.000    0.094    0.325
+Point 4         0.334         0.608   0.550      0.000    0.377    0.000    0.146    0.477
+Point 5         0.378         0.774   0.488      0.000    0.169    0.000    0.198    0.633
+Point 6         0.421         0.966   0.436      0.000    0.000    0.000    0.199    0.801
+Point 7         0.465         1.357   0.342      0.000    0.000    0.094    0.000    0.906
+Point 8         0.508         3.461   0.147      0.000    0.000    1.000    0.000    0.000
+Max Sharpe      0.240         0.389   0.616      0.187    0.548    0.000    0.056    0.209
+
+Max Sharpe sits between points 1 and 2.
+```
+
+What to look for:
+
+- **Point 0 is min variance,** and the last point is the whole budget on `video`, the channel with the highest mean. Long-only, that's as far as the frontier goes.
+- **The returns are evenly spaced, and the volatility isn't.** Each step adds 0.043% of return. The first costs 0.023% of volatility and the last 2.1%.
+- **The weights change hands along the way.** The two steady channels, `search` and `shopping`, give way to `display`, and `video` comes in only at the last two points.
+- **Max Sharpe has the highest ratio on the curve,** 0.616, and isn't one of the nine points: its return of 0.240% falls between points 1 and 2.
+
+The program ends by asserting that the first point is min variance's weights, that each step up costs more volatility than the one before, that no point's ratio beats max Sharpe's, and that max Sharpe is on the curve: mean-variance at its return has its volatility.
+
+## target_volatility
+
+[`examples/target_volatility.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) asks mean-variance for the most return at a [target volatility](/docs/mean-variance/target-volatility), on the same five channels: at four targets that bind, then at ones past each end of the range. `price` is the target's [shadow price](/docs/reports/shadow-prices), and `-` where the target doesn't bind.
+
+```bash
+cargo run --example target_volatility
+```
+
+```text
+Min variance's volatility: 0.318% a day
+
+Target, % a day            return % volatility %     search shopping    video   social  display     price
+0.45                          0.273        0.450      0.071    0.563    0.000    0.081    0.285    0.5037
+0.60                          0.332        0.600      0.000    0.388    0.000    0.143    0.469    0.2961
+1.00                          0.427        1.000      0.000    0.000    0.000    0.169    0.831    0.1583
+3.00                          0.500        3.000      0.000    0.000    0.830    0.000    0.170    0.0179
+4.00                          0.508        3.461      0.000    0.000    1.000    0.000    0.000         -
+2.00, each ≤ 35%              0.418        1.606      0.000    0.000    0.350    0.300    0.350         -
+4.00, long-short              1.590        4.000     -4.419    0.924   -0.145    1.144    3.496    0.3587
+
+target volatility 0.003 is below the minimum variance portfolio's, 0.003175685503837588, so no portfolio reaches it
+
+Raising the target from 0.45% to 0.46%:
+  its price says  5.0370e-5
+  solving again   4.9839e-5
+```
+
+The last digits of the volatility in the error can differ from one machine to another. What to look for:
+
+- **In the first four rows the target binds:** the volatility is the target, and a larger one earns more.
+- **The price falls as the target rises,** from 0.5037 to 0.0179: each unit of volatility buys less return than the one before.
+- **A target of 4% is past the upper end.** Long-only, nothing swings more than everything on `video`, at 3.461%, so that portfolio comes back at its own volatility, with no error and no price.
+- **Caps bring that end down.** With no channel above 35%, the highest-return portfolio has a volatility of 1.606%, and a target of 2% doesn't bind.
+- **Long-short there's no upper end,** and the same 4% binds, with more than four times the budget short in `search`.
+- **Below min variance's volatility is an error,** `CutupError::TargetVolatilityOutOfRange`, which carries that volatility.
+- **The last three lines check a price,** as [`report`](#report) does. A hundredth of a percent more volatility is worth 5.0370e-5 of return by the price, and solving again gains 4.9839e-5.
+
+The program ends by asserting each of these: the volatility within 1e-9 of every target that binds, no price where it doesn't, the minimum in the error, and the gain within 5% of the price's and under it.
+
+## labels
+
+[`examples/labels.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/labels.rs) [labels](/docs/guides/labels) the same five channels, sets limits by name, and reads the weights, the report and five errors by name. Then it runs the same method on the data with its columns reversed.
+
+```bash
+cargo run --example labels
+```
+
+```text
+Min variance, at most 35% a channel and 40% on the search platform
+search    0.0500
+shopping  0.3500
+video     0.0500
+social    0.2025
+display   0.3475
+
+video by name    0.0500
+video by column  0.0500
+radio            None
+largest          shopping at 0.3500
+
+What holds these weights, and its shadow price:
+  budget                    1.0495e-4
+  search platform's cap     8.1711e-5
+  shopping's cap            2.2776e-6
+  video's floor             2.2572e-4
+
+With the columns reversed
+display   0.35
+social    0.20
+video     0.05
+shopping  0.35
+search    0.05
+
+Errors
+  Six labels                `labels` needs one value per asset (5) but got 6
+  A label twice             asset `a` (column 4) is given more than once
+  A limit on radio          no asset is labeled `radio`
+  Four expected returns     `expected_returns` needs one value per asset (5) but got 4
+  Weights in another order  the weights label column 0 `display`, but the data labels it `search`
+```
+
+What to look for:
+
+- **Weights print as a table of labels,** with 4 decimals, or as many as the format asks for: the second table is `{:.2}`.
+- **`weights["video"]` and `weights[2]` are the same weight.** A name no asset has is `None` from `weights.weight("radio")`, and a panic from indexing.
+- **The report names constraints as the settings did:** a channel's floor or cap by its label, and the group by the name it was given.
+- **Reversing the columns changes the order and nothing else.** The limits still name the same channels, and each channel's weight is the same.
+- **Each error names the label or the column it's about.** The first two come from `labeled`, and the others when a method or `stats` uses the setting or the weights.
+
+The program ends by asserting that the weight by label is the weight by column, that each channel's weight on the reversed data matches by label, that the first run's weights passed as current weights are held on the reversed data, and the errors' variants.
+
+## json
+
+[`examples/json.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs) reads three methods from [JSON](/docs/guides/json), each a name and its settings as a service's requests would carry them, and writes back weights, one method's settings, parts of its report and an error. It's the one program that needs a feature:
+
+```bash
+cargo run --example json --features serde
+```
+
+```text
+Weights, as written
+  min_variance  {"search":0.4643218336785298,"shopping":0.5096818755028577,"video":0.0,"social":0.0,"display":0.025996290818612457}
+  risk_parity   {"search":0.27846393802898534,"shopping":0.3856280275287673,"video":0.0297038823695481,"social":0.10720518032943802,"display":0.19899897174326123}
+  mean_variance {"search":0.10000000000000063,"shopping":0.2999999999999994,"video":0.05,"social":0.25,"display":0.30000000000000004}
+
+The mean-variance settings, written back
+{
+  "target_return": 0.003,
+  "bounds": {
+    "lower": 0.0,
+    "upper": 0.35,
+    "assets": [
+      {
+        "asset": "video",
+        "lower": 0.05,
+        "upper": 0.35
+      }
+    ],
+    "groups": [
+      {
+        "name": "search platform",
+        "members": [
+          "search",
+          "shopping"
+        ],
+        "lower": 0.0,
+        "upper": 0.4
+      },
+      {
+        "name": "video platform",
+        "members": [
+          "video",
+          "social"
+        ],
+        "lower": 0.3,
+        "upper": null
+      }
+    ]
+  },
+  "covariance": {
+    "ledoit_wolf": "constant_correlation"
+  }
+}
+
+Its report
+  status     "optimal"
+  objective  {"kind":"variance","value":0.000048820795904530795}
+  binding    {"constraint":{"kind":"budget"},"shadow_price":0.00008695296742644005}
+  binding    {"constraint":{"kind":"target_return"},"shadow_price":0.004868466759005442}
+  binding    {"constraint":{"kind":"group","name":"search platform","side":"upper"},"shadow_price":0.00007118325504964164}
+  binding    {"constraint":{"kind":"group","name":"video platform","side":"lower"},"shadow_price":0.0000739809503644107}
+  binding    {"constraint":{"kind":"bound","asset":"video","side":"lower"},"shadow_price":0.000047244820322773384}
+
+A misspelled key
+  unknown field `uper`, expected one of `lower`, `upper`, `assets`, `groups` at line 1 column 18
+
+A target out of reach
+  {"target_return_out_of_range":{"target_return":0.5,"lowest":0.0009833333333333337,"highest":0.005079166666666667}}
+```
+
+The numbers are written in full, and their last digits can differ from one machine to another. What to look for:
+
+- **Each request is a method's name and its settings.** cutup has no type for "any method", so the program maps the name to a method itself, and `{}` is every default.
+- **Weights are an object from each label to its weight,** in column order.
+- **Settings written back are the builders' arguments.** The bounds have both `lower` and `upper`, no cap is `null`, and the Ledoit-Wolf setting is under `covariance`.
+- **Each part of a report writes alone,** as the whole report does: the status, the objective with its `kind`, and each binding constraint with its shadow price.
+- **A misspelled key is serde_json's error,** with its line and column. A value out of range reads without one, and is the method's `CutupError` when it runs, which writes as JSON too.
+
+The program ends by asserting that the method read from JSON equals the one the builders make, that its settings written and read again are the same method, and that the weights read back from their JSON equal the ones written, exactly.
 
 ## Sample app
 
