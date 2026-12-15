@@ -73,6 +73,19 @@ import type { WeightBounds } from "./WeightBounds";
  *   asset that isn't in the data, or names one twice.
  * * [`CutupError::InfeasibleBounds`] if the lower bounds sum to more than 1 or the upper
  *   bounds to less, by more than `1e-12`.
+ * * [`CutupError::InvalidConfig`] if a [group](WeightBounds::group) has no members, its
+ *   lower limit is negative or not finite, or its upper limit is below it or NaN, or a
+ *   [named group](WeightBounds::named_group)'s name is empty.
+ * * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
+ *   [group](WeightBounds::group).
+ * * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)
+ *   have the same name.
+ * * [`CutupError::NotSupported`] for
+ *   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+ *   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+ *   intensity is for the sample covariance.
+ * * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+ *   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
  * * [`CutupError::TargetReturnOutOfRange`], long-only, for a target return below the lowest
  *   or above the highest reachable within the bounds, by more than `1e-12` of `Σ|μᵢwᵢ|` for
  *   the portfolio that reaches that end. With transaction costs, for a target above the
@@ -108,7 +121,8 @@ import type { WeightBounds } from "./WeightBounds";
  * * [`CutupError::InfeasibleTurnover`] if the cap is below the turnover needed to move the
  *   current weights into the bounds, and to the target return if there is one without
  *   transaction costs.
- * * [`CutupError::NotSupported`] for any of them with a target volatility.
+ * * [`CutupError::NotSupported`] for a cap, a penalty or costs with a target volatility.
+ *   Current weights alone are checked, and change nothing.
  *
  * # Example
  *

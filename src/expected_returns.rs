@@ -222,19 +222,31 @@ impl Returns {
     /// # Example
     ///
     /// ```
-    /// use cutup::{MaxSharpe, Returns, Weights};
+    /// use cutup::{MaxSharpe, Returns};
     ///
+    /// // Four uncorrelated assets, each its mean plus or minus 1%. The means are 0.8%, 0.4%,
+    /// // 0% and −0.4% a period, and their average 0.2%.
     /// let data = Returns::new(&[
-    ///     [ 0.010, -0.020,  0.005,  0.003],
-    ///     [-0.004,  0.015,  0.002, -0.001],
-    ///     [ 0.007,  0.003, -0.006,  0.004],
-    ///     [ 0.002, -0.001,  0.004,  0.000],
-    ///     [-0.006,  0.008, -0.003,  0.002],
+    ///     [ 0.018,  0.014,  0.010,  0.006],
+    ///     [-0.002,  0.014,  0.010, -0.014],
+    ///     [ 0.018, -0.006,  0.010, -0.014],
+    ///     [-0.002, -0.006,  0.010,  0.006],
+    ///     [ 0.018,  0.014, -0.010,  0.006],
+    ///     [-0.002,  0.014, -0.010, -0.014],
+    ///     [ 0.018, -0.006, -0.010, -0.014],
+    ///     [-0.002, -0.006, -0.010,  0.006],
     /// ])?;
+    /// let (sample, average) = ([0.008, 0.004, 0.000, -0.004], 0.002);
     /// let shrunk = data.james_stein_mean()?;
     ///
+    /// // Every mean moves 5/14 of the way to the average: an intensity of about 0.357.
+    /// for (shrunk, mean) in shrunk.iter().zip(sample) {
+    ///     let intensity = (mean - shrunk) / (mean - average);
+    ///     assert!((intensity - 5.0 / 14.0).abs() < 1e-12);
+    /// }
+    /// // So the highest mean, 0.8%, is 0.586%.
+    /// assert!((shrunk[0] - 0.00586).abs() < 1e-5);
     /// // The average of the means stays where it was.
-    /// let average = data.stats(&Weights::from(vec![0.25; 4]))?.expected_return();
     /// assert!((shrunk.iter().sum::<f64>() / 4.0 - average).abs() < 1e-15);
     ///
     /// let weights = data.allocate(&MaxSharpe::default().expected_returns(shrunk))?;

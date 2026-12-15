@@ -9,10 +9,11 @@ import type { PerAsset } from "./PerAsset";
  * every asset contributes the same share.
  *
  * Unlike [`InverseVolatility`](crate::InverseVolatility), which gives equal risk contributions
- * only when assets are uncorrelated, this accounts for every correlation. The weights are the
- * unique solution, found by minimizing `½ yᵀΣy − Σᵢ bᵢ ln yᵢ` over `y > 0` with Newton's method
- * and a backtracking line search (Spinu, 2013), then normalizing `y` to sum to 1. The result
- * doesn't depend on the scale of the returns or of the budgets.
+ * when the assets are uncorrelated, or when every pair of them is equally correlated, this
+ * accounts for every correlation. The weights are the unique solution, found by minimizing
+ * `½ yᵀΣy − Σᵢ bᵢ ln yᵢ` over `y > 0` with Newton's method and a backtracking line search
+ * (Spinu, 2013), then normalizing `y` to sum to 1. The result doesn't depend on the scale of
+ * the returns or of the budgets.
  *
  * The solution exists whenever every long-only portfolio has positive variance, which holds
  * when Σ is invertible and also for most singular Σ. When some long-only portfolio has zero
@@ -30,8 +31,15 @@ import type { PerAsset } from "./PerAsset";
  * * [`CutupError::DimensionMismatch`] if the risk budgets don't have one entry per asset.
  * * [`CutupError::UnknownAsset`] or [`CutupError::DuplicateAsset`] if a setting names an
  *   asset that isn't in the data, or names one twice.
+ * * [`CutupError::NotSupported`] for
+ *   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+ *   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+ *   intensity is for the sample covariance.
+ * * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+ *   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
  * * [`CutupError::ZeroVariance`] if any asset's returns have zero variance and neither
  *   shrinkage nor regularization is applied.
+ * * [`CutupError::NonFiniteCovariance`] if the adjusted covariance isn't finite.
  * * [`CutupError::SingularCovariance`] if some long-only portfolio has zero variance.
  * * [`CutupError::NotConverged`] if the solver stops early, which takes risk budgets more
  *   than about 10¹⁴ apart.
