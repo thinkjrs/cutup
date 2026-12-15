@@ -40,13 +40,13 @@ jobs:
         run: cargo test --all-features --all-targets
 
       # Each example ends by asserting what its output claims, so this checks those claims as
-      # well as that it runs to the end. Building them is part of --all-targets above. Once is
-      # enough.
+      # well as that it runs to the end. The output stays in the log: it's the numbers a failed
+      # assert is about. Building them is part of --all-targets above. Once is enough.
       - name: Run examples
         if: matrix.rust == 'stable'
         run: |
           for example in examples/*.rs; do
-            cargo run --all-features --example "$(basename "$example" .rs)" > /dev/null
+            cargo run --all-features --example "$(basename "$example" .rs)"
           done
 
       - name: Run doctests
