@@ -5,10 +5,10 @@
 //! cargo run --example rebalance
 //! ```
 //!
-//! The data is 120 periods of four assets, generated from sines so that every run and every
-//! machine sees the same history. Their risks are far apart, from bonds to commodities, and
-//! the current weights are a quarter in each, so the portfolio a method wants is a long way
-//! from the one held, and how far to trade toward it is the question.
+//! The data is 120 periods of four assets, generated from sines so that every run sees the
+//! same history. Their risks are far apart, from bonds to commodities, and the current weights
+//! are a quarter in each, so the portfolio a method wants is a long way from the one held, and
+//! how far to trade toward it is the question.
 //!
 //! Turnover is the total weight bought and sold, `Σ|wᵢ − w₀ᵢ|`, so moving 10% from one asset
 //! to another is a turnover of 0.2. Each row prints the weights, their turnover from the

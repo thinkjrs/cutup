@@ -11,9 +11,9 @@
 //!
 //! The data is 500 periods of three assets, generated from sines so that every run sees the
 //! same history, with a loss of 3% added to `carry` one period in 50. That makes 10 crashes,
-//! against tails of 25 periods at 95% and 5 at 99%, so both tails have room for them. Each row
-//! prints the weights, then the mean return, the volatility, the CVaR at 95% and at 99% and
-//! the worst period, all per period.
+//! against tails of 25 periods at 95% and 5 at 99%, so the first tail has room for all of them
+//! and the second for half. Each row prints the weights, then the mean return, the volatility,
+//! the CVaR at 95% and at 99% and the worst period, all per period.
 
 use cutup::{CutupError, MinCvar, MinVariance, PortfolioStats, Returns, WeightBounds, Weights};
 
@@ -72,8 +72,9 @@ fn main() -> Result<(), CutupError> {
     let targeted = data.allocate(&method)?;
     let by_target = row(&data, "  0.03% a period, each ≤ 60%", &targeted)?;
 
-    // Each row is the best of the four at the measure it minimizes: min variance at
-    // volatility, and each min CVaR at the CVaR of its own confidence.
+    // Each of the first three rows is the best of the four at the measure it minimizes: min
+    // variance at volatility, and each min CVaR at the CVaR of its own confidence. The last
+    // row minimizes under a target and a cap, so it's the best at none.
     let rows = [&by_variance, &by_cvar_95, &by_cvar_99, &by_target];
     for other in rows {
         assert!(by_variance.volatility() <= other.volatility() + 1e-12);

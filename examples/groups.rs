@@ -9,10 +9,10 @@
 //! read. Each column is a channel's daily return on spend: what a unit spent that day brought
 //! back, less the unit. Search and shopping are the steadiest columns and video the widest, so
 //! min variance fills search and shopping to their caps, which is what the groups are there to
-//! stop. Search and shopping run on one platform, and video and social on
-//! another, so the groups limit what goes to each platform, on top of a cap on each channel
-//! and a floor on one. Each row prints the weights, the two groups' totals and the risk the
-//! method minimized, so the last column says what the groups cost.
+//! stop. Search and shopping run on one platform, and video and social on another, so the
+//! groups limit what goes to each platform, on top of a cap on each channel and a floor on
+//! one. Each row prints the weights, the two groups' totals and the risk the method minimized,
+//! so the last column says what the groups cost.
 
 use cutup::{
     Allocation, CutupError, MeanVariance, MinCvar, MinVariance, Report, Returns, WeightBounds,
