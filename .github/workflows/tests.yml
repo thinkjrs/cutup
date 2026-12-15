@@ -39,8 +39,9 @@ jobs:
       - name: Run tests
         run: cargo test --all-features --all-targets
 
-      # The examples print rather than assert, so this checks each one runs to the end without
-      # an error. Building them is part of --all-targets above. Once is enough.
+      # Each example ends by asserting what its output claims, so this checks those claims as
+      # well as that it runs to the end. Building them is part of --all-targets above. Once is
+      # enough.
       - name: Run examples
         if: matrix.rust == 'stable'
         run: |
