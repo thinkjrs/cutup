@@ -62,6 +62,8 @@ CI runs the last four on every pull request, in `.github/workflows/docs.yml`.
 
 The site is a Vercel project whose root directory is `apps/docs`, with the Next.js preset and no other settings: Vercel installs with yarn and runs `yarn build`. A push to `main` deploys to production, and other branches get preview deployments.
 
+The production deployment loads Google Tag Manager, the container named in `lib/shared.ts`. The root layout adds it when `VERCEL_ENV` is `production`, which Vercel sets, so previews and local runs don't count as visits. `VERCEL_ENV=production yarn build` builds the site with it, as CI does.
+
 The Rust snippets don't run on Vercel. CI runs them.
 
 ## When the crate's version changes
