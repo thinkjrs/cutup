@@ -1,75 +1,234 @@
 ---
 title: Portfolio statistics
-description: Measure any weights on the same returns, to compare methods.
+description: Measure any weights on the same returns, to compare methods on return, risk and drawdowns.
 ---
 
-`data.stats(&weights)` measures any weights on the same returns: the expected return, the volatility, the Sharpe ratio at a risk-free rate, the diversification ratio, each asset's share of the variance, CVaR at a confidence, the mean absolute deviation, the mean shortfall below a threshold, and drawdowns: the largest, the average, and CDaR, the average of the worst ones at a confidence. They're per period, in the units of the returns, with the sample mean and covariance, so methods are compared on the same footing whatever settings produced their weights. A riskless portfolio, such as cash, has a volatility of 0, and no Sharpe ratio, diversification ratio or risk shares.
+`data.stats(&weights)` measures a portfolio on the returns: its expected return, its volatility, how the risk is split among the assets, and its tail losses and drawdowns. It takes any weights, from any method or from none, and always uses the sample mean and covariance, so two methods with different settings are compared on the same footing.
 
-A drawdown is how far the running sum of the portfolio's returns, from 0 before the first period, is below its highest so far, after each period. The returns are summed rather than compounded, as linear programs for drawdown risk take them, so with returns of a few percent a period the two differ only in the second order. Unlike the other measures, drawdowns depend on the order of the periods: losses in a row are a deeper drawdown than the same losses spread out.
+Reach for it to compare methods, to check what a constraint cost in risk or return, or to describe a portfolio you already hold. For what a method optimized and which of its constraints hold the weights, read its [report](/docs/reports) instead. To measure the risk under the covariance a method was given, and not the sample one, use [`stats_with`](#under-another-covariance).
+
+## Reading the statistics
 
 ```rust
-use cutup::{CutupError, Hrp, MinVariance, Returns, RiskParity};
+use cutup::{CutupError, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
+    // Two assets that move independently of each other. A moves twice as far as B.
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.024,  0.01],
+        [-0.016,  0.01],
+        [ 0.024, -0.01],
+        [-0.016, -0.01],
     ];
-    let data = Returns::new(&returns)?;
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
 
-    for (name, weights) in [
-        ("min variance", data.allocate(&MinVariance::default())?),
-        ("risk parity", data.allocate(&RiskParity::default())?),
-        ("HRP", data.allocate(&Hrp::default())?),
-    ] {
-        let stats = data.stats(&weights)?;
-        println!(
-            "{name}: return {:.5}, volatility {:.5}, Sharpe {:.2}, risk shares {:.2?}, CVaR {:.5}",
-            stats.expected_return(),
-            stats.volatility(),
-            // 4% a year, for daily returns.
-            stats.sharpe_ratio(0.04 / 252.0).unwrap_or(f64::NAN),
-            stats.risk_contributions().unwrap_or_default(),
-            stats.cvar(0.8)?,
-        );
-        println!(
-            "    MAD {:.5}, short of 0 by {:.5}, max drawdown {:.5}, CDaR {:.5}",
-            stats.mad(),
-            stats.downside_mad(0.0)?,
-            stats.max_drawdown(),
-            stats.cdar(0.8)?,
-        );
-    }
+    // Half in each: the portfolio returns 1.7%, -0.3%, 0.7% and -1.3%.
+    let stats = data.stats(&Weights::from(vec![0.5, 0.5]))?;
+    let near = |value: f64, expected: f64| (value - expected).abs() < 1e-12;
+
+    assert!(near(stats.expected_return(), 0.002));
+    assert!(near(stats.volatility(), (5.0f64 / 3.0).sqrt() * 0.01));
+    assert!((stats.volatility() - 0.01291).abs() < 1e-6);
+
+    // The Sharpe ratio, at a risk-free rate per period.
+    let sharpe = stats.sharpe_ratio(0.0).expect("the portfolio has risk");
+    assert!((sharpe - 0.1549).abs() < 1e-4);
+    let sharpe = stats.sharpe_ratio(0.001).expect("the portfolio has risk");
+    assert!((sharpe - 0.0775).abs() < 1e-4);
+
+    // A has 80% of the variance, on half the weight.
+    let shares = stats.risk_contributions().expect("the portfolio has risk");
+    assert!(near(shares[0], 0.8) && near(shares[1], 0.2));
+    let ratio = stats.diversification_ratio().expect("the portfolio has risk");
+    assert!(near(ratio, 3.0 / 5.0f64.sqrt()));
+    assert!((ratio - 1.3416).abs() < 1e-4);
+
+    // Deviations and the tail of the losses.
+    assert!(near(stats.mad(), 0.01));
+    assert!(near(stats.downside_mad(0.0)?, 0.004));
+    assert!(near(stats.cvar(0.5)?, 0.008));
+    assert!(near(stats.cvar(0.75)?, 0.013));
+
+    // Drawdowns.
+    assert!(near(stats.max_drawdown(), 0.013));
+    assert!(near(stats.average_drawdown(), 0.004));
+    assert!(near(stats.cdar(0.5)?, 0.008));
     Ok(())
 }
 ```
 
-`data.stats_with(&weights, &covariance)` measures them under a `CovarianceConfig` instead, such as the one a method was given, an exponentially weighted covariance or a Black-Litterman posterior: the volatility, the Sharpe ratio, the diversification ratio and the risk shares use its matrix, while the expected return, CVaR, deviations and drawdowns stay those of the returns. With the default config it's `data.stats(&weights)`.
+Every number comes from the portfolio's four returns, $0.017$, $-0.003$, $0.007$ and $-0.013$: half of A's return plus half of B's in each period.
+
+- **Expected return:** their mean, 0.002.
+- **Volatility:** they deviate from the mean by $\pm 0.015$ and $\pm 0.005$. The squares sum to 0.0005, and over $T - 1 = 3$ that's a variance of 0.000167, so a volatility of 0.01291.
+- **Sharpe ratio:** $0.002 / 0.01291 = 0.1549$ at a rate of 0, and $(0.002 - 0.001) / 0.01291 = 0.0775$ at a rate of 0.001.
+- **Risk shares:** the assets are uncorrelated and equally weighted, so each one's share of the variance is its own variance's share. A moves twice as far as B, so it has four times the variance and $\tfrac45$ of the risk.
+- **Diversification ratio:** the weighted average of the assets' volatilities over the portfolio's. With B's volatility $\sigma$ and A's $2\sigma$ that's $1.5\sigma$ over $\sqrt{1.25}\,\sigma$, or $3/\sqrt5 = 1.3416$.
+- **MAD:** the mean of the absolute deviations, $(0.015 + 0.005 + 0.005 + 0.015) / 4 = 0.01$.
+- **Shortfall below 0:** two periods fall short of 0, by 0.003 and 0.013, and the other two count as 0, so the mean is $0.016 / 4 = 0.004$.
+- **CVaR:** at a confidence of 0.5 it's the mean of the worst half of the periods, the losses of 0.013 and 0.003, which is 0.008. At 0.75 the worst quarter is one period, and it's 0.013.
+- **Drawdowns:** the running sum of the returns is 0.017, 0.014, 0.021 and 0.008, and its highest so far is 0.017, 0.017, 0.021 and 0.021. So the drawdowns are 0, 0.003, 0 and 0.013: the largest is 0.013, the average 0.004, and CDaR at 0.5, the mean of the worst half, is 0.008.
+
+## The statistics
+
+Each is per period, in the units of the returns. Nothing is annualized: with daily returns the volatility is daily, and the Sharpe ratio takes a daily rate. Below, $r_t$ is the portfolio's return in period $t$ of $T$, $\bar r$ their mean, $\mu$ the assets' sample means, $\Sigma$ their sample covariance and $\sigma$ their volatilities.
+
+| Call | What it is | Returns |
+| --- | --- | --- |
+| `expected_return()` | $\mu^\top w$ | `f64` |
+| `volatility()` | $\sqrt{w^\top\Sigma w}$ | `f64`, 0 for a riskless portfolio |
+| `sharpe_ratio(rate)` | $(\mu^\top w - r_f) / \sqrt{w^\top\Sigma w}$, for a risk-free rate $r_f$ per period | `Option`: `None` if the volatility is 0 or the rate isn't finite |
+| `diversification_ratio()` | $\sigma^\top w / \sqrt{w^\top\Sigma w}$. Long-only, it's at least 1 | `Option`: `None` if the volatility is 0 |
+| `risk_contributions()` | Each asset's share of the variance, $w_i(\Sigma w)_i / w^\top\Sigma w$, in column order. They sum to 1, and a short position or a hedge can have a negative share | `Option`: `None` if the volatility is 0 |
+| `cvar(beta)` | The conditional value at risk: the average loss over the worst $1 - \beta$ of the periods | `Result`: an error unless `beta` is between 0 and 1 |
+| `mad()` | The mean absolute deviation, $\frac1T\sum_t \lvert r_t - \bar r\rvert$ | `f64` |
+| `downside_mad(threshold)` | The mean shortfall below a threshold $\tau$, $\frac1T\sum_t \max(\tau - r_t, 0)$ | `Result`: an error if the threshold isn't finite |
+| `max_drawdown()` | The largest drawdown | `f64` |
+| `average_drawdown()` | The average drawdown over every period | `f64` |
+| `cdar(beta)` | The conditional drawdown at risk: the average of the worst $1 - \beta$ of the drawdowns | `Result`: an error unless `beta` is between 0 and 1 |
+
+No setting has a default: the rate, the confidence and the threshold are always given.
+
+- **The weights** needn't sum to 1, but every ratio assumes they're the whole portfolio. They can come from a method, or from `Weights::from(vec)` in column order.
+- **A riskless portfolio** has a volatility of 0, and no Sharpe ratio, diversification ratio or risk shares. A volatility below `1e-10` of the size of the positions' largest returns counts as 0, so weights only on constant assets, such as cash, are riskless though rounding leaves them a trace.
+- **A tail that isn't a whole number of periods** counts its last period in part. When $(1 - \beta)T$ is under one period, CVaR is the worst loss and CDaR is the largest drawdown.
+- **A drawdown** is how far the running sum of the portfolio's returns, from 0 before the first period, is below its highest so far, after each period. The returns are summed, not compounded, as the linear programs for drawdown risk take them, so with returns of a few percent a period the two differ only in the second order. See [Drawdown risk](/docs/risk-measures/drawdown).
+- **Drawdowns are over the whole sample,** not per period, and they depend on the order of the periods. The other statistics don't.
+
+Four of them can be had without the rest: `data.cvar(&weights, beta)`, `data.mad(&weights)`, `data.downside_mad(&weights, threshold)` and `data.cdar(&weights, beta)` return the same numbers.
 
 ```rust
-use cutup::{CovarianceConfig, CutupError, MinVariance, Returns};
+use cutup::{CutupError, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    // The same four periods, with the two losses next to each other.
+    let returns = [
+        [ 0.024,  0.01],
+        [ 0.024, -0.01],
+        [-0.016,  0.01],
+        [-0.016, -0.01],
+    ];
+    let data = Returns::new(&returns)?;
+    let weights = Weights::from(vec![0.5, 0.5]);
+    let stats = data.stats(&weights)?;
+
+    // The drawdown is deeper: 0.003 and then 0.013 more, with no gain between them.
+    assert!((stats.max_drawdown() - 0.016).abs() < 1e-12);
+    // The order doesn't change the others.
+    assert!((stats.cvar(0.5)? - 0.008).abs() < 1e-12);
+    assert!((stats.volatility() - 0.01291).abs() < 1e-6);
+
+    // The same CVaR, from the data.
+    assert_eq!(data.cvar(&weights, 0.5)?, stats.cvar(0.5)?);
+
+    // All of it in cash: no volatility, and no ratios.
+    let cash = Returns::new(&[[0.01, 0.001], [-0.01, 0.001], [0.02, 0.001]])?;
+    let stats = cash.stats(&Weights::from(vec![0.0, 1.0]))?;
+    assert_eq!(stats.volatility(), 0.0);
+    assert_eq!(stats.sharpe_ratio(0.0), None);
+    assert_eq!(stats.risk_contributions(), None);
+    Ok(())
+}
+```
+
+## Under another covariance
+
+`data.stats_with(&weights, &covariance)` measures the same weights under a `CovarianceConfig`: the one a method was given, an [exponentially weighted](/docs/estimators/exponentially-weighted-covariance) or [shrunk](/docs/estimators/ledoit-wolf) estimate, a [matrix of your own](/docs/estimators/own-covariance) or a [Black-Litterman](/docs/mean-variance/black-litterman) posterior. Then a method is measured on the risk it was optimized for.
+
+| Statistic | With `stats_with` |
+| --- | --- |
+| Volatility, diversification ratio, risk shares | From the config's matrix |
+| Sharpe ratio | The sample mean over the config's volatility |
+| Expected return | Unchanged: still the sample mean |
+| CVaR, MAD, shortfall, drawdowns | Unchanged: they're historical, from the returns themselves |
+
+With the default config, which is the sample covariance with no adjustments, it's `data.stats(&weights)` exactly. With any other, what counts as riskless is measured against the matrix, whose entries carry rounding of their own: a volatility below about `5e-8·√n` of the positions' own volatilities, $\sum_i \lvert w_i\rvert\sigma_i$ for $n$ assets, counts as 0.
+
+```rust
+use cutup::{CovarianceConfig, CutupError, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
+        [ 0.024,  0.01],
+        [-0.016,  0.01],
+        [ 0.024, -0.01],
+        [-0.016, -0.01],
     ];
     let data = Returns::new(&returns)?;
-    let recent = CovarianceConfig::exponentially_weighted(2.0);
-    let weights = data.allocate(&MinVariance::default().covariance(recent.clone()))?;
+    let weights = Weights::from(vec![0.5, 0.5]);
 
+    // Variances of 0.0004 and 0.0001, where the sample's are a third larger.
+    let given = CovarianceConfig::matrix(&[[0.0004, 0.0], [0.0, 0.0001]])?;
     let sample = data.stats(&weights)?;
-    let weighted = data.stats_with(&weights, &recent)?;
-    println!(
-        "volatility {:.5} on the sample covariance, {:.5} on the one it was optimized for",
-        sample.volatility(),
-        weighted.volatility(),
+    let stats = data.stats_with(&weights, &given)?;
+
+    // The volatility is the given matrix's: the square root of a quarter of 0.0005.
+    assert!((stats.volatility() - 0.000125f64.sqrt()).abs() < 1e-15);
+    assert!((stats.volatility() - 0.01118).abs() < 1e-6);
+    assert!(stats.volatility() < sample.volatility());
+
+    // The expected return and the historical measures are the sample's.
+    assert_eq!(stats.expected_return(), sample.expected_return());
+    assert_eq!(stats.cvar(0.5)?, sample.cvar(0.5)?);
+    assert_eq!(stats.max_drawdown(), sample.max_drawdown());
+
+    // The default config is `stats`.
+    assert_eq!(data.stats_with(&weights, &CovarianceConfig::default())?, sample);
+
+    // The sample variances, from each asset held alone.
+    let variance = |weights: Vec<f64>| -> Result<f64, CutupError> {
+        Ok(data.stats(&Weights::from(weights))?.volatility().powi(2))
+    };
+    assert!((variance(vec![1.0, 0.0])? - 0.000533).abs() < 1e-6);
+    assert!((variance(vec![0.0, 1.0])? - 0.000133).abs() < 1e-6);
+    Ok(())
+}
+```
+
+The sample variances divide by $T - 1 = 3$ and come to 0.000533 and 0.000133. The given matrix has 0.0004 and 0.0001, the same squares over $T = 4$. With half in each asset and no covariance, the portfolio's variance is a quarter of their sum, 0.000125, so its volatility is 0.01118 where the sample's is 0.01291.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `CutupError::DimensionMismatch` | There isn't one weight per asset |
+| `CutupError::LabelMismatch` | The weights are [labeled](/docs/guides/labels) with other assets than the data, or in another order. Weights labeled by column, such as `Weights::from(vec)`, are taken in column order |
+| `CutupError::NonFiniteWeight` | A weight is NaN or infinite |
+| `CutupError::InvalidConfig` | `cvar` or `cdar` is given a confidence that isn't between 0 and 1, both excluded (`field` is `"confidence"`), or `downside_mad` a threshold that isn't finite (`"threshold"`) |
+| Any error of the covariance config | From `stats_with`, what a method using the config would return: `CutupError::InvalidConfig` for a setting out of range, `CutupError::ZeroVariance` for a constant asset, or `CutupError::DimensionMismatch` for a given matrix of another size |
+
+`data.stats` doesn't check the sample covariance, so a constant asset isn't an error there: it's what makes a portfolio of cash riskless.
+
+```rust
+use cutup::{CutupError, EqualWeight, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    let returns = [
+        [ 0.024,  0.01],
+        [-0.016,  0.01],
+        [ 0.024, -0.01],
+        [-0.016, -0.01],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+
+    // Three weights for two assets.
+    assert_eq!(
+        data.stats(&Weights::from(vec![0.5, 0.25, 0.25])).err(),
+        Some(CutupError::DimensionMismatch { field: "weights", expected: 2, actual: 3 }),
+    );
+
+    // Weights from data with the columns the other way round.
+    let swapped = Returns::new(&returns)?.labeled(["B", "A"])?.allocate(&EqualWeight)?;
+    assert_eq!(
+        data.stats(&swapped).err(),
+        Some(CutupError::LabelMismatch { column: 0, expected: "A".into(), actual: "B".into() }),
+    );
+
+    // A confidence of 1 leaves no tail.
+    let stats = data.stats(&Weights::from(vec![0.5, 0.5]))?;
+    assert_eq!(
+        stats.cvar(1.0),
+        Err(CutupError::InvalidConfig { field: "confidence", value: 1.0 }),
     );
     Ok(())
 }

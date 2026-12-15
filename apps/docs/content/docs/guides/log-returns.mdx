@@ -1,24 +1,118 @@
 ---
 title: Log returns
-description: Work in log returns in place of simple ones.
+description: Convert simple returns to log returns, and know what changes when you allocate on them.
 ---
 
-`Returns::from_prices` computes simple returns, `p_t / p_{t-1} - 1`, as pandas' `pct_change` does. `data.log_returns()` converts any `Returns` to log returns, `ln(1 + r)`, keeping the labels, and every method then works on those. It's PyPortfolioOpt's `returns_from_prices(prices, log_returns=True)`, computed with `ln_1p` so small returns keep their digits. A return of −100% or worse has no log, and gives `CutupError::TotalLoss`. Log returns don't add up across assets, so statistics and the methods that weight returns, such as mean-variance, work with `Σwᵢ ln(1 + rᵢ)`, close to the portfolio's log return `ln(1 + Σwᵢrᵢ)` only while returns are small.
+A simple return is the change in a price as a share of where it started, $r_t = p_t / p_{t-1} - 1$. A log return is the logarithm of the same ratio, $\ln(1 + r_t) = \ln(p_t / p_{t-1})$. `Returns::from_prices` computes simple returns, as pandas' `pct_change` does, and `data.log_returns()` converts any `Returns` to log returns.
+
+Reach for log returns when you care about growth over time. Log returns add up across periods: their sum is the log of the whole change in price, so their mean is the rate the series compounded at. A gain and the loss that undoes it are the same size in logs, which they aren't as simple returns.
+
+Stay with simple returns when you need a portfolio's return to be exact. Simple returns add up across assets: a portfolio's return is the weighted sum of its assets' returns. Log returns don't, as [below](#what-changes-for-a-portfolio). For small returns, a few percent a period, the two differ little either way.
+
+## Converting
 
 ```rust
-use cutup::{CutupError, MinVariance, Returns};
+use cutup::{CutupError, Returns, Weights};
+
+fn main() -> Result<(), CutupError> {
+    // A doubles and then halves. B gains 10% and then loses 10%.
+    let prices = [
+        [100.0, 50.0],
+        [200.0, 55.0],
+        [100.0, 49.5],
+    ];
+    let simple = Returns::from_prices(&prices)?.labeled(["A", "B"])?;
+    let logs = simple.log_returns()?;
+
+    // The same labels and periods: three rows of prices are two of returns.
+    assert_eq!(logs.labels(), ["A", "B"]);
+    assert_eq!(logs.period_count(), 2);
+
+    // Each asset's mean return is the expected return of a portfolio that holds it alone.
+    let mean = |data: &Returns, weights: [f64; 2]| -> Result<f64, CutupError> {
+        Ok(data.stats(&Weights::from(weights.to_vec()))?.expected_return())
+    };
+
+    // A's simple returns are +100% and -50%, a mean of 25%, though it ends where it began.
+    // Its log returns are ln 2 and -ln 2, a mean of 0.
+    assert!((mean(&simple, [1.0, 0.0])? - 0.25).abs() < 1e-15);
+    assert!(mean(&logs, [1.0, 0.0])?.abs() < 1e-15);
+
+    // B's simple returns average 0, though it ends 1% down. Its log returns sum to
+    // ln(49.5 / 50) = ln 0.99, so their mean is half of that, about -0.005.
+    assert!(mean(&simple, [0.0, 1.0])?.abs() < 1e-15);
+    let b = mean(&logs, [0.0, 1.0])?;
+    assert!((b - 0.99f64.ln() / 2.0).abs() < 1e-15);
+    assert!((b + 0.005025).abs() < 1e-6);
+    Ok(())
+}
+```
+
+The numbers show what the logs are for. A's price ends where it began, and its log returns, $\ln 2$ and $-\ln 2$, average 0, while its simple returns average 25%. B ends 1% down, and its two log returns sum to $\ln 0.99$, so their mean is $\tfrac12\ln 0.99 \approx -0.005025$, while its simple returns of +10% and −10% average 0.
+
+## Options
+
+`log_returns` takes no settings. It borrows the data and returns a new `Returns`, so the simple returns are still there to use.
+
+- **What it returns:** each return $r$ as $\ln(1 + r)$, with the same [labels](/docs/guides/labels) and the same number of periods. The covariance, the means and every allocation from it are those of the log returns.
+- **How it's computed:** with `f64::ln_1p`, so a return near 0 keeps its digits. It's PyPortfolioOpt's `returns_from_prices(prices, log_returns=True)`.
+- **What it takes the data to be:** simple returns. Data from `Returns::from_prices` is. Data you gave to `Returns::new` is taken to be too, so if those returns are already logs, use them as they are and don't call it.
+- **Which methods it works with:** all of them. Every [method](/docs/methods), [`data.stats`](/docs/guides/statistics) and [rolling windows](/docs/guides/rolling) take the result as they take any `Returns`.
+
+## What changes for a portfolio
+
+A portfolio's log return isn't the weighted sum of its assets' log returns. The statistics and the methods that weight the returns, such as mean-variance and min CVaR, work with the weighted sum,
+
+$$
+\sum_i w_i \ln(1 + r_i)
+$$
+
+which is close to the portfolio's log return $\ln\left(1 + \sum_i w_i r_i\right)$ only while the returns are small.
+
+```rust
+use cutup::{CutupError, Returns, Weights};
 
 fn main() -> Result<(), CutupError> {
     let prices = [
-        [125.0, 1500.0, 210.0],
-        [123.0, 1520.0, 215.0],
-        [130.0, 1510.0, 220.0],
-        [128.0, 1530.0, 225.0],
-        [131.0, 1525.0, 223.0],
+        [100.0, 50.0],
+        [200.0, 55.0],
+        [100.0, 49.5],
     ];
-    let data = Returns::from_prices(&prices)?.log_returns()?;
-    let weights = data.allocate(&MinVariance::default())?;
-    println!("Min variance, log returns: {:?}", weights.as_slice());
+    let logs = Returns::from_prices(&prices)?.log_returns()?;
+    let half = Weights::from(vec![0.5, 0.5]);
+
+    // The mean of the weighted sums of the log returns: half of A's 0 and half of B's.
+    let weighted = logs.stats(&half)?.expected_return();
+    assert!((weighted - 0.99f64.ln() / 4.0).abs() < 1e-15);
+    assert!((weighted + 0.002513).abs() < 1e-6);
+
+    // The portfolio's own returns are +55% and -30%, and the mean of their logs is positive.
+    let own = (1.55f64.ln() + 0.7f64.ln()) / 2.0;
+    assert!((own - 0.04079).abs() < 1e-6);
+    Ok(())
+}
+```
+
+Half in each asset earns +55% and then −30%, so the mean of its log returns is $\tfrac12(\ln 1.55 + \ln 0.7) \approx 0.0408$. The weighted sum of the assets' log returns averages −0.0025 instead. The gap is this wide because the returns are: a price that doubles in a period is far from small.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `CutupError::TotalLoss` | A return is −100% or worse, so $1 + r$ has no logarithm. Its `row` and `col` are the return's: for data from prices, the row is one before the later price's row |
+
+Prices are positive, so a return from prices is above −100%. The simple return is still computed first, and a fall to less than about $2^{-54}$ of the price rounds to −1 and returns the error.
+
+```rust
+use cutup::{CutupError, Returns};
+
+fn main() -> Result<(), CutupError> {
+    // The second asset loses everything in the first period.
+    let returns = [[0.1, -1.0], [0.0, 0.2]];
+    assert_eq!(
+        Returns::new(&returns)?.log_returns(),
+        Err(CutupError::TotalLoss { row: 0, col: 1 }),
+    );
     Ok(())
 }
 ```

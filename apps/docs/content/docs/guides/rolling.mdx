@@ -1,41 +1,159 @@
 ---
 title: Rolling allocation
-description: Recompute any method over rolling windows of the data.
+description: Recompute any method over rolling windows of the data, to get weights over time.
 ---
 
-`data.rolling(window)` gives windows of `window` periods each, and `.step(k)` moves each one `k` periods past the one before, 1 by default. `.allocate(method)` then allocates with any method, by value or by reference, over each window, oldest first. The result is weights over time. A period is a row of returns: from prices, period `t` is the return from row `t` to row `t + 1`.
+A rolling allocation runs one method over a window of the data that moves forward through time, and returns the weights for each position of the window. A period is a row of returns: with `Returns::from_prices`, period `t` is the return from the price in row `t` to the price in row `t + 1`.
 
-The last window ends at the last period, so with a step over 1 the first periods are the ones left out, not the latest. Each window is the method on its own rows alone, with its own covariance and expected returns and the data's labels. It's pure computation, not a backtest: no window's weights feed the next's current weights.
+Reach for it to see how a method's weights would have changed as the data came in, or how stable they are from one stretch of the data to the next. For one set of weights from all the data, call `data.allocate(&method)`. To count recent periods for more without dropping the old ones, use an [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance).
+
+It's computation, not a backtest. Each window is allocated on its own rows alone, and no window's weights feed the next. To trade from one period's weights to the next's, run the windows yourself and pass each result on as the [current weights](/docs/guides/rebalancing).
+
+## Windows and steps
 
 ```rust
-use cutup::{CutupError, MinVariance, Returns, WeightBounds};
+use cutup::{CutupError, MinVariance, Returns, Window};
 
 fn main() -> Result<(), CutupError> {
+    // Two assets that move independently of each other. In the first four periods B moves
+    // twice as far as A. In the last four it's the other way round.
     let returns = [
-        [ 0.010, -0.020,  0.005],
-        [-0.004,  0.015,  0.002],
-        [ 0.007,  0.003, -0.006],
-        [ 0.002, -0.001,  0.004],
-        [-0.003,  0.006,  0.001],
-        [ 0.004, -0.008,  0.003],
-        [-0.006,  0.011, -0.002],
-        [ 0.001,  0.002, -0.004],
+        [ 0.01,  0.02],
+        [-0.01,  0.02],
+        [ 0.01, -0.02],
+        [-0.01, -0.02],
+        [ 0.02,  0.01],
+        [-0.02,  0.01],
+        [ 0.02, -0.01],
+        [-0.02, -0.01],
     ];
-    let data = Returns::new(&returns)?.labeled(["A", "B", "C"])?;
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+    assert_eq!(data.period_count(), 8);
 
-    // Windows of 4 periods, 2 apart: 0..4, 2..6 and 4..8.
-    let method = MinVariance::default().bounds(WeightBounds::uniform(0.0, 0.6));
-    for window in data.rolling(4).step(2).allocate(method)? {
-        match window.weights() {
-            Ok(weights) => println!("{:?}: {weights:.2}", window.periods()),
-            Err(error) => println!("{:?}: {error}", window.periods()),
-        }
-    }
+    // Windows of 4 periods, 4 apart: periods 0..4 and 4..8.
+    let windows: Vec<Window> = data.rolling(4).step(4).allocate(MinVariance::default())?.collect();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(windows[0].periods(), 0..4);
+    assert_eq!(windows[1].periods(), 4..8);
+
+    // Min variance holds 80% of the steadier asset, which changes from A to B.
+    let first = windows[0].weights().as_ref().expect("the first window allocates");
+    let last = windows[1].weights().as_ref().expect("the last window allocates");
+    assert!((first["A"] - 0.8).abs() < 1e-12 && (first["B"] - 0.2).abs() < 1e-12);
+    assert!((last["A"] - 0.2).abs() < 1e-12 && (last["B"] - 0.8).abs() < 1e-12);
+
+    // A window's weights are the method's on those rows alone.
+    let alone = Returns::new(&returns[4..8])?.labeled(["A", "B"])?;
+    assert_eq!(last, &alone.allocate(&MinVariance::default())?);
+
+    // With the default step of 1 there are 5 windows, from 0..4 to 4..8. Over all 8 periods
+    // the two assets vary as much as each other, and the weights are equal.
+    assert_eq!(data.rolling(4).allocate(MinVariance::default())?.len(), 5);
+    let whole = data.rolling(8).allocate(MinVariance::default())?.next().expect("one window");
+    let weights = whole.into_weights()?;
+    assert!((weights["A"] - 0.5).abs() < 1e-12);
+
+    // 3 apart, the windows are 1..5 and 4..8: the last one ends at the last period, and
+    // it's period 0 that's left out.
+    let periods: Vec<_> = data
+        .rolling(4)
+        .step(3)
+        .allocate(MinVariance::default())?
+        .map(|window| window.periods())
+        .collect();
+    assert_eq!(periods, [1..5, 4..8]);
     Ok(())
 }
 ```
 
-Each window has its own `Result`, so a window the method can't allocate doesn't stop the others. An example is `ZeroVariance`, where an asset's returns don't move over a stretch. To stop at the first window that fails instead, collect into a `Result`, as in `let weights: Result<Vec<_>, _> = windows.map(Window::into_weights).collect();`. A window under 2 periods or longer than the data, or a step of 0, is `CutupError::InvalidConfig` from `allocate`, before any window runs. For a longer example, run:
+The numbers follow from the data. The assets are uncorrelated, so minimum variance weights each in inverse proportion to its variance. In the first four periods B's returns are twice the size of A's, so B has four times the variance and the weights are 80% and 20%. In the last four the assets have swapped, and so have the weights. Over all eight periods each asset has the same variance, so one window of 8 gives 50% each: the change is something only the windows show.
+
+The windows are counted back from the end. With $T$ periods, a window of $n$ and a step of $k$, there are
+
+$$
+\left\lfloor \frac{T - n}{k} \right\rfloor + 1
+$$
+
+windows, and the last one always ends at the last period. With 8 periods, a window of 4 and a step of 3 that's 2 windows, and they start at periods 1 and 4. So with a step over 1, the periods that don't fit are left out at the start, not at the end, and the latest data is always used. A step longer than the window also skips periods between one window and the next.
+
+## Options
+
+| Call | Default | Accepts |
+| --- | --- | --- |
+| `data.rolling(window)` | None: the window is always given | From 2 periods up to `data.period_count()` |
+| `.step(step)` | 1 | 1 or more |
+| `.allocate(method)` | | Any method, by value or by reference, including [one of your own](/docs/methods#a-method-of-your-own) |
+
+The window and the step are checked by `allocate`, before any window runs.
+
+- **Every method works,** since each window is an ordinary `Returns` of its rows.
+- **Each window has its own estimates:** its own covariance and expected returns, from its rows alone, and the data's [labels](/docs/guides/labels).
+- **The method's settings are the same for every window.** That includes bounds, expected returns you set and current weights: a method with current weights rebalances every window from the same ones.
+
+### Reading the result
+
+`allocate` returns an iterator of windows, oldest first. A window is allocated when the iterator reaches it, so `.len()` and `.count()` cost nothing, and `.last()`, `.nth(..)`, `.skip(..)` and `.rev()` allocate only the windows they return.
+
+| Call | Returns |
+| --- | --- |
+| `window.periods()` | The rows of returns the window covers, as a range: the last is the most recent |
+| `window.weights()` | A reference to the window's `Result`: its weights, or the error the method returned for it |
+| `window.into_weights()` | The same `Result` by value |
+
+Each window has its own `Result`, so a window the method can't allocate doesn't stop the others. To stop at the first one that fails instead, collect into a `Result`.
+
+With the `serde` feature a window serializes, as its `start`, its `end` and its `weights` or its `error`. See [JSON with serde](/docs/guides/json).
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `CutupError::InvalidConfig` from `allocate` | The window is under 2 periods or longer than the data (`field` is `"window"`), or the step is 0 (`"step"`) |
+| Any error of the method, inside a window | The method can't allocate that window's rows. `CutupError::ZeroVariance` is the usual one: an asset whose returns don't move over a stretch |
+
+```rust
+use cutup::{CutupError, InverseVariance, Returns, Weights, Window};
+
+fn main() -> Result<(), CutupError> {
+    // B doesn't move for the first three periods.
+    let returns = [
+        [ 0.01, 0.00],
+        [-0.01, 0.00],
+        [ 0.01, 0.00],
+        [-0.01, 0.02],
+        [ 0.02, 0.01],
+        [-0.02, 0.01],
+    ];
+    let data = Returns::new(&returns)?.labeled(["A", "B"])?;
+
+    // The first window fails, and the three after it don't.
+    let windows: Vec<Window> = data.rolling(3).allocate(InverseVariance)?.collect();
+    assert_eq!(
+        windows[0].weights(),
+        &Err(CutupError::ZeroVariance { column: 1, asset: "B".into() }),
+    );
+    assert!(windows[1..].iter().all(|window| window.weights().is_ok()));
+    assert_eq!(windows.len(), 4);
+
+    // Collected into a `Result`, the first failure is the answer.
+    let all: Result<Vec<Weights>, CutupError> =
+        data.rolling(3).allocate(InverseVariance)?.map(Window::into_weights).collect();
+    assert_eq!(all, Err(CutupError::ZeroVariance { column: 1, asset: "B".into() }));
+
+    // A window longer than the data, and a step of 0, fail before any window runs.
+    assert_eq!(
+        data.rolling(7).allocate(InverseVariance).err(),
+        Some(CutupError::InvalidConfig { field: "window", value: 7.0 }),
+    );
+    assert_eq!(
+        data.rolling(3).step(0).allocate(InverseVariance).err(),
+        Some(CutupError::InvalidConfig { field: "step", value: 0.0 }),
+    );
+    Ok(())
+}
+```
+
+For a longer example, run:
 
 ```bash
 cargo run --example rolling
