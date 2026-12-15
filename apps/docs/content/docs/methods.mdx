@@ -313,7 +313,7 @@ fn main() -> Result<(), CutupError> {
 
 - **Fuller pages:** [Group constraints](/docs/guides/group-constraints), [Rebalancing](/docs/guides/rebalancing) and [Rolling allocation](/docs/guides/rolling).
 - **Report:** `Status::Optimal` or `Inexact`, the variance as its objective, the active set's steps, and the simplex method's where a solve uses it, as with groups, the residuals, and each binding constraint with its [shadow price](/docs/reports/shadow-prices) in variance per unit. It warns of `TooFewPeriods` and `NotUnique`.
-- **Examples:** [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs), and as the baseline in [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) and [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs).
+- **Examples:** [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs), [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs), [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs), [`estimators`](https://github.com/thinkjrs/cutup/blob/main/examples/estimators.rs), [`labels`](https://github.com/thinkjrs/cutup/blob/main/examples/labels.rs) and [`json`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs), and as the baseline in [`tail_risk`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs), [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs), [`frontier`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs) and [`target_volatility`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs).
 - **Verified against:** long-short, [the closed form in NumPy](/docs/validation#minimum-variance), minimum-norm when $\Sigma$ is singular. Long-only, with bounds and groups, [support enumeration](/docs/validation#long-only-minimum-variance-and-mean-variance), cross-checked against PyPortfolioOpt. With a turnover cap or penalty, [support enumeration with the trading terms](/docs/validation#rebalancing-turnover-and-costs).
 
 ## Mean-variance
@@ -432,7 +432,7 @@ fn main() -> Result<(), CutupError> {
 
 - **Fuller pages:** [Target volatility](/docs/mean-variance/target-volatility), [Efficient frontier](/docs/mean-variance/efficient-frontier), [Black-Litterman](/docs/mean-variance/black-litterman), [Group constraints](/docs/guides/group-constraints) and [Rebalancing](/docs/guides/rebalancing).
 - **Report:** `Status::Optimal` or `Inexact`. The objective is the utility with a risk aversion, the variance with a target return and the expected return with a target volatility, and a penalty and costs count in it. Each binding constraint has its [shadow price](/docs/reports/shadow-prices) in those units, a target return and a target volatility among them. It warns of `TooFewPeriods` and `NotUnique`.
-- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`black_litterman`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs), [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs), [`black_litterman`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs), [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs), [`estimators`](https://github.com/thinkjrs/cutup/blob/main/examples/estimators.rs), [`frontier`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs), [`target_volatility`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) and [`json`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs).
 - **Verified against:** long-short, [Merton's closed forms in NumPy](/docs/validation#mean-variance). Long-only, with bounds and groups, [support enumeration](/docs/validation#long-only-minimum-variance-and-mean-variance), cross-checked against PyPortfolioOpt. A [target volatility](/docs/validation#target-volatility) against closed forms, or support enumeration with SciPy's `brentq` long-only. [Rebalancing](/docs/validation#rebalancing-turnover-and-costs) against support enumeration with the trading terms.
 
 ## Maximum Sharpe ratio
@@ -521,7 +521,7 @@ fn main() -> Result<(), CutupError> {
 
 - **Fuller pages:** [Black-Litterman](/docs/mean-variance/black-litterman) for its expected returns, and [the ratios' prices](/docs/reports/shadow-prices#the-ratios).
 - **Report:** `Status::Optimal` or `Inexact`, with the ratio as its objective and the residuals of the scaled problem. Its `binding()` lists the budget and, long-only, each asset left out at its floor, priced in the ratio. Long-only the steps are the active set's, and long-short it's a closed form, in no steps. It warns of `TooFewPeriods` and `NotUnique`.
-- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) and [`frontier`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs).
 - **Verified against:** long-short, [the closed form in NumPy](/docs/validation#max-sharpe). Long-only, [support enumeration on the scaled problem](/docs/validation#long-only-max-sharpe), with SciPy's `linprog` deciding an unbounded ratio.
 
 ## Maximum diversification
@@ -668,7 +668,7 @@ fn main() -> Result<(), CutupError> {
 ```
 
 - **Report:** `Status::Converged`, with Newton's iterations and one residual, in `stationarity`. It has no objective and nothing binds. It warns of `TooFewPeriods`.
-- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) and [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs).
+- **Examples:** [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs), [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) and [`json`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs).
 - **Verified against:** [cyclical coordinate descent](/docs/validation#risk-parity) run to convergence, with equal and custom budgets.
 
 ## Hierarchical risk parity
