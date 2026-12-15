@@ -40,8 +40,15 @@ import type { Linkage } from "./Linkage";
  *
  * * [`CutupError::ZeroVariance`] if any asset's returns have zero variance, even with
  *   shrinkage or regularization: a constant asset has no correlation to cluster on.
- * * [`CutupError::InvalidConfig`] if the shrinkage is outside `[0, 1]` or the regularization
- *   is negative or not finite.
+ * * [`CutupError::InvalidConfig`] if the shrinkage is outside `[0, 1]`, the regularization
+ *   is negative or not finite, or the half-life, decay or threshold of the covariance's
+ *   estimate is invalid.
+ * * [`CutupError::NotSupported`] for
+ *   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+ *   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+ *   intensity is for the sample covariance.
+ * * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+ *   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
  * * [`CutupError::NonFiniteCovariance`] if a variance is below about 1e-292,
  *   `f64::MIN_POSITIVE / f64::EPSILON`, too small to compute correlations from accurately.
  *

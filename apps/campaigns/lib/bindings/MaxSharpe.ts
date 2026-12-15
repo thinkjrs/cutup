@@ -59,6 +59,12 @@ import type { PerAsset } from "./PerAsset";
  * * [`CutupError::DimensionMismatch`] if the expected returns don't have one entry per asset.
  * * [`CutupError::UnknownAsset`] or [`CutupError::DuplicateAsset`] if a setting names an
  *   asset that isn't in the data, or names one twice.
+ * * [`CutupError::NotSupported`] for
+ *   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+ *   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+ *   intensity is for the sample covariance.
+ * * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+ *   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
  * * [`CutupError::NoPositiveExcessReturn`], long-only, if the risk-free rate is at or above
  *   the highest expected return.
  * * [`CutupError::RiskFreeRateTooHigh`], long-short, if the risk-free rate is at or above the

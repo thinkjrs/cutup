@@ -13,10 +13,13 @@ import type { WeightBounds } from "./WeightBounds";
  * periods, the last drawdown in the tail counts in part; when it's under one, CDaR is the
  * maximum drawdown, so a `β` near 1 minimizes that.
  *
- * Unlike every other method, it depends on the order of the rows of [`Returns`], which must
- * be in time order: losses in a row are a deeper drawdown than the same losses spread out. It
- * looks at the path of the returns rather than their spread, so it suits a budget that must
- * not fall far behind its best, such as ad spend whose results come in streaks.
+ * It depends on the order of the rows of [`Returns`], which must be in time order: losses in
+ * a row are a deeper drawdown than the same losses spread out. No other method's answer
+ * changes when the periods are reordered, unless it's given an
+ * [exponentially weighted covariance](crate::CovarianceConfig::exponentially_weighted), which
+ * weights recent periods more. It looks at the path of the returns rather than their spread,
+ * so it suits a budget that must not fall far behind its best, such as ad spend whose results
+ * come in streaks.
  *
  * ```
  * use cutup::{MinCdar, Returns, WeightBounds};
@@ -55,8 +58,13 @@ import type { WeightBounds } from "./WeightBounds";
  * * [`CutupError::UnknownAsset`] or [`CutupError::DuplicateAsset`] if a setting names an
  *   asset that isn't in the data, or names one twice.
  * * [`CutupError::InfeasibleBounds`] if the bounds can't sum to 1.
+ * * [`CutupError::InvalidConfig`] if a [group](WeightBounds::group) has no members, its
+ *   lower limit is negative or not finite, or its upper limit is below it or NaN, or a
+ *   [named group](WeightBounds::named_group)'s name is empty.
  * * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
  *   [group](WeightBounds::group).
+ * * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)
+ *   have the same name.
  * * [`CutupError::TargetReturnOutOfRange`] if no portfolio within the bounds and groups has
  *   the target return, by the sample mean of the returns.
  * * [`CutupError::NotConverged`] if a linear program stops early, or the cuts don't meet the
