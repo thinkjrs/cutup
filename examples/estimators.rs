@@ -83,8 +83,10 @@ fn main() -> Result<(), CutupError> {
         display.push(weights["display"]);
     }
 
-    // Shrinking the covariance pulls min variance toward equal weights: both Ledoit-Wolf rows
-    // are nearer a sixth each than the sample's, and so is the shrunk row than the one above.
+    // Shrinking toward a constant variance pulls min variance toward equal weights, which is
+    // min variance on that target: its Ledoit-Wolf row is nearer a sixth each than the
+    // sample's, and so is the shrunk row than the one above. The constant correlation target
+    // keeps each variance, so it has no such pull, and here its row is a little nearer too.
     assert!(from_equal[1] < from_equal[0] && from_equal[2] < from_equal[0]);
     assert!(from_equal[4] < from_equal[3]);
     // Weighing recent weeks more sees `display`'s last four, and holds less of it.
@@ -135,14 +137,10 @@ fn main() -> Result<(), CutupError> {
     // from the target. `video` is read here, whose mean is the furthest from both.
     let moved = |shrunk: &[f64], target: f64| (means[2] - shrunk[2]) / (means[2] - target);
     let alpha = moved(&james_stein, center);
+    let beta = moved(&bayes_stein, safest);
     row("Sample", means.iter().copied(), 100.0, 0.0);
     row("James-Stein", james_stein.iter().copied(), 100.0, alpha);
-    row(
-        "Bayes-Stein",
-        bayes_stein.iter().copied(),
-        100.0,
-        moved(&bayes_stein, safest),
-    );
+    row("Bayes-Stein", bayes_stein.iter().copied(), 100.0, beta);
 
     // James-Stein's intensity is 0 where one direction has half the variance or more, and
     // then it returns the sample means with no error. Here it's well above 0, the same for
@@ -152,6 +150,11 @@ fn main() -> Result<(), CutupError> {
         assert!((shrunk - ((1.0 - alpha) * mean + alpha * center)).abs() < 1e-12);
     }
     assert!((james_stein.iter().sum::<f64>() / CHANNELS.len() as f64 - center).abs() < 1e-12);
+    // Bayes-Stein's is the same for every channel too, toward the safest portfolio's mean.
+    assert!(beta > 0.0 && beta < 1.0, "{beta}");
+    for (shrunk, mean) in bayes_stein.iter().zip(&means) {
+        assert!((shrunk - ((1.0 - beta) * mean + beta * safest)).abs() < 1e-12);
+    }
 
     println!("\nMean-variance at a risk aversion of {GAMMA}, by means");
     header("largest");
