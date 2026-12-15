@@ -29,6 +29,12 @@ mod serde_impl;
 ///
 /// * [`CutupError::InvalidConfig`] if `regularization` is negative or not finite, or
 ///   `shrinkage` is outside `[0, 1]`.
+/// * [`CutupError::NotSupported`] for
+///   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+///   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+///   intensity is for the sample covariance.
+/// * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+///   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
 /// * [`CutupError::ZeroVariance`] if any asset's returns have zero variance and neither
 ///   shrinkage nor regularization is applied.
 /// * [`CutupError::NonFiniteCovariance`] if the adjusted covariance isn't finite.

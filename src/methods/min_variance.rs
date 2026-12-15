@@ -70,6 +70,16 @@ mod serde_impl;
 ///   asset that isn't in the data, or names one twice.
 /// * [`CutupError::InfeasibleBounds`] if the lower bounds sum to more than 1 or the upper
 ///   bounds to less, by more than `1e-12`.
+/// * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
+///   [group](WeightBounds::group).
+/// * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)
+///   have the same name.
+/// * [`CutupError::NotSupported`] for
+///   [Ledoit-Wolf shrinkage](crate::CovarianceConfig::ledoit_wolf) of an exponentially weighted
+///   covariance, a semicovariance or a [given covariance](crate::CovarianceConfig::matrix): its
+///   intensity is for the sample covariance.
+/// * [`CutupError::DimensionMismatch`], with the field `covariance`, if a
+///   [given covariance](crate::CovarianceConfig::matrix) doesn't have one row per asset.
 /// * [`CutupError::ZeroVariance`] if any asset's returns have zero variance and neither
 ///   shrinkage nor regularization is applied.
 /// * [`CutupError::NonFiniteCovariance`] if the adjusted covariance isn't finite.

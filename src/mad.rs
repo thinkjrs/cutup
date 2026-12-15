@@ -61,6 +61,8 @@ mod serde_impl;
 /// * [`CutupError::InfeasibleBounds`] if the bounds can't sum to 1.
 /// * [`CutupError::InfeasibleGroups`] if no portfolio within the bounds meets every
 ///   [group](WeightBounds::group).
+/// * [`CutupError::DuplicateConstraint`] if two [named groups](WeightBounds::named_group)
+///   have the same name.
 /// * [`CutupError::TargetReturnOutOfRange`] if no portfolio within the bounds and groups has
 ///   the target return, by the sample mean of the returns.
 /// * [`CutupError::NotConverged`] if the linear program stops early, which only extreme inputs
