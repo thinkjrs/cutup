@@ -980,7 +980,7 @@ Each runs with `cargo run --example <name>` and prints a table to compare.
 
 | Example | What it shows |
 | --- | --- |
-| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices. |
+| [`basic`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) | Min variance from prices, long-only and long-short, against an equal split. |
 | [`compare`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) | Every method's weights on the same prices, side by side. |
 | [`groups`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) | Caps and a floor on single assets and on groups of them, with min variance, mean-variance and min CVaR, and the errors for groups no portfolio can meet. |
 | [`rebalance`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) | Trading from current weights: min variance with no limit, a turnover cap and a turnover penalty, and mean-variance net of transaction costs. |
