@@ -989,6 +989,11 @@ Each runs with `cargo run --example <name>` and prints a table to compare.
 | [`drawdown`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. |
 | [`rolling`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) | Min variance weights over rolling windows as one asset turns volatile. |
 | [`report`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) | Reports on five methods' weights under the `groups` example's limits: the status, the objective, the solvers' steps, the residuals and each binding constraint's shadow price, and one price checked by relaxing its constraint. |
+| [`estimators`](https://github.com/thinkjrs/cutup/blob/main/examples/estimators.rs) | The same short history under three covariance estimates and three estimates of the means, and how far the weights move with each. |
+| [`frontier`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs) | The efficient frontier's points, with min variance at its left end and max Sharpe placed on it. |
+| [`target_volatility`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) | The most return at a set volatility: where the target binds, what happens on either side of that, and its shadow price checked by raising it. |
+| [`labels`](https://github.com/thinkjrs/cutup/blob/main/examples/labels.rs) | Weights, settings, a report and errors by the assets' names, and the same answer with the columns in another order. |
+| [`json`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs) | Methods and their settings read from JSON, and weights, a report and an error written to it. Needs the `serde` feature: `cargo run --features serde --example json`. |
 
 ## Sample app
 
