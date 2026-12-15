@@ -64,6 +64,8 @@ The site is a Vercel project whose root directory is `apps/docs`, with the Next.
 
 The production deployment loads Google Tag Manager, the container named in `lib/shared.ts`. The root layout adds it when `VERCEL_ENV` is `production`, which Vercel sets, so previews and local runs don't count as visits. `VERCEL_ENV=production yarn build` builds the site with it, as CI does.
 
+Analytics is on until a visitor turns it off. `components/analytics.tsx` shows a notice on a first visit, with "OK" and "Update preferences", and the "Privacy" link in the sidebar and on the home page opens the preferences again. The choice is kept in the browser's local storage. Turned off, the container isn't loaded on later pages, and on the current one its tags are told consent is denied and Google Analytics' cookies are removed. A browser that sends Global Privacy Control starts with analytics off and sees no notice. Only analytics consent is ever granted: the advertising settings of Google's consent mode stay denied.
+
 The Rust snippets don't run on Vercel. CI runs them.
 
 ## When the crate's version changes
