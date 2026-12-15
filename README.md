@@ -85,7 +85,7 @@ Each method is a value you pass to `Returns::allocate`. Methods that can short a
 | `MaxSharpe` | covariance, expected returns, risk-free rate | ✅ by default | The tangency portfolio. Long-only, it only needs some asset's expected return above the risk-free rate; long-short, the risk-free rate must be below the min variance portfolio's return. |
 | `MinCvar` | return scenarios | ✅ | The lowest average loss in the worst `1 − β` of the scenarios, 5% by default. Looks at the losses themselves rather than a covariance, so it reacts to skew and fat tails; needs enough scenarios for a tail, at least 20 at 95%. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
 | `MinMad` | returns | ✅ | The lowest mean absolute deviation: mean-variance's risk without the squares, so a few large deviations count for less. `.downside(τ)` counts only shortfalls below a fixed threshold `τ`. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
-| `MinCdar` | returns, in time order | ✅ | The lowest average of the worst `1 − β` of the drawdowns, 5% by default, or near `β = 1` the lowest maximum drawdown. It depends on the order of the periods, as no other method does unless it's given an exponentially weighted covariance: losses in a row cost more than the same losses spread out. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
+| `MinCdar` | returns, in time order | ✅ | The lowest average of the worst `1 − β` of the drawdowns, 5% by default, or near `β = 1` the lowest maximum drawdown. It depends on the order of the periods: losses in a row cost more than the same losses spread out. No other method does, unless it's given an exponentially weighted covariance. `.bounds(..)` and `.target_return(..)` work as for mean-variance. |
 | `MaxDiversification` | covariance | ✅ | The most diversified portfolio: the highest weighted average volatility per unit of portfolio volatility. Inverse volatility when assets are uncorrelated. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
 | `RiskParity` | covariance | ✅ | Every asset contributes the same risk, or the shares set by `.risk_budgets(..)`. Diversifies more than inverse volatility when correlations differ. Needs every long-only portfolio to have some variance, so consider shrinkage when data is short. |
 | `Hrp` | covariance, correlations | ✅ | Clusters correlated assets, then splits risk between clusters. Never inverts the covariance, so it's robust when data is short. |
@@ -972,9 +972,11 @@ The forms:
 - **Checks:** a given covariance matrix is checked as `CovarianceConfig::matrix` checks it. Everything else is checked when a method uses it, as for the builders.
 - **Formats:** values per asset take several forms and limits can be `null`, so this needs a self-describing format such as JSON, not one like bincode. It also needs one that writes an object's keys: MessagePack through `rmp_serde::to_vec` writes an object as an array of its values, which is an error to read, and `rmp_serde::to_vec_named` writes the keys. serde_json's `arbitrary_precision` feature, turned on anywhere in a build, hands numbers over in a form these don't read: a bound or a value per asset written as a decimal then fails to parse.
 
+<a id="upgrading-from-03"></a>
+
 ### Upgrading
 
-Nothing breaks from 1.0.0 until 2.0: code that builds on 1.0 builds on 1.1.0 unchanged. [Upgrading](https://cutup.thinkjrs.dev/docs/upgrading) covers every version, with the fixes that change weights.
+cutup's own API breaks only in 2.0. A minor release can still raise the Rust version it needs, or move the `nalgebra` and `ts-rs` features to a breaking version of those crates, as [Installation](#installation) says. Code that builds on 1.0 builds on 1.1.0 unchanged. [Upgrading](https://cutup.thinkjrs.dev/docs/upgrading) covers every version, with the fixes that change weights.
 
 1.0.0 breaks one thing: it removes the two names that 0.3.0 deprecated. Code that builds on 0.3.13 without deprecation warnings builds on 1.0.0 unchanged, and no weights change.
 
