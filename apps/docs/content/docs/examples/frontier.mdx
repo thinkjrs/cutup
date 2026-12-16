@@ -1,0 +1,53 @@
+---
+title: frontier
+description: "The efficient frontier's points, with min variance at its left end and max Sharpe placed on it."
+---
+
+[`examples/frontier.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/frontier.rs) traces the [efficient frontier](/docs/mean-variance/efficient-frontier) of the five channels of the [`groups`](/docs/examples/groups) example in nine points, long-only on the sample means, then finds [max Sharpe](/docs/methods#maximum-sharpe-ratio) and places it between two of them. `ratio` is the return over the volatility.
+
+```bash
+cargo run --example frontier
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/frontier.rs"'>../../../../../examples/frontier.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **`settings` is a mean-variance method used for its settings.** `MeanVariance::risk_aversion(1.0)` could be any objective: the frontier reads the expected returns, the covariance and the bounds from it, all at their defaults here.
+- **`data.frontier(&settings, POINTS)?`** returns the points in order of return. Each has `expected_return()`, `volatility()` and `weights()`, which `row` prints with the first over the second.
+- **Max Sharpe is found on its own,** by `data.allocate(&MaxSharpe::default())`, and measured by `data.stats(&best)` so that its row has the same columns.
+- **The first `assert!`s are about the ends:** `frontier[0]`'s weights against `MinVariance::default()`'s, one by one, and the last point's weight in `video`, by label.
+- **The loop over `frontier.windows(2)`** takes each pair of neighbors. It checks that the returns are `step` apart and that each step adds more volatility than the one before, keeping the last addition in `cost`.
+- **Two checks place max Sharpe on the curve.** No point's ratio is above its own, and `MeanVariance::target_return(stats.expected_return())`, the least variance at max Sharpe's return, has max Sharpe's volatility.
+- **`position`** finds the first point that earns more than max Sharpe, for the last line of output.
+
+## Output
+
+```text
+             return %  volatility %   ratio     search shopping    video   social  display
+Point 0         0.161         0.318   0.506      0.464    0.510    0.000    0.000    0.026
+Point 1         0.204         0.341   0.598      0.312    0.533    0.000    0.029    0.126
+Point 2         0.247         0.402   0.616      0.161    0.551    0.000    0.062    0.226
+Point 3         0.291         0.486   0.598      0.010    0.570    0.000    0.094    0.325
+Point 4         0.334         0.608   0.550      0.000    0.377    0.000    0.146    0.477
+Point 5         0.378         0.774   0.488      0.000    0.169    0.000    0.198    0.633
+Point 6         0.421         0.966   0.436      0.000    0.000    0.000    0.199    0.801
+Point 7         0.465         1.357   0.342      0.000    0.000    0.094    0.000    0.906
+Point 8         0.508         3.461   0.147      0.000    0.000    1.000    0.000    0.000
+Max Sharpe      0.240         0.389   0.616      0.187    0.548    0.000    0.056    0.209
+
+Max Sharpe sits between points 1 and 2.
+```
+
+## What to look for
+
+- **Point 0 is min variance,** and the last point is the whole budget on `video`, the channel with the highest mean. Long-only, that's as far as the frontier goes.
+- **The returns are evenly spaced, and the volatility isn't.** Each step adds 0.043% of return. The first costs 0.023% of volatility and the last 2.1%.
+- **The weights change hands along the way.** The two steady channels, `search` and `shopping`, give way to `display`, and `video` comes in only at the last two points.
+- **Max Sharpe has the highest ratio on the curve,** 0.616, and isn't one of the nine points: its return of 0.240% falls between points 1 and 2.
+
+The program ends by asserting that the first point is min variance's weights, that each step up costs more volatility than the one before, that no point's ratio beats max Sharpe's, and that max Sharpe is on the curve: mean-variance at its return has its volatility.

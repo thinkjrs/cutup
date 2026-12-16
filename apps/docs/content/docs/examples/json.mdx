@@ -1,0 +1,103 @@
+---
+title: json
+description: "Methods and their settings read from JSON, and weights, a report and an error written to it. Needs the serde feature."
+---
+
+[`examples/json.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/json.rs) reads three methods from [JSON](/docs/guides/json), each a name and its settings as a service's requests would carry them, and writes back weights, one method's settings, parts of its report and an error. It's the one program that needs a feature:
+
+```bash
+cargo run --example json --features serde
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/json.rs"'>../../../../../examples/json.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **Two requests are written out as constants.** `MEAN_VARIANCE` and `RISK_PARITY` are raw strings of JSON, each a method's settings. The first has bounds with a channel's own pair and two groups, and a covariance setting.
+- **`main` returns `Box<dyn Error>`,** since two kinds of error pass through `?` here: `serde_json`'s and `CutupError`.
+- **`method`, at the bottom, is the dispatch.** It matches the name and reads the settings as that method's type, `serde_json::from_str::<MinVariance>(settings)` and so on, into a `Box<dyn Allocation>`.
+- **The first loop is a service's whole path:** `data.allocate(&*method(name, settings)?)?` for the weights, and `serde_json::to_string(&weights)` to write them.
+- **`read` and `built` are the same method made two ways,** from the JSON and from the builders, and `assert_eq!` compares them. Methods implement `PartialEq`, so that's one line.
+- **`to_string_pretty(&read)`** writes the settings back, and reading that text gives `read` again.
+- **The report's parts are written one at a time,** `report.status()`, `report.objective()` and each of `report.binding()`, then the whole report with `serde_json::to_value(&report)` to check two of its fields.
+- **The round trip of the weights** writes them, reads them as `Weights` and compares: the values, the labels, and the statistics `data.stats` gives each.
+- **Two errors end it.** A misspelled key fails in `from_str`. A target of 0.5 reads, fails in `data.allocate`, and that `CutupError` is written with `serde_json::to_string(&error)`.
+
+## Output
+
+```text
+Weights, as written
+  min_variance  {"search":0.4643218336785298,"shopping":0.5096818755028577,"video":0.0,"social":0.0,"display":0.025996290818612457}
+  risk_parity   {"search":0.27846393802898534,"shopping":0.3856280275287673,"video":0.0297038823695481,"social":0.10720518032943802,"display":0.19899897174326123}
+  mean_variance {"search":0.10000000000000063,"shopping":0.2999999999999994,"video":0.05,"social":0.25,"display":0.30000000000000004}
+
+The mean-variance settings, written back
+{
+  "target_return": 0.003,
+  "bounds": {
+    "lower": 0.0,
+    "upper": 0.35,
+    "assets": [
+      {
+        "asset": "video",
+        "lower": 0.05,
+        "upper": 0.35
+      }
+    ],
+    "groups": [
+      {
+        "name": "search platform",
+        "members": [
+          "search",
+          "shopping"
+        ],
+        "lower": 0.0,
+        "upper": 0.4
+      },
+      {
+        "name": "video platform",
+        "members": [
+          "video",
+          "social"
+        ],
+        "lower": 0.3,
+        "upper": null
+      }
+    ]
+  },
+  "covariance": {
+    "ledoit_wolf": "constant_correlation"
+  }
+}
+
+Its report
+  status     "optimal"
+  objective  {"kind":"variance","value":0.000048820795904530795}
+  binding    {"constraint":{"kind":"budget"},"shadow_price":0.00008695296742644005}
+  binding    {"constraint":{"kind":"target_return"},"shadow_price":0.004868466759005442}
+  binding    {"constraint":{"kind":"group","name":"search platform","side":"upper"},"shadow_price":0.00007118325504964164}
+  binding    {"constraint":{"kind":"group","name":"video platform","side":"lower"},"shadow_price":0.0000739809503644107}
+  binding    {"constraint":{"kind":"bound","asset":"video","side":"lower"},"shadow_price":0.000047244820322773384}
+
+A misspelled key
+  unknown field `uper`, expected one of `lower`, `upper`, `assets`, `groups` at line 1 column 18
+
+A target out of reach
+  {"target_return_out_of_range":{"target_return":0.5,"lowest":0.0009833333333333337,"highest":0.005079166666666667}}
+```
+
+The numbers are written in full, and their last digits can differ from one machine to another.
+
+## What to look for
+
+- **Each request is a method's name and its settings.** cutup has no type for "any method", so the program maps the name to a method itself, and `{}` is every default.
+- **Weights are an object from each label to its weight,** in column order.
+- **Settings written back are the builders' arguments.** The bounds have both `lower` and `upper`, no cap is `null`, and the Ledoit-Wolf setting is under `covariance`.
+- **Each part of a report writes alone,** as the whole report does: the status, the objective with its `kind`, and each binding constraint with its shadow price.
+- **A misspelled key is serde_json's error,** with its line and column. A value out of range reads without one, and is the method's `CutupError` when it runs, which writes as JSON too.
+
+The program ends by asserting that the method read from JSON equals the one the builders make, that its settings written and read again are the same method, and that the weights read back from their JSON equal the ones written, exactly.

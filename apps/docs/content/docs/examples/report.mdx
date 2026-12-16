@@ -1,0 +1,89 @@
+---
+title: report
+description: "Reports on five methods' weights, and a shadow price checked by relaxing its constraint."
+---
+
+[`examples/report.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/report.rs) prints a [report](/docs/reports) on five methods' weights for the budget of the [`groups`](/docs/examples/groups) example, under the same limits. Here the two groups have names, `search platform` and `video platform`, which the report calls them by. It ends by checking one [shadow price](/docs/reports/shadow-prices) against a second solve.
+
+```bash
+cargo run --example report
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/report.rs"'>../../../../../examples/report.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **`limits(cap)` builds the bounds,** at the bottom of the file: the `groups` example's, with the groups added by `.named_group(name, members, lower, upper)` so that a report has a name for each. The cap on the search platform is its argument, for the check at the end.
+- **Five boxed methods,** three with `.bounds(limits(0.4))` and two that take no bounds.
+- **`data.run(&**method).report()?`** is the call that differs from the other examples. `data.run(method)` is a run, which ends in `.report()` for a `Report` or in the weights alone, as `allocate` gives them.
+- **`print` reads every part of a report.** `weights()` and `status()` are always there. `objective()`, `iterations()` and `kkt()` are `Option`s, `None` where a method has nothing to say: equal weight has none of the three, and risk parity no objective. `binding()` and `warnings()` are lists, empty for the same reason.
+- **An `Objective` is an enum of what was minimized,** matched here for its name, with the number from `value()`. A binding has `constraint()`, which prints as `search platform's cap` or `budget`, and `shadow_price()`.
+- **The statuses are checked next:** `status().is_optimal()` and `kkt().within_tolerance()` for the three programs, and `Status::Converged` and `Status::Rule` for the other two.
+- **The last part solves min variance twice,** at `limits(0.4)` and `limits(0.4 + STEP)`. `Constraint::group_upper("search platform")` names the cap, `before.shadow_price(&cap)` is its price, `None` if it didn't bind, and the two `objective()` values give what the second solve gained.
+
+## Output
+
+```text
+Min variance
+  weights      search 0.068  shopping 0.332  video 0.050  social 0.250  display 0.300
+  status       Optimal
+  variance     4.2727e-5
+  steps        4 active-set, 5 simplex, 0 Newton
+  residuals    primal 0e0, stationarity 1e-16, dual 0e0, complementarity 0e0
+  budget                     8.4493e-5
+  search platform's cap      6.1788e-5
+  video platform's floor     5.6112e-5
+  video's floor              1.7687e-4
+
+Mean-variance, 0.35% a day
+  weights      search 0.000  shopping 0.286  video 0.143  social 0.220  display 0.350
+  status       Optimal
+  variance     8.2137e-5
+  steps        8 active-set, 21 simplex, 0 Newton
+  residuals    primal 5e-17, stationarity 6e-17, dual 0e0, complementarity 0e0
+  budget                    -3.3318e-4
+  target return              1.7391e-1
+  search's floor             2.0027e-4
+  display's cap              3.1778e-4
+
+Min CVaR, worst 25% of days
+  weights      search 0.350  shopping 0.050  video 0.050  social 0.250  display 0.300
+  status       Optimal
+  CVaR         5.4983e-3
+  steps        0 active-set, 19 simplex, 0 Newton
+  residuals    primal 1e-16, stationarity 4e-17, dual 0e0, complementarity 5e-17
+  budget                     4.6333e-3
+  search platform's cap      4.4333e-3
+  video platform's floor     7.5167e-3
+  search's cap               4.0000e-4
+  video's floor              1.0467e-2
+
+Risk parity
+  weights      search 0.313  shopping 0.404  video 0.035  social 0.106  display 0.141
+  status       Converged
+  steps        0 active-set, 0 simplex, 6 Newton
+  residuals    primal 0e0, stationarity 3e-16, dual 0e0, complementarity 0e0
+
+Equal weight
+  weights      search 0.200  shopping 0.200  video 0.200  social 0.200  display 0.200
+  status       Rule
+
+Raising search platform's cap from 40% to 41%, with min variance:
+  its price says  6.1788e-7
+  solving again   6.0354e-7
+```
+
+The residuals are rounding, and their last digits can differ from one machine to another.
+
+## What to look for
+
+- **The status says what kind of answer the weights are.** The three programs are `Optimal`: their optimality conditions hold to the residuals printed, all at the level of rounding. Risk parity is `Converged`, an iteration that met its stopping rule, and equal weight is `Rule`, a formula.
+- **The steps say which solver did the work:** the active set for the quadratic programs, with the simplex method for their groups, the simplex method alone for min CVaR, and Newton's method for risk parity.
+- **Each binding constraint has a price,** in the objective's units per unit of the constraint. Mean-variance lists its target return, whose price is positive: 0.35% a day is more than min variance earns under these limits, so the target costs variance.
+- **Risk parity and equal weight list none.** Nothing is optimized against constraints, so nothing binds. Risk parity takes no limits, which is why video gets 0.035 there, under the floor the other rows hold it to.
+- **The last three lines check a price.** Min variance prices the cap on the search platform at 6.1788e-5 of variance per unit of weight, so a hundredth more of cap is worth 6.1788e-7. Solving again at 41% gains 6.0354e-7: a little less, since a price is a slope and the gain flattens as the cap rises.
+- **The checks:** the three programs are `Optimal` with every residual within the tolerance, risk parity is `Converged` and equal weight `Rule` with nothing binding, and the second solve gains no more than the price says and at least 95% of it.

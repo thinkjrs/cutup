@@ -1,0 +1,53 @@
+---
+title: rolling
+description: "Min variance weights over rolling windows as one asset turns volatile."
+---
+
+[`examples/rolling.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rolling.rs) has 60 periods of three assets, the second with five times its volatility from period 30 on. It recomputes min variance, with no asset above 80%, over [rolling windows](/docs/guides/rolling) of 20 periods, 5 apart. Beside each window's weights are the volatility of `turns` within the window and the turnover from the window before.
+
+```bash
+cargo run --example rolling
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/rolling.rs"'>../../../../../examples/rolling.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **The constants set the experiment:** the column that changes, `TURNS`, the period it changes at, `SHOCK`, and the `WINDOW`, the `STEP` and the `CAP`.
+- **`returns()` multiplies the second column by 5** from period `SHOCK` on, and leaves the other two alone.
+- **The method is built once,** `MinVariance::default().bounds(WeightBounds::uniform(0.0, CAP))`, and used for every window.
+- **`data.rolling(WINDOW).step(STEP).allocate(&method)?`** runs it on each window and returns them in order. The `?` is for a window or a step that the data can't have, not for a window's own result.
+- **Each window has `periods()`,** a range into the data, and `weights()`, a `Result` of its own. The `match` prints a window's error and goes on to the next, which is why one failure doesn't stop the run.
+- **`volatility` is computed from the raw rows,** `&rows[periods.clone()]`, by the sample standard deviation written out at the bottom of the file. It doesn't come from cutup, so it's an independent look at what the weights respond to.
+- **The turnover is against `previous`,** the weights of the window before, kept as a `Vec<f64>`.
+- **Each window's weight in `turns` goes into one of three lists,** by whether the window ends by `SHOCK`, starts at it or later, or covers it. The `assert!`s after the loop are about those lists.
+- **`data.allocate(&method)`** on the whole of `data` is the last row.
+
+## Output
+
+```text
+Periods      steady    turns    other    turns' vol  turnover
+0..20         0.313    0.592    0.095       0.00234
+5..25         0.278    0.575    0.147       0.00229     0.105
+10..30        0.315    0.486    0.199       0.00225     0.177
+15..35        0.569    0.125    0.306       0.00646     0.723
+20..40        0.640    0.047    0.313       0.00894     0.157
+25..45        0.608    0.048    0.344       0.01014     0.064
+30..50        0.659    0.050    0.291       0.01168     0.107
+35..55        0.617    0.039    0.344       0.01158     0.107
+40..60        0.623    0.071    0.305       0.01124     0.077
+all           0.617    0.093    0.290       0.00826
+```
+
+## What to look for
+
+- **Each row is one window,** named by the periods it covers: the first is periods 0 to 19.
+- **The weights follow the change.** `turns` holds 0.592 while it's calm. The window `15..35` is the first with volatile periods in it, and its weight drops to 0.125, then to about 0.05.
+- **The volatility column is the cause.** It's about 0.0023 in the first three windows and five times that, about 0.0116, in the windows from period 30 on.
+- **The turnover says what following costs.** Moving from one window's weights to the next takes about 0.06 to 0.18, except into `15..35`, which takes 0.723.
+- **The last row is the whole history at once.** One set of weights for all 60 periods hides when the change happened.
+- **The checks:** every window's weights sum to 1 within the cap, every window before period 30 gives `turns` more than 0.4, and every window with a volatile period in it less than 0.2.

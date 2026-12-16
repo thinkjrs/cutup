@@ -1,0 +1,43 @@
+---
+title: tail_risk
+description: "Min CVaR against min variance on an asset with rare large losses."
+---
+
+[`examples/tail_risk.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/tail_risk.rs) has 500 periods of three assets. One of them, `carry`, earns a steady return with little noise and loses 3% one period in 50. The program compares min variance with [min CVaR](/docs/methods#minimum-cvar) at two confidences, then adds a target return and a cap. Each row has the weights' mean return, volatility, CVaR at 95% and at 99%, and worst period.
+
+```bash
+cargo run --example tail_risk
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/tail_risk.rs"'>../../../../../examples/tail_risk.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **`returns()` generates 500 periods from sines.** The crash is the line `if t % 50 == 17`, which takes 3% off `carry` ten times.
+- **`row` returns what it printed from.** `data.stats(weights)` gives a `PortfolioStats`, and the columns are its `expected_return()`, `volatility()`, `cvar(0.95)` and `cvar(0.99)`. The worst period is `cvar(0.999)`: with 500 periods, a tail that small is the one worst.
+- **`cvar` returns a `Result`,** since a confidence outside 0 to 1 is an error, which is why the calls end in `?`.
+- **The first three rows are one setting apart:** `MinVariance::default()`, then `MinCvar::default().confidence(0.95)` and `.confidence(0.99)`.
+- **The last row adds two,** `.target_return(TARGET)` and `.bounds(WeightBounds::uniform(0.0, CAP))`, as mean-variance would take them.
+- **The `assert!`s compare the statistics kept from each row:** each of the first three rows against all four at its own measure, then the weights in `carry` by label, then the last row against its target and its cap.
+
+## Output
+
+```text
+                                  bonds    carry   equity      mean  volatility   CVaR 95   CVaR 99     worst
+Min variance                      0.724    0.185    0.091   0.00016     0.00190   0.00406   0.00644   0.00750
+Min CVaR at 0.95                  0.897    0.065    0.038   0.00013     0.00204   0.00338   0.00388   0.00467
+Min CVaR at 0.99                  0.972    0.023    0.005   0.00011     0.00218   0.00355   0.00375   0.00380
+  0.03% a period, each ≤ 60%      0.330    0.120    0.550   0.00030     0.00360   0.00605   0.00709   0.00766
+```
+
+## What to look for
+
+- **Min variance holds 0.185 of `carry`.** Its volatility looks modest, and variance doesn't see that its losses come all at once.
+- **Min CVaR cuts it to 0.065,** and to 0.023 at 99%. The 95% CVaR falls from 0.00406 to 0.00338 and the worst period from 0.00750 to 0.00467, for a little more volatility.
+- **Each row is best at its own measure.** Min variance has the lowest volatility, min CVaR at 0.95 the lowest 95% CVaR, and min CVaR at 0.99 the lowest 99% CVaR, the average of the worst 5 of 500 periods. It has the smallest worst period too.
+- **A target return costs tail risk.** The first three rows earn 0.011% to 0.016% a period. The last row has to earn 0.03% with no asset above 60%, and its 95% CVaR is 0.00605.
+- **The checks:** each of the first three rows is the best at its own measure, min CVaR holds less than half of min variance's `carry` and has a 95% CVaR more than a tenth lower, and the last row meets its target and its cap.

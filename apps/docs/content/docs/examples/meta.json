@@ -1,0 +1,19 @@
+{
+  "title": "Examples",
+  "pages": [
+    "basic",
+    "compare",
+    "groups",
+    "rebalance",
+    "black_litterman",
+    "tail_risk",
+    "drawdown",
+    "rolling",
+    "report",
+    "estimators",
+    "frontier",
+    "target_volatility",
+    "labels",
+    "json"
+  ]
+}

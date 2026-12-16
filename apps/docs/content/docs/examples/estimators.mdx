@@ -1,0 +1,65 @@
+---
+title: estimators
+description: "The same short history under three covariance estimates and three estimates of the means, and how far the weights move with each."
+---
+
+[`examples/estimators.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/estimators.rs) has twelve weeks of six ad channels' weekly return on spend: a short history, where the estimate chosen matters. It runs min variance on the sample covariance, on two [Ledoit-Wolf](/docs/estimators/ledoit-wolf) shrinkages of it and on an [exponentially weighted covariance](/docs/estimators/exponentially-weighted-covariance), then mean-variance on the sample means and on the [James-Stein and Bayes-Stein means](/docs/estimators/shrinkage-means). `display` is calm for eight weeks and swings in the last four.
+
+```bash
+cargo run --example estimators
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/estimators.rs"'>../../../../../examples/estimators.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **Five covariance settings, each a `CovarianceConfig`.** `default()` is the sample covariance. `.ledoit_wolf(target)` shrinks it toward `ShrinkageTarget::ConstantVariance` or `ConstantCorrelation` by an intensity estimated from the data. `CovarianceConfig::exponentially_weighted(4.0)` has a half-life of four periods, and `.shrinkage(0.3)` on it is a fixed intensity.
+- **The first loop puts each into the same method,** `MinVariance::default().covariance(config.clone())`, and measures the weights' largest gap from `EQUAL`.
+- **The `variances` closure reads a covariance's diagonal** without asking for the matrix. For each channel it puts the whole budget there, `Weights::from(alone)`, and squares the volatility `data.stats_with(&weights, config)` gives under that setting.
+- **`intensity` comes from two of those variances.** Shrinking toward a constant variance moves each one the same fraction of the way to their average, so the gap between two of them shrinks by that fraction. The loop after it checks all six against the value.
+- **The sample means are computed by hand,** and `data.james_stein_mean()` and `data.bayes_stein_mean()` return the shrunk ones, a value per channel in column order.
+- **`moved` reads an intensity the same way,** from how far `video`'s mean went toward the target: `center`, the average of the means, for James-Stein, and `safest`, the expected return of `MinVariance::default().allow_short()`, for Bayes-Stein.
+- **The last loop passes each set of means** to `MeanVariance::risk_aversion(GAMMA).expected_returns(expected)` and keeps the largest weight.
+
+`header` and `row` at the bottom print all three tables, with a last column that means something different in each.
+
+## Output
+
+```text
+Min variance, by covariance
+                             search shopping    video   social  display    email  from equal
+Sample                        0.052    0.079    0.277    0.000    0.432    0.159       0.266
+Ledoit-Wolf, variance         0.124    0.120    0.179    0.135    0.249    0.194       0.083
+Ledoit-Wolf, correlation      0.113    0.058    0.160    0.110    0.419    0.140       0.252
+Half-life of 4 weeks          0.000    0.107    0.053    0.220    0.380    0.240       0.213
+  shrunk 30%                  0.117    0.114    0.129    0.134    0.290    0.217       0.123
+
+Ledoit-Wolf's intensity toward a constant variance: 0.583
+
+Means, % a week
+                             search shopping    video   social  display    email   intensity
+Sample                        0.183    0.488    0.940    0.253    0.173    0.443       0.000
+James-Stein                   0.285    0.455    0.706    0.324    0.280    0.430       0.444
+Bayes-Stein                   0.271    0.499    0.837    0.322    0.263    0.465       0.251
+
+Mean-variance at a risk aversion of 60, by means
+                             search shopping    video   social  display    email     largest
+Sample                        0.000    0.200    0.648    0.000    0.000    0.151       0.648
+James-Stein                   0.000    0.218    0.524    0.000    0.063    0.195       0.524
+Bayes-Stein                   0.000    0.225    0.588    0.000    0.000    0.187       0.588
+```
+
+## What to look for
+
+- **`from equal` is the largest gap between a weight and a sixth.** On the sample covariance it's 0.266, with nothing in `social`. Shrinking toward a constant variance cuts it to 0.083 and holds every channel.
+- **The constant correlation target moves less,** to 0.252: it keeps each channel's variance, so `display`, the least volatile, keeps most of its weight.
+- **The intensity is estimated, and isn't returned.** The program reads 0.583 off the variances, which each move that fraction of the way to their average.
+- **A half-life of 4 weeks sees `display`'s last four,** and holds 0.380 of it where the sample covariance holds 0.432. It leans on fewer weeks, so a fixed shrinkage of 30% steadies it.
+- **Both shrunk means pull toward one value.** James-Stein moves every mean 44.4% of the way to their average, and `video` falls from 0.940% to 0.706%. Bayes-Stein moves them 25.1% of the way to the long-short min variance portfolio's mean.
+- **Mean-variance bets less on the highest mean.** Its largest weight, in `video`, falls from 0.648 to 0.524 and 0.588.
+
+The program ends by asserting each of these: the gaps' order, the intensity recovered from every variance, the variances the constant correlation target keeps, and one James-Stein intensity above 0 for all six means, as one Bayes-Stein intensity is.

@@ -1,0 +1,60 @@
+---
+title: target_volatility
+description: "The most return at a set volatility: where the target binds, what happens on either side of that, and its shadow price checked by raising it."
+---
+
+[`examples/target_volatility.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) asks mean-variance for the most return at a [target volatility](/docs/mean-variance/target-volatility), on the same five channels: at four targets that bind, then at ones past each end of the range. `price` is the target's [shadow price](/docs/reports/shadow-prices), and `-` where the target doesn't bind.
+
+```bash
+cargo run --example target_volatility
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/target_volatility.rs"'>../../../../../examples/target_volatility.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **`floor` comes first:** the volatility of `MinVariance::default()`'s weights, from `data.stats`. No target below it can be met.
+- **`run`, at the bottom, does each row.** It takes a method, gets its `Report` with `data.run(method).report()`, prints the weights' statistics, and prints `report.shadow_price(&Constraint::TargetVolatility)`: `Some(price)` where the target binds, and `None` where it doesn't, since a report lists only what binds.
+- **The loop is `MeanVariance::target_volatility(target)` at four targets,** with nothing else set. Its `assert!`s are per row: the volatility is the target, there's a price, and the return is more than the row before's, kept in `earned`.
+- **Three rows vary one thing each:** a target of 0.04 as it is, a target of 0.02 with `.bounds(WeightBounds::uniform(0.0, 0.35))`, and 0.04 again with `.allow_short()`. The first two have their volatility under the target and no price.
+- **The error is asked for with `expect_err`,** printed, and matched: `CutupError::TargetVolatilityOutOfRange { minimum, .. }` carries the floor, which is compared with `floor`.
+- **The price check solves twice,** at 0.0045 and at `0.0045 + STEP`. `price * STEP` is what the first report's price says the step is worth, and `gained` is the difference in expected return.
+
+## Output
+
+```text
+Min variance's volatility: 0.318% a day
+
+Target, % a day            return % volatility %     search shopping    video   social  display     price
+0.45                          0.273        0.450      0.071    0.563    0.000    0.081    0.285    0.5037
+0.60                          0.332        0.600      0.000    0.388    0.000    0.143    0.469    0.2961
+1.00                          0.427        1.000      0.000    0.000    0.000    0.169    0.831    0.1583
+3.00                          0.500        3.000      0.000    0.000    0.830    0.000    0.170    0.0179
+4.00                          0.508        3.461      0.000    0.000    1.000    0.000    0.000         -
+2.00, each ≤ 35%              0.418        1.606      0.000    0.000    0.350    0.300    0.350         -
+4.00, long-short              1.590        4.000     -4.419    0.924   -0.145    1.144    3.496    0.3587
+
+target volatility 0.003 is below the minimum variance portfolio's, 0.003175685503837588, so no portfolio reaches it
+
+Raising the target from 0.45% to 0.46%:
+  its price says  5.0370e-5
+  solving again   4.9839e-5
+```
+
+The last digits of the volatility in the error can differ from one machine to another.
+
+## What to look for
+
+- **In the first four rows the target binds:** the volatility is the target, and a larger one earns more.
+- **The price falls as the target rises,** from 0.5037 to 0.0179: each unit of volatility buys less return than the one before.
+- **A target of 4% is past the upper end.** Long-only, nothing swings more than everything on `video`, at 3.461%, so that portfolio comes back at its own volatility, with no error and no price.
+- **Caps bring that end down.** With no channel above 35%, the highest-return portfolio has a volatility of 1.606%, and a target of 2% doesn't bind.
+- **Long-short there's no upper end,** and the same 4% binds, with more than four times the budget short in `search`.
+- **Below min variance's volatility is an error,** `CutupError::TargetVolatilityOutOfRange`, which carries that volatility.
+- **The last three lines check a price,** as [`report`](/docs/examples/report) does. A hundredth of a percent more volatility is worth 5.0370e-5 of return by the price, and solving again gains 4.9839e-5.
+
+The program ends by asserting each of these: the volatility within 1e-9 of every target that binds, no price where it doesn't, the minimum in the error, and the gain within 5% of the price's and under it.

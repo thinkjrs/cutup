@@ -1,0 +1,49 @@
+---
+title: rebalance
+description: "Trading from current weights, with a turnover cap, a turnover penalty and transaction costs."
+---
+
+[`examples/rebalance.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/rebalance.rs) starts from a quarter in each of four assets and [rebalances](/docs/guides/rebalancing): min variance with no limit on trading, with a turnover cap and with a turnover penalty, then mean-variance with and without transaction costs. Turnover is the total weight bought and sold, so moving 10% from one asset to another is a turnover of 0.2.
+
+```bash
+cargo run --example rebalance
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/rebalance.rs"'>../../../../../examples/rebalance.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **The constants are the experiment:** `CURRENT` for the weights held, two `CAPS`, two `PENALTIES` and two `COSTS`, each with its units in its comment, and `GAMMA` for mean-variance.
+- **`returns()` generates the data from sines,** so that every run sees the same 120 periods and no file is read.
+- **The `Current` row is a method too:** `MinVariance::default().current_weights(CURRENT).max_turnover(0.0)`. A cap of 0 allows no trade, so it returns the current weights, labeled like the others.
+- **`MinVariance::default()` with no current weights** is the portfolio as if bought from cash.
+- **The two loops change one setting each** on `MinVariance::default().current_weights(CURRENT)`: `.max_turnover(cap)`, then `.turnover_penalty(kappa)`. Both need the current weights, which is what they measure trading from.
+- **Mean-variance takes costs,** `MeanVariance::risk_aversion(GAMMA).current_weights(CURRENT).transaction_costs(cost)`, after a row without them.
+- **`row` computes the turnover itself,** as the sum of `(w - c).abs()` over the weights and `CURRENT`, and returns it with the volatility in a `Row`. The `assert!`s at the end of `main` compare those.
+
+## Output
+
+```text
+                                         bonds      credit      equity commodities  turnover  volatility
+Current                                  0.250       0.250       0.250       0.250     0.000     0.00313
+Min variance                             0.770       0.200       0.000       0.030     1.040     0.00125
+  turnover at most 0.2                   0.350       0.250       0.169       0.231     0.200     0.00258
+  turnover at most 0.05                  0.275       0.250       0.225       0.250     0.050     0.00297
+  penalty 0.00001                        0.527       0.343       0.032       0.098     0.739     0.00152
+  penalty 0.0001                         0.322       0.290       0.176       0.212     0.224     0.00257
+Mean-variance                            0.000       0.124       0.547       0.329     0.752     0.00538
+  costs 0.00003                          0.000       0.250       0.473       0.277     0.500     0.00484
+  costs 0.0001                           0.139       0.250       0.361       0.250     0.221     0.00390
+```
+
+## What to look for
+
+- **A cap is met exactly.** With no limit, min variance turns over 1.040. The capped rows turn over 0.200 and 0.050, and each trade goes where it cuts the most variance: out of the riskier assets and into the steadiest.
+- **Less trading, less gained.** The volatility falls from 0.00313 to 0.00125 with no limit, and only to 0.00258 and 0.00297 under the caps.
+- **A penalty has no cap.** The higher it is, the less it trades, 0.739 then 0.224, but nothing fixes the turnover in advance.
+- **Costs hold weights where they are.** With costs, credit stays at 0.250, its current weight: no trade in it earns its cost back. At the higher cost, commodities stay too.
+- **The checks:** each cap is met exactly, the volatility rises from no limit to the wider cap to the tighter cap to no trade, and a higher penalty or a higher cost trades less.

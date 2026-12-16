@@ -1,0 +1,39 @@
+---
+title: Examples
+description: The fourteen programs in the repository's examples folder, each with its code, a walk through it and its output, and a sample app.
+---
+
+The repository has fourteen programs in [`examples/`](https://github.com/thinkjrs/cutup/tree/main/examples). They aren't in the published crate, so run them from a clone:
+
+```bash
+git clone https://github.com/thinkjrs/cutup
+cd cutup
+cargo run --example compare
+```
+
+Only [`json`](/docs/examples/json) needs a feature turned on, `serde`. Each builds its own data in the program, and has a page here: the program itself, a walk through it, the output of a run and what to look for in it. Each ends with `assert!`s of what its output claims, such as a cap being met or one row having less risk than another, so a run that finishes has passed its own checks.
+
+| Example | What it shows | Methods |
+| --- | --- | --- |
+| [`basic`](/docs/examples/basic) | Min variance from prices, against an equal split. | [`MinVariance`](/docs/methods#minimum-variance), [`EqualWeight`](/docs/methods#equal-weight) |
+| [`compare`](/docs/examples/compare) | Every method's weights on the same prices, side by side. | All thirteen |
+| [`groups`](/docs/examples/groups) | Caps and a floor on single assets and on groups of them, and the errors for groups no portfolio can meet. | `MinVariance`, [`MeanVariance`](/docs/methods#mean-variance), [`MinCvar`](/docs/methods#minimum-cvar) |
+| [`rebalance`](/docs/examples/rebalance) | Trading from current weights, with a turnover cap, a turnover penalty and transaction costs. | `MinVariance`, `MeanVariance` |
+| [`black_litterman`](/docs/examples/black_litterman) | The sample mean, the market-implied returns and both blended with views, and mean-variance on each. | `MeanVariance`, with `BlackLitterman` |
+| [`tail_risk`](/docs/examples/tail_risk) | Min CVaR against min variance on an asset with rare large losses. | `MinCvar`, `MinVariance` |
+| [`drawdown`](/docs/examples/drawdown) | Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order. | [`MinMad`](/docs/methods#minimum-mad), [`MinCdar`](/docs/methods#minimum-cdar), `MinVariance` |
+| [`rolling`](/docs/examples/rolling) | Min variance weights over rolling windows as one asset turns volatile. | `MinVariance` |
+| [`report`](/docs/examples/report) | Reports on five methods' weights, and a shadow price checked by relaxing its constraint. | `MinVariance`, `MeanVariance`, `MinCvar`, [`RiskParity`](/docs/methods#risk-parity), `EqualWeight` |
+| [`estimators`](/docs/examples/estimators) | The same short history under three covariance estimates and three estimates of the means, and how far the weights move with each. | `MinVariance`, `MeanVariance` |
+| [`frontier`](/docs/examples/frontier) | The efficient frontier's points, with min variance at its left end and max Sharpe placed on it. | `MeanVariance`, `MinVariance`, [`MaxSharpe`](/docs/methods#maximum-sharpe-ratio) |
+| [`target_volatility`](/docs/examples/target_volatility) | The most return at a set volatility: where the target binds, what happens on either side of that, and its shadow price checked by raising it. | `MeanVariance`, `MinVariance` |
+| [`labels`](/docs/examples/labels) | Weights, settings, a report and errors by the assets' names, and the same answer with the columns in another order. | `MinVariance`, `MeanVariance` |
+| [`json`](/docs/examples/json) | Methods and their settings read from JSON, and weights, a report and an error written to it. Needs the `serde` feature. | `MinVariance`, `MeanVariance`, `RiskParity` |
+
+## Sample app
+
+[`apps/campaigns`](https://github.com/thinkjrs/cutup/tree/main/apps/campaigns) is a Next.js app that splits an ad budget across six ad platforms with cutup. Each platform is an asset, and its return on a day is what a unit of spend bought there: impressions, clicks, link clicks or views.
+
+- **Two engines:** the same Rust runs on Vercel as native serverless functions or in the browser as WebAssembly, and a switch picks which. Each result says which engine answered and how long it took.
+- **The features it uses:** requests and replies are JSON through the [`serde` feature](/docs/guides/json), and the frontend's TypeScript types come from the `ts-rs` feature.
+- **Packaging:** it isn't part of the published crate.

@@ -1,0 +1,43 @@
+---
+title: drawdown
+description: "Min MAD, the least shortfall and min CDaR against min variance, on two assets with the same returns in a different order."
+---
+
+[`examples/drawdown.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/drawdown.rs) has 240 periods of three assets. `streaky` and `choppy` have the same mean and the same swings, but `streaky` loses for 30 periods in a row and `choppy` turns about every other period. The program compares min variance, [min MAD](/docs/risk-measures/mean-absolute-deviation), the least shortfall below 0, and [min CDaR](/docs/risk-measures/drawdown) at two confidences.
+
+```bash
+cargo run --example drawdown
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/drawdown.rs"'>../../../../../examples/drawdown.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **`returns()` is where the two assets are made alike.** `streaky` and `choppy` have the same constant, the same amplitude and the same second term, and differ in one number: a cycle of 60 periods against one of about 2.
+- **Five methods, each one line:** `MinVariance::default()`, `MinMad::default()`, `MinMad::default().downside(0.0)` for the shortfall below a threshold of 0, `MinCdar::default()` at its default confidence of 0.95, and `MinCdar::default().confidence(0.999)`, whose tail is the single worst drawdown.
+- **`row` returns each portfolio's `PortfolioStats`,** and prints five of its measures: `volatility()`, `mad()`, `downside_mad(0.0)`, `max_drawdown()` and `cdar(0.95)`. The two that take an argument return a `Result`.
+- **The first loop of `assert!`s is the table's diagonal:** for each of the five measures, the row that minimizes it has no more of it than any other row.
+- **The rest are the point of the example,** read from the weights by label and from the kept statistics: `streaky` and `choppy` alike under min variance and far apart under min CDaR, and what that buys and costs.
+
+## Output
+
+```text
+                         seasonal  streaky   choppy  volatility      MAD  shortfall    max DD  CDaR 95
+Min variance                0.424    0.288    0.288     0.00235  0.00191    0.00071    0.0273   0.0260
+Min MAD                     0.438    0.293    0.269     0.00235  0.00190    0.00072    0.0282   0.0268
+  shortfall below 0         0.416    0.308    0.276     0.00235  0.00191    0.00071    0.0294   0.0281
+Min CDaR                    0.147    0.039    0.814     0.00356  0.00315    0.00131    0.0056   0.0052
+  max drawdown              0.173    0.040    0.787     0.00346  0.00306    0.00126    0.0055   0.0053
+```
+
+## What to look for
+
+- **Variance can't tell the two apart.** Min variance gives `streaky` and `choppy` the same weight, 0.288, and min MAD and the shortfall give them nearly the same.
+- **Min CDaR can.** It moves to 0.814 in `choppy` and 0.039 in `streaky`, and the maximum drawdown falls from 0.0273 to 0.0056, about a fifth.
+- **It pays for that in spread.** The volatility rises from 0.00235 to 0.00356, and the MAD with it.
+- **Near a confidence of 1, CDaR is the maximum drawdown.** The last row, at 0.999, has the smallest `max DD`, 0.0055, and the row above the smallest 95% CDaR.
+- **The checks:** each row is the best of the five at the measure it minimizes, min variance's weights in `streaky` and `choppy` are within 0.005 of each other, and min CDaR's drawdowns are less than a quarter as deep as min variance's, for more than 1.4 times the volatility.

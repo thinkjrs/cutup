@@ -1,0 +1,62 @@
+---
+title: compare
+description: "Every method's weights on the same prices, side by side."
+---
+
+[`examples/compare.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/compare.rs) runs every [method](/docs/methods) on the same prices, some of them with two settings, and prints one row of weights each, with their volatility per period by the sample covariance.
+
+```bash
+cargo run --example compare
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/compare.rs"'>../../../../../examples/compare.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **The prices are rows here,** one array per period, so `Returns::from_prices(&prices)` reads them. The data is the same as `basic`'s.
+- **`methods` is a list of names and boxed methods.** Every method implements the `Allocation` trait, and `Box<dyn Allocation>` lets values of different types share a `Vec`, as a method chosen at run time would be held.
+- **Each entry is a method and its settings,** chained from `default()` or a constructor: `allow_short()`, `shrinkage(0.2)`, `bounds(WeightBounds::uniform(0.0, CAP))`, `MeanVariance::risk_aversion(100.0)`, `confidence(0.75)` for the two tail measures and `linkage(Linkage::Ward)` for the hierarchical ones. The comments in the list say why each value.
+- **`width`** is the widest name plus 2, counted in characters, since `≤` and `γ` are more than one byte each.
+- **The loop runs them all the same way:** `data.allocate(method)` for the weights and `data.stats(&weights)?.volatility()` for the last column, then keeps the name, the weights and the volatility in `rows`.
+- **The `row` closure** finds a kept row by its name, for the `assert!`s that follow: against `Min variance` for every row, and against `Long-only min variance` for the rows with no weight below 0.
+
+## Output
+
+```text
+Method                                Asset 0  Asset 1  Asset 2  Asset 3  volatility
+Equal weight                            0.250    0.250    0.250    0.250     0.00393
+Inverse volatility                      0.158    0.395    0.238    0.209     0.00388
+Inverse variance                        0.089    0.554    0.201    0.156     0.00529
+Min variance                            0.260    0.611   -0.009    0.137     0.00168
+Min variance, 20% shrinkage             0.243    0.416    0.132    0.210     0.00254
+Long-only min variance                  0.259    0.602    0.000    0.140     0.00168
+Long-only min variance, ≤ 30% each      0.244    0.300    0.195    0.260     0.00343
+Mean-variance, γ = 100                  0.219    0.060    0.375    0.345     0.00558
+Long-only mean-variance, γ = 100        0.219    0.060    0.375    0.345     0.00558
+Max Sharpe, r_f = 0                     0.259    0.592    0.005    0.145     0.00169
+Long-only max Sharpe, r_f = 0           0.259    0.592    0.005    0.145     0.00169
+Min CVaR, worst 25%                     0.253    0.555    0.061    0.131     0.00194
+Min MAD                                 0.261    0.623    0.000    0.116     0.00174
+Min CDaR, worst 25%                     0.000    0.000    0.410    0.590     0.00958
+Max diversification                     0.261    0.596    0.000    0.143     0.00168
+Risk parity                             0.246    0.514    0.071    0.168     0.00196
+HRP, single linkage                     0.150    0.431    0.156    0.263     0.00377
+HRP, Ward linkage                       0.150    0.431    0.156    0.263     0.00377
+HERC, single linkage                    0.101    0.546    0.198    0.154     0.00499
+HERC, Ward linkage                      0.150    0.431    0.156    0.263     0.00377
+```
+
+## What to look for
+
+- **Long-short against long-only.** Min variance shorts asset 2, at −0.009, and the long-only row holds none of it instead. Mean-variance and max Sharpe print the same weights both ways: where the long-short optimum has no short positions, long-only changes nothing.
+- **What a setting does.** Shrinkage of 20% pulls min variance toward equal weights, and a cap of 30% holds asset 1 at 0.300.
+- **Inverse variance tilts further than inverse volatility:** more in asset 1, the least volatile, and less in asset 0.
+- **Min CDaR disagrees with the other measures of risk.** It's the only method that looks at the order of the periods, and it holds only assets 2 and 3, where min variance, min CVaR and min MAD hold mostly assets 0 and 1.
+- **The linkage** doesn't change HRP's weights on four assets, and does change HERC's.
+- **The tails are 25%,** not the default 5%: 12 periods of returns are too few for a tail of 5%.
+- **No row has less volatility than min variance,** at 0.00168, and equal weight has more than twice that. The row with 20% shrinkage has more by this measure, 0.00254: it minimizes the variance of the shrunk covariance, and the column uses the sample's.
+- **The checks:** every row sums to 1, no row has less volatility than min variance, no row without a short position has less than long-only min variance, and the cap of 30% holds.

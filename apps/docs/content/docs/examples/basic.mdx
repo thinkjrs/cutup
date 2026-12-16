@@ -1,0 +1,47 @@
+---
+title: basic
+description: "Min variance from prices, against an equal split."
+---
+
+[`examples/basic.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/basic.rs) is the shortest whole program: 13 periods of 4 assets' prices in one flat slice, read with `Returns::from_prices_flat`, and three portfolios on their returns: an equal split, long-only [min variance](/docs/methods#minimum-variance), and min variance with short positions allowed. Each row has the weights' variance and volatility per period.
+
+```bash
+cargo run --example basic
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/basic.rs"'>../../../../../examples/basic.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **The prices are one flat array,** 13 periods of `ASSETS` values each, one period after another. `#[rustfmt::skip]` keeps it a table in the source.
+- **`Returns::from_prices_flat(&prices, ASSETS)` makes the data.** It turns the prices into 12 periods of simple returns and checks them: the `?` passes on a `CutupError` for a ragged slice, a price that isn't positive or too few periods. `from_prices` takes rows instead, and `new` and `new_flat` take returns as they are.
+- **`data.allocate` runs a method** and returns its `Weights`. It's called three times: with `&EqualWeight`, with `&MinVariance::default()`, which is long-only, and with that method after `allow_short()`. A method is a value, built once and passed by reference, so the same one can run on other data.
+- **`row` measures each portfolio.** `data.stats(weights)` gives the statistics of those weights on this data, and `volatility()` is the one it reads. The variance is that squared. `for w in weights` walks the weights in column order.
+- **`long_only.as_slice()`** is the weights as a `&[f64]`, for code that knows nothing of cutup.
+- **The `assert!`s** read weights by column, `long_only[2]`, and compare the variances `row` returned.
+
+`main` returns `Result<(), CutupError>`, so every `?` ends the program with the error's message if a call fails. None does here.
+
+## Output
+
+```text
+                          Asset 0  Asset 1  Asset 2  Asset 3    variance  volatility
+Equal weight                0.250    0.250    0.250    0.250   1.5484e-5     0.00393
+Long-only min variance      0.259    0.602    0.000    0.140   2.8246e-6     0.00168
+Min variance                0.260    0.611   -0.009    0.137   2.8122e-6     0.00168
+
+Long-only min variance weights: [0.2586858006058255, 0.6016505573498868, 0.0, 0.1396636420442877]
+```
+
+## What to look for
+
+- **One weight per asset, in the order of the columns,** summing to 1. The last line is the long-only weights as `as_slice` gives them, in full.
+- **Min variance has under a fifth of the equal split's variance:** 2.8246e-6 against 1.5484e-5.
+- **The third asset is left out.** Its long-only weight is 0: long-only min variance holds an asset at its floor where the long-short portfolio shorts it, here at −0.009. Removing the floor lowers the variance only a little, to 2.8122e-6.
+- **The checks:** each row sums to 1, the long-only weights are within 0 and 1, min variance has less than a quarter of the equal split's variance, and the long-short row has less again.
+
+These are the prices [Get started](/docs/get-started) uses, there as rows.

@@ -1,0 +1,51 @@
+---
+title: black_litterman
+description: "The sample mean, the market-implied returns and both blended with views, and mean-variance on each."
+---
+
+[`examples/black_litterman.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/black_litterman.rs) compares three sets of expected returns for four assets, and mean-variance on each: the sample mean of 60 periods, the returns the market's weights imply, and those blended with two views by [Black-Litterman](/docs/mean-variance/black-litterman).
+
+```bash
+cargo run --example black_litterman
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/black_litterman.rs"'>../../../../../examples/black_litterman.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **The model's inputs are constants:** the market's weights in `MARKET`, its risk aversion `DELTA`, and the two views' returns.
+- **`BlackLitterman::new(MARKET, DELTA)` is the market alone.** `model` is a clone of it with two views added: `View::absolute("japan", JAPAN_VIEW).confidence(0.5)`, a return for one asset, and `View::relative("emerging", "europe", SPREAD_VIEW)`, one asset's lead over another. Assets are named by the labels `labeled(ASSETS)` gave them.
+- **Two calls give expected returns,** one value per asset in column order: `market.prior_returns(&data)` for what the market's weights imply, and `model.expected_returns(&data)` for those blended with the views.
+- **`sample_mean` is computed by hand,** to print beside them. Mean-variance uses it when given no other.
+- **Four methods share `MeanVariance::risk_aversion(DELTA)`:** as it is, with `.expected_returns(prior.clone())`, with `.expected_returns(posterior.clone())`, and that last one with `.covariance(model.posterior_covariance(&data)?)` as well.
+- **`header` and `values`** print the two tables. `values` takes a scale, 100 for the returns in percent and 1 for the weights.
+- **The `assert!`s** read weights by label, `tilted["japan"]`, and the returns by column number, which is why `japan`, `emerging` and `europe` are bound to 2, 3 and 1 first.
+
+## Output
+
+```text
+Expected returns, % a month
+                                  us    europe     japan  emerging
+Sample mean                    0.932     0.493     0.272     0.736
+Market-implied                 0.124     0.110     0.083     0.146
+With the views                 0.143     0.128     0.117     0.174
+
+Mean-variance weights at δ = 2.5
+                                  us    europe     japan  emerging
+Sample mean                    1.000     0.000     0.000     0.000
+Market-implied                 0.600     0.200     0.100     0.100
+With the views                 0.514     0.112     0.237     0.137
+  posterior covariance         0.500     0.111     0.256     0.133
+```
+
+## What to look for
+
+- **On the sample mean, everything goes to one asset.** The sample means are several times apart, and mean-variance bets on the largest.
+- **With no views, the market's returns give back the market's weights:** 0.600, 0.200, 0.100 and 0.100 are the weights the program started from.
+- **The views tilt from there.** One view is a return for `japan`, and the other that `emerging` beats `europe`: `japan` and `emerging` rise, and `europe` falls.
+- **The posterior covariance moves little.** Using it in place of the sample covariance moves no weight by more than 0.02 here.
+- **The checks:** the sample mean puts everything in `us`, the market-implied weights are the market's, each view moves its return part of the way from the market's toward the view and not past it, and the weights move the way the views point.

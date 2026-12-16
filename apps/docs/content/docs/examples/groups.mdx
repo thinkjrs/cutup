@@ -1,0 +1,52 @@
+---
+title: groups
+description: "Caps and a floor on single assets and on groups of them, and the errors for groups no portfolio can meet."
+---
+
+[`examples/groups.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/groups.rs) splits a budget across five ad channels. Each column is a channel's daily return on spend. No channel may take more than 35%, and video at least 5%. Then two [groups](/docs/guides/group-constraints) are added: at most 40% on search and shopping together, and at least 30% on video and social together. Each method runs with and without the groups, and the last column is the risk it minimized: the variance for the first two methods, and the CVaR for the third.
+
+```bash
+cargo run --example groups
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/groups.rs"'>../../../../../examples/groups.rs</include>
+
+## A walk through it
+
+From the top of the file down:
+
+- **The limits are constants,** `CHANNEL_CAP`, `VIDEO_FLOOR`, `SEARCH_PLATFORM_CAP` and `VIDEO_PLATFORM_FLOOR`, so the settings and the `assert!`s read the same numbers.
+- **`Method` is a function from bounds to a boxed method.** Each of the three methods is built twice, once for each set of bounds, and a function is what makes that one line a method.
+- **`Returns::new(&returns)?.labeled(CHANNELS)?`** reads the returns as they are and names the columns, so the bounds can say `"video"`.
+- **`plain` is the bounds on single channels:** `WeightBounds::uniform(0.0, CHANNEL_CAP)` for all of them, then `.asset("video", VIDEO_FLOOR, CHANNEL_CAP)`, which replaces the pair for that channel.
+- **`grouped` adds the two groups** to a clone of `plain`, with `.group(members, lower, upper)`: a floor and a cap on the members' total. The side with nothing to say is 0 or 1.
+- **The loop asks for reports, not weights alone.** `data.run(&*method(plain.clone())).report()?` gives a `Report`, which has the weights and the value of what the method minimized. `row` prints it from `report.objective()`, and `totals` adds each platform's weights, read by label.
+- **The `assert!`s are inside the loop,** so they hold for each method: the bounds, the two totals with and without the groups, and the risk.
+- **The last part asks for the impossible twice.** `data.allocate` returns an `Err` for each, which `if let Err(error)` prints and keeps, and `matches!` checks the two against `CutupError::InfeasibleGroups` with and without a group named.
+
+## Output
+
+```text
+Method                             search shopping    video   social  display   search+shop  video+social        risk
+Min variance                        0.350    0.350    0.050    0.100    0.150         0.700         0.150   2.3420e-5
+  with groups                       0.068    0.332    0.050    0.250    0.300         0.400         0.300   4.2727e-5
+Mean-variance, 0.3% a day           0.125    0.350    0.050    0.139    0.337         0.475         0.189   3.6595e-5
+  with groups                       0.100    0.300    0.050    0.250    0.300         0.400         0.300   4.2797e-5
+Min CVaR, worst 25% of days         0.350    0.350    0.050    0.148    0.102         0.700         0.198   3.6203e-3
+  with groups                       0.350    0.050    0.050    0.250    0.300         0.400         0.300   5.4983e-3
+
+group `search + shopping` can't be met by any portfolio summing to 1 within the weight bounds
+
+no portfolio summing to 1 within the weight bounds meets every group at once
+```
+
+## What to look for
+
+- **The two columns before the last are the groups' totals.** Without groups each method puts 0.475 to 0.700 on search and shopping. With them, every row ends at 0.400 and 0.300: both limits bind.
+- **The bounds on single assets hold too.** Video is at its floor of 0.050 in every row, and no channel is above 0.350.
+- **Within a group, each method chooses differently.** Under the same cap of 40%, min variance holds mostly shopping and min CVaR mostly search.
+- **The groups cost risk.** Min variance's variance rises from 2.3420e-5 to 4.2727e-5, and min CVaR's CVaR from 3.6203e-3 to 5.4983e-3.
+- **The two lines at the end are errors,** printed from `CutupError::InfeasibleGroups`. The first is a group of 75% on two channels capped at 35% each, named by its members. The second is two groups that can each be met, but not together, so no group is named.
+- **The checks:** every row sums to 1 within the channels' bounds, both groups' totals are at their limits with the groups and past them without, the risk is higher with the groups, and the two errors are the ones described.

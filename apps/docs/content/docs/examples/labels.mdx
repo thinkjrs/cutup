@@ -1,0 +1,74 @@
+---
+title: labels
+description: "Weights, settings, a report and errors by the assets' names, and the same answer with the columns in another order."
+---
+
+[`examples/labels.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/labels.rs) [labels](/docs/guides/labels) the same five channels, sets limits by name, and reads the weights, the report and five errors by name. Then it runs the same method on the data with its columns reversed.
+
+```bash
+cargo run --example labels
+```
+
+## The program
+
+<include lang="rust" meta='title="examples/labels.rs"'>../../../../../examples/labels.rs</include>
+
+## A walk through it
+
+From the top of `main` down:
+
+- **`.labeled(CHANNELS)` names the columns,** one label each, in order.
+- **`limits` names channels by those labels:** `.asset("video", 0.05, 0.35)` and `.named_group("search platform", ["shopping", "search"], 0.0, 0.4)`. The members are in another order than the columns, which doesn't matter.
+- **`data.run(&method).report()?`** gives a report, and `report.weights()` the weights, which carry the labels. Printed with `{weights}` they're a table.
+- **Four ways to read a weight:** `weights["video"]` and `weights[2]` index by label and by column, and panic on one that isn't there. `weights.weight("radio")` and `weights.get(2)` return an `Option`.
+- **`weights.labeled()`** walks the pairs of label and weight in column order, here to find the largest.
+- **`report.binding()`** lists what holds the weights. Each constraint prints with the label or the group's name, and is looked up the same way: `Constraint::lower("video")`, `Constraint::group_upper("search platform")`.
+- **The reversed data is built from the same rows,** each one reversed, with the labels reversed to match. The method is the one from before, unchanged, and the loop compares `again[channel]` with each weight of the first run.
+- **`hold` passes weights as a setting:** `.current_weights(weights)` takes them by label, so they apply to the reversed data without reordering.
+- **Five errors are made on purpose** and kept with a description each. Two come from `labeled`, two from `data.allocate` and one from `data.stats`, and the `assert!`s name the variant each should be.
+
+## Output
+
+```text
+Min variance, at most 35% a channel and 40% on the search platform
+search    0.0500
+shopping  0.3500
+video     0.0500
+social    0.2025
+display   0.3475
+
+video by name    0.0500
+video by column  0.0500
+radio            None
+largest          shopping at 0.3500
+
+What holds these weights, and its shadow price:
+  budget                    1.0495e-4
+  search platform's cap     8.1711e-5
+  shopping's cap            2.2776e-6
+  video's floor             2.2572e-4
+
+With the columns reversed
+display   0.35
+social    0.20
+video     0.05
+shopping  0.35
+search    0.05
+
+Errors
+  Six labels                `labels` needs one value per asset (5) but got 6
+  A label twice             asset `a` (column 4) is given more than once
+  A limit on radio          no asset is labeled `radio`
+  Four expected returns     `expected_returns` needs one value per asset (5) but got 4
+  Weights in another order  the weights label column 0 `display`, but the data labels it `search`
+```
+
+## What to look for
+
+- **Weights print as a table of labels,** with 4 decimals, or as many as the format asks for: the second table is `{:.2}`.
+- **`weights["video"]` and `weights[2]` are the same weight.** A name no asset has is `None` from `weights.weight("radio")`, and a panic from indexing.
+- **The report names constraints as the settings did:** a channel's floor or cap by its label, and the group by the name it was given.
+- **Reversing the columns changes the order and nothing else.** The limits still name the same channels, and each channel's weight is the same.
+- **Each error names what it's about:** the label, the column, or the setting whose count is off. The first two come from `labeled`, and the others when a method or `stats` uses the setting or the weights.
+
+The program ends by asserting that the weight by label is the weight by column, that each channel's weight on the reversed data matches by label, that the first run's weights passed as current weights are held on the reversed data, and the errors' variants.
