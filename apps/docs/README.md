@@ -45,6 +45,22 @@ To add one, add the page and its line in `lib/repository-pages.ts`. The files ar
 
 The bundler's root is the repository, in `next.config.mjs`, since these files are outside the app.
 
+## Pages that show an example
+
+Each program in the repository's `examples/` has a page under `content/docs/examples`, named for it. The page's code isn't a copy: one line puts the file in as a code block as the site builds.
+
+```
+<include lang="rust" meta='title="examples/basic.rs"'>../../../../../examples/basic.rs</include>
+```
+
+The rest of the page is written by hand: what the program shows, a walk through its code, the output of a run and what to look for in it. A change to a program doesn't reach those, so read its page again when its code or its output changes.
+
+- **A page whose program is gone fails the site's build,** which can't read the file.
+- **A program with no page fails the snippets' build,** in `snippets/build.rs`, as does one whose page doesn't include it, or that the section's `index.mdx` or `meta.json` leaves out.
+- **The included code isn't run as a snippet.** CI runs the examples themselves, in `tests.yml`.
+
+To add one, add the program, its page, a row in `index.mdx` and its name in `meta.json`.
+
 ## Commands
 
 ```bash
