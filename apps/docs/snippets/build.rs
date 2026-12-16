@@ -1,8 +1,10 @@
 //! Writes one item per page under `content/docs`, each with the page as its documentation, so
 //! that rustdoc runs every Rust code block in it as a doctest. A page added later is picked up
 //! without listing it anywhere. Also fails on a page that names another version of cutup than
-//! the crate's, in a `Cargo.toml` line or in a sentence that quotes one.
+//! the crate's, in a `Cargo.toml` line or in a sentence that quotes one, and on a program in the
+//! repository's `examples/` that the site doesn't show.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -65,8 +67,9 @@ fn main() {
 
 /// Fails on a program in the repository's `examples/` that the site doesn't show: one with no
 /// page under `content/docs/examples`, a page that doesn't include it, or one left out of the
-/// section's index or its sidebar. The other way round is the site's own build, which fails
-/// on a page that includes a file that isn't there.
+/// section's index or its sidebar. The other way round is the site's own build for a page,
+/// which fails on one that includes a file that isn't there, and is here for the index and the
+/// sidebar: a link or a name left behind by a program that's gone fails too.
 fn example_pages(content: &Path) {
     let programs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
     println!("cargo:rerun-if-changed={}", programs.display());
@@ -76,33 +79,76 @@ fn example_pages(content: &Path) {
         fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
     };
     let (index, sidebar) = (read("index.mdx"), read("meta.json"));
+    // The pages the index links to, and the ones the sidebar's `pages` names: `index` is the
+    // section's own page, and what isn't a file's name is a separator, a link or the rest.
+    let linked: BTreeSet<&str> = index
+        .split("](/docs/examples/")
+        .skip(1)
+        .filter_map(|rest| rest.split([')', '#']).next())
+        .collect();
+    let listed: BTreeSet<&str> = sidebar
+        .split_once("\"pages\"")
+        .and_then(|(_, rest)| rest.split_once('[')?.1.split_once(']'))
+        .map(|(pages, _)| pages.split('"').skip(1).step_by(2))
+        .into_iter()
+        .flatten()
+        .filter(|name| *name != "index" && !name.starts_with('-'))
+        .filter(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
+        .collect();
 
-    let mut shown = 0;
+    let mut shown = BTreeSet::new();
     for entry in fs::read_dir(&programs).expect("reading the examples' directory") {
         let path = entry.expect("a directory entry").path();
+        let name = path.file_stem().expect("a file's name").to_string_lossy();
+        // Cargo takes a directory with a `main.rs` for an example too, and a page includes
+        // one file.
+        assert!(
+            !path.join("main.rs").is_file(),
+            "examples/{name}/ is a program in a directory, which a page can't include: \
+             make it examples/{name}.rs"
+        );
         if path.extension().is_none_or(|extension| extension != "rs") {
             continue;
         }
-        let name = path.file_stem().expect("a file's name").to_string_lossy();
+        let name = name.into_owned();
         let page = section.join(format!("{name}.mdx"));
-        let text = fs::read_to_string(&page)
-            .unwrap_or_else(|_| panic!("examples/{name}.rs has no page at {}", page.display()));
+        let text = fs::read_to_string(&page).unwrap_or_else(|error| {
+            panic!(
+                "examples/{name}.rs has no page at {}: {error}",
+                page.display()
+            )
+        });
         assert!(
             text.contains(&format!(">../../../../../examples/{name}.rs</include>")),
             "{} doesn't include examples/{name}.rs",
             page.display()
         );
         assert!(
-            index.contains(&format!("](/docs/examples/{name})")),
+            linked.contains(name.as_str()),
             "examples/index.mdx has no link to /docs/examples/{name}"
         );
         assert!(
-            sidebar.contains(&format!("\"{name}\"")),
+            listed.contains(name.as_str()),
             "examples/meta.json doesn't list {name}"
         );
-        shown += 1;
+        shown.insert(name);
     }
-    assert!(shown > 0, "no programs in {}", programs.display());
+    assert!(!shown.is_empty(), "no programs in {}", programs.display());
+    for name in &linked {
+        assert!(
+            shown.contains(*name),
+            "examples/index.mdx links to /docs/examples/{name}, and there's no examples/{name}.rs"
+        );
+    }
+    for name in &listed {
+        assert!(
+            shown.contains(*name),
+            "examples/meta.json lists {name}, and there's no examples/{name}.rs"
+        );
+    }
 }
 
 /// The cutup versions a line asks for, as `cutup = "1.2.3"` and
