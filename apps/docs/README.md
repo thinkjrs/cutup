@@ -56,7 +56,7 @@ Each program in the repository's `examples/` has a page under `content/docs/exam
 The rest of the page is written by hand: what the program shows, a walk through its code, the output of a run and what to look for in it. A change to a program doesn't reach those, so read its page again when its code or its output changes.
 
 - **A page whose program is gone fails the site's build,** which can't read the file.
-- **A program with no page fails the snippets' build,** in `snippets/build.rs`, as does one whose page doesn't include it, or that the section's `index.mdx` or `meta.json` leaves out.
+- **A program with no page fails the snippets' build,** in `snippets/build.rs`, as does one whose page doesn't include it, or that the section's `index.mdx` or `meta.json` leaves out. So does a link in `index.mdx` or a name in `meta.json` whose program is gone.
 - **The included code isn't run as a snippet.** CI runs the examples themselves, in `tests.yml`.
 
 To add one, add the program, its page, a row in `index.mdx` and its name in `meta.json`.
