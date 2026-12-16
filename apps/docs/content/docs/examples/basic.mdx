@@ -24,7 +24,7 @@ From the top of `main` down:
 - **`long_only.as_slice()`** is the weights as a `&[f64]`, for code that knows nothing of cutup.
 - **The `assert!`s** read weights by column, `long_only[2]`, and compare the variances `row` returned.
 
-`main` returns `Result<(), CutupError>`, so every `?` ends the program with the error's message if a call fails. None does here.
+`main` returns `Result<(), CutupError>`, so a call that fails ends the program at its `?`, and Rust prints the error as `{:?}` writes it, the variant and its fields. None does here.
 
 ## Output
 

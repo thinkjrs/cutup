@@ -19,7 +19,7 @@ From the top of the file down:
 
 - **`limits(cap)` builds the bounds,** at the bottom of the file: the `groups` example's, with the groups added by `.named_group(name, members, lower, upper)` so that a report has a name for each. The cap on the search platform is its argument, for the check at the end.
 - **Five boxed methods,** three with `.bounds(limits(0.4))` and two that take no bounds.
-- **`data.run(&**method).report()?`** is the call that differs from the other examples. `data.run(method)` is a run, which ends in `.report()` for a `Report` or in the weights alone, as `allocate` gives them.
+- **`data.run(&**method).report()?`** is the call the example is about. `data.run(method)` is a run, which ends in `.report()` for a `Report` or in the weights alone, as `allocate` gives them.
 - **`print` reads every part of a report.** `weights()` and `status()` are always there. `objective()`, `iterations()` and `kkt()` are `Option`s, `None` where a method has nothing to say: equal weight has none of the three, and risk parity no objective. `binding()` and `warnings()` are lists, empty for the same reason.
 - **An `Objective` is an enum of what was minimized,** matched here for its name, with the number from `value()`. A binding has `constraint()`, which prints as `search platform's cap` or `budget`, and `shadow_price()`.
 - **The statuses are checked next:** `status().is_optimal()` and `kkt().within_tolerance()` for the three programs, and `Status::Converged` and `Status::Rule` for the other two.

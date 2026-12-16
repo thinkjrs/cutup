@@ -3,7 +3,7 @@ title: target_volatility
 description: "The most return at a set volatility: where the target binds, what happens on either side of that, and its shadow price checked by raising it."
 ---
 
-[`examples/target_volatility.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) asks mean-variance for the most return at a [target volatility](/docs/mean-variance/target-volatility), on the same five channels: at four targets that bind, then at ones past each end of the range. `price` is the target's [shadow price](/docs/reports/shadow-prices), and `-` where the target doesn't bind.
+[`examples/target_volatility.rs`](https://github.com/thinkjrs/cutup/blob/main/examples/target_volatility.rs) asks mean-variance for the most return at a [target volatility](/docs/mean-variance/target-volatility), on the five channels of the [`groups`](/docs/examples/groups) example: at four targets that bind, then at ones past each end of the range. `price` is the target's [shadow price](/docs/reports/shadow-prices), and `-` where the target doesn't bind.
 
 ```bash
 cargo run --example target_volatility

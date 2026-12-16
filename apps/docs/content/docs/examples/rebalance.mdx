@@ -17,7 +17,7 @@ cargo run --example rebalance
 
 From the top of the file down:
 
-- **The constants are the experiment:** `CURRENT` for the weights held, two `CAPS`, two `PENALTIES` and two `COSTS`, each with its units in its comment, and `GAMMA` for mean-variance.
+- **The constants are the experiment:** `CURRENT` for the weights held, two `CAPS`, two `PENALTIES` and two `COSTS`, the last two with their units in their comments, and `GAMMA` for mean-variance.
 - **`returns()` generates the data from sines,** so that every run sees the same 120 periods and no file is read.
 - **The `Current` row is a method too:** `MinVariance::default().current_weights(CURRENT).max_turnover(0.0)`. A cap of 0 allows no trade, so it returns the current weights, labeled like the others.
 - **`MinVariance::default()` with no current weights** is the portfolio as if bought from cash.
