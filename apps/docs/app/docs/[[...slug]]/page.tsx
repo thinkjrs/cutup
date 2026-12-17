@@ -63,6 +63,11 @@ export async function generateMetadata(props: PageProps<'/docs/[[...slug]]'>): P
   return {
     title: page.data.title,
     description: page.data.description,
+    // A `<link rel="alternate">` in the head, so a reader of the HTML finds the page as
+    // Markdown without knowing the site's convention.
+    alternates: {
+      types: { 'text/markdown': `${page.url}.md` },
+    },
     openGraph: {
       images: getPageImageUrl(page).url,
     },
