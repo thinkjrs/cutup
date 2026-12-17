@@ -93,4 +93,4 @@ Two things here name the crate's version, and a release updates both with the cr
 
 CI checks both on a release branch that's pushed, as on a pull request.
 
-cargo-deny doesn't read `snippets/Cargo.lock`. Its dependencies are the crate's own and its tests', so a fix for an advisory goes into it with the other lockfiles.
+cargo-deny reads `snippets/Cargo.lock` too: the Deny workflow's `docs-snippets` job checks its advisories and sources on every pull request. Its dependencies are the crate's own and its tests', so a fix for an advisory goes into it with the other lockfiles.
