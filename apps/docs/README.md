@@ -7,11 +7,13 @@ The documentation site for [cutup](../../README.md): a Next.js app on [Fumadocs]
 ```
 apps/docs/
   content/docs/     the pages, as MDX, and each folder's meta.json for the sidebar's order
-  app/              the routes: the home page, /docs, search, and the pages as Markdown
+  app/              the routes: the home page, /docs, search, the pages as Markdown, and
+                    llms.txt, robots.txt and the sitemap
   lib/              the site's name and repository, the pages' loader, and the pages that
                     show a file of the repository
   components/       the components the pages can use
   source.config.ts  the MDX plugins: math, set by KaTeX, and the repository's files as pages
+  scripts/          the check of what the site gives a program
   snippets/         a crate that runs the pages' Rust code blocks as doctests
 ```
 
@@ -25,6 +27,17 @@ Add an `.mdx` file under `content/docs`, with a `title` and a `description` in i
 - **Link to other pages by their path,** such as `/docs/guides/labels`.
 
 Most pages started as sections of the crate's README. They're separate copies now: a change to one doesn't reach the other.
+
+## What a program reads
+
+The site is written for a language model as much as a person, and gives one these:
+
+- **`/llms.txt`:** a summary, then a link to every page's Markdown, in the sidebar's order.
+- **`/llms-full.txt`:** every page in one file, except the roadmap and the changelog, which are long and say what changed, not how to use the crate. `leftOutOfFull` in `lib/source.ts` names them.
+- **Each page as Markdown:** at its URL with `.md` added, and at the URL itself to a request with `Accept: text/markdown`. The page's HTML points there with a `<link rel="alternate" type="text/markdown">`.
+- **`/robots.txt` and `/sitemap.xml`:** the sitemap is built from the pages, so a new one needs no line anywhere.
+
+`yarn check:machine` asks the built site for each of them as a reader would, after `yarn build`, and CI runs it. It fails on a link in `/llms.txt` that doesn't answer, on a page missing from `/llms.txt`, from the sitemap or from `/llms-full.txt`, and on a page that doesn't answer with Markdown or point to it. Vercel routes a rewrite its own way, so give it a deployment's URL to ask that one: `yarn check:machine https://cutup.thinkjrs.dev`.
 
 ## Pages that show a file of the repository
 
