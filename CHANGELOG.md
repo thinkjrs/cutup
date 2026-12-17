@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
   zero for `MaxDiversification`, whose ratio is the same at any multiple of the weights. The
   prices are mapped from the scaled problem's multipliers and checked against the ratio's
   slope as each floor, or the budget, moves. No weights change.
+- The test dependencies, the campaign app and the fuzz targets move `serde`, `serde_core` and
+  `serde_derive` off their yanked 1.0.229, to 1.0.230. The crate's own requirement, `1.0.219`,
+  doesn't change. CI checks the docs snippets' lock file for advisories and sources, as it
+  does the campaign app's.
 
 ### Fixed
 
