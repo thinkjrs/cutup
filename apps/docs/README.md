@@ -33,11 +33,11 @@ Most pages started as sections of the crate's README. They're separate copies no
 The site is written for a language model as much as a person, and gives one these:
 
 - **`/llms.txt`:** a summary, then a link to every page's Markdown, in the sidebar's order.
-- **`/llms-full.txt`:** every page in one file, except the roadmap and the changelog, which are long and say what changed, not how to use the crate. `leftOutOfFull` in `lib/source.ts` names them.
+- **`/llms-full.txt`:** every page in one file, except the roadmap and the changelog, which are long and say what changed, not how to use the crate. `leftOutOfFull` in `lib/source.ts` names them, and so does the check below, in `scripts/check-machine-files.mjs`: change both.
 - **Each page as Markdown:** at its URL with `.md` added, and at the URL itself to a request with `Accept: text/markdown`. The page's HTML points there with a `<link rel="alternate" type="text/markdown">`.
 - **`/robots.txt` and `/sitemap.xml`:** the sitemap is built from the pages, so a new one needs no line anywhere.
 
-`yarn check:machine` asks the built site for each of them as a reader would, after `yarn build`, and CI runs it. It fails on a link in `/llms.txt` that doesn't answer, on a page missing from `/llms.txt`, from the sitemap or from `/llms-full.txt`, and on a page that doesn't answer with Markdown or point to it. Vercel routes a rewrite its own way, so give it a deployment's URL to ask that one: `yarn check:machine https://cutup.thinkjrs.dev`.
+`yarn check:machine` asks the built site for each of them as a reader would, after `yarn build`, and CI runs it. It fails on an `/llms.txt` that doesn't open with its summary, on a link in it that doesn't answer, on a page missing from `/llms.txt`, from the sitemap or from `/llms-full.txt`, and on a page that doesn't answer with Markdown or point to it. Vercel routes a rewrite its own way, so give it a deployment's URL to ask that one: `yarn check:machine https://cutup.thinkjrs.dev`. A preview deployment is behind Vercel's sign-in and answers with a redirect to it: set `VERCEL_AUTOMATION_BYPASS_SECRET` to the project's Protection Bypass for Automation secret, and the check sends it with each request.
 
 ## Pages that show a file of the repository
 
@@ -49,7 +49,7 @@ The changelog, the roadmap, the security policy, and the benchmarks, fuzzing and
 - **Links to other files go where they do from the site:** to the page that shows the file, or to the file on GitHub's `main`. A link to a file that isn't in the repository fails the build.
 - **A code block tagged as rustdoc tags one,** such as `rust,ignore`, is highlighted as its language. These blocks aren't run as snippets.
 
-The first two reach the page as Markdown too, at `/docs/changelog.md` and in `/llms-full.txt`.
+The first two reach the page as Markdown too, at `/docs/security.md` and in `/llms-full.txt`, which has every one of these but the changelog and the roadmap.
 
 To add one, add the page and its line in `lib/repository-pages.ts`. The files are Markdown, not MDX, so `{` and a `<` on its own are text. Two things in them need care:
 
@@ -83,9 +83,10 @@ yarn snippets       # run the pages' Rust snippets
 yarn typecheck
 yarn format:check
 yarn build
+yarn check:machine  # ask the build for what a program reads
 ```
 
-CI runs the last four on every pull request, in `.github/workflows/docs.yml`.
+CI runs the last five on every pull request, in `.github/workflows/docs.yml`.
 
 ## Deploying
 
