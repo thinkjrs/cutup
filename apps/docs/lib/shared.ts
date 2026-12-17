@@ -8,6 +8,10 @@ export const gtmId = 'GTM-W9SDZRDX';
 // Only the production deployment reports to the container, so previews and local runs don't
 // count as visits.
 export const tagged = process.env.VERCEL_ENV === 'production';
+// Where the site is served, for the links that have to be whole URLs: the social cards', the
+// sitemap's and the Markdown pointer's. Vercel's production domain when it builds there, and
+// the site's own otherwise.
+export const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL ?? 'cutup.thinkjrs.dev'}`;
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 
