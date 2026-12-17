@@ -65,3 +65,25 @@ jobs:
       # and the wasm wrapper isn't one of them.
       - name: Check the app's advisories and sources
         run: cargo deny --all-features --locked --workspace --config ../../deny.toml check advisories sources
+
+  # The crate under apps/docs/snippets, which runs the site's Rust snippets as doctests, is
+  # a workspace of its own too, with a Cargo.lock neither job above reads. Nothing it builds
+  # is deployed or published, so as with the app only its advisories and sources are checked.
+  # The job isn't named `snippets`, which the Docs workflow's own job is.
+  docs-snippets:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/docs/snippets
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      - name: Check the snippets' advisories and sources
+        run: cargo deny --all-features --locked --workspace --config ../../../deny.toml check advisories sources
