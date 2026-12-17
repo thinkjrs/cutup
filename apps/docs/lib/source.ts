@@ -28,7 +28,8 @@ export const docsLlms = llms(source, { renderPage });
 
 // The pages `/llms-full.txt` leaves out: the roadmap and the changelog are nearly a third of every
 // page's text put together, and say what changed or will, not how to use the crate. Each is
-// still in `/llms.txt`, with its own `.md`.
+// still in `/llms.txt`, with its own `.md`. `scripts/check-machine-files.mjs` has the list too,
+// and fails until the two agree.
 export const leftOutOfFull = [`${docsRoute}/roadmap`, `${docsRoute}/changelog`];
 
 // A second one, for `/llms-full.txt` alone: `filter` takes a page's `.md` away as well.

@@ -61,7 +61,7 @@ export function siteLink(url: string, source: string, root: string): string {
  * page already has above it, points the file's links to where they go from the site, and reads
  * a code block tagged as rustdoc tags one, such as `rust,ignore`, as its language alone.
  *
- * The page as Markdown, at `/docs/changelog.md` and in `/llms-full.txt`, is cut from the file's
+ * The page as Markdown, at `/docs/security.md` and in `/llms-full.txt`, is cut from the file's
  * own text and not from these nodes, so the title and the links are changed there as well.
  */
 export function remarkRepositoryPage() {
