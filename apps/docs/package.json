@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
+    "check:machine": "node scripts/check-machine-files.mjs",
     "snippets": "cargo test --manifest-path snippets/Cargo.toml --locked",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

@@ -91,3 +91,8 @@ jobs:
         run: yarn build
         env:
           VERCEL_ENV: production
+
+      # What the site gives a program: llms.txt, each page as Markdown, robots.txt and the
+      # sitemap, asked for from the build above as a reader would.
+      - name: Check the files for machines
+        run: yarn check:machine
