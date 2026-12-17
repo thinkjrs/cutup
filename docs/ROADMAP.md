@@ -763,6 +763,12 @@ Tasks:
   near `τΣ` loses a digit for each power of ten in `τ` and is an error once rounding leaves
   it indefinite. Every posterior covariance moves in its last digits, so the golden corpus's
   Black-Litterman files are regenerated on each target.
+- **A site a program can read (S).** The docs are for a language model as much as a person.
+  `/llms.txt` opens with a summary and where everything is, and its link to the introduction,
+  a 404 on Vercel, answers. `/robots.txt` and `/sitemap.xml` exist, the sitemap from the
+  pages themselves. Each page's HTML points to its Markdown, and `/llms-full.txt` leaves the
+  roadmap and the changelog out, which were nearly a third of it. CI asks the built site for
+  each of these as a reader would.
 - **Release.**
 
 ### 1.1.2: one path for reports
