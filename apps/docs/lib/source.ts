@@ -1,4 +1,4 @@
-import { llms, loader } from 'fumadocs-core/source';
+import { type InferPageType, llms, loader } from 'fumadocs-core/source';
 import { docsRoute } from './shared';
 import { defineDocs } from 'fumadocs-mdx/macro';
 import { metaSchema, pageSchema } from 'fumadocs-core/source/schema';
@@ -19,8 +19,20 @@ export const source = loader({
   source: docs.toFumadocsSource(),
 });
 
-export const docsLlms = llms(source, {
-  renderPage: async (page) => `# ${page.data.title} (${page.url})
+const renderPage = async (page: InferPageType<typeof source>) => `# ${page.data.title} (${page.url})
 
-${await page.data.getText('processed')}`,
+${await page.data.getText('processed')}`;
+
+// The index at `/llms.txt` and each page as Markdown, at `<page>.md`.
+export const docsLlms = llms(source, { renderPage });
+
+// The pages `/llms-full.txt` leaves out: the roadmap and the changelog are nearly a third of every
+// page's text put together, and say what changed or will, not how to use the crate. Each is
+// still in `/llms.txt`, with its own `.md`.
+export const leftOutOfFull = [`${docsRoute}/roadmap`, `${docsRoute}/changelog`];
+
+// A second one, for `/llms-full.txt` alone: `filter` takes a page's `.md` away as well.
+export const docsLlmsFull = llms(source, {
+  renderPage,
+  filter: (page) => !leftOutOfFull.includes(page.url),
 });
