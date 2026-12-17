@@ -14,6 +14,11 @@ const config = {
   turbopack: { root: repository },
   async rewrites() {
     return [
+      // The index page's Markdown, which the pattern below doesn't match.
+      {
+        source: '/docs.md',
+        destination: '/llms.mdx/docs.md',
+      },
       {
         source: '/docs/:path*.md',
         destination: '/llms.mdx/docs/:path*.md',
