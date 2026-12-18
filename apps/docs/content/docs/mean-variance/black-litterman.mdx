@@ -35,6 +35,14 @@ $$
 
 $\tau$ scales the uncertainty in the prior. The covariance is $\Sigma$, plus the uncertainty $\tau\Sigma$ in the prior's expected returns, less what the views resolve of it.
 
+cutup computes it in the Joseph form, which is the same matrix as a sum of positive semidefinite terms:
+
+$$
+\Sigma_{\text{BL}} = \Sigma + (I - KP)\,\tau\Sigma\,(I - KP)^\top + K \Omega K^\top, \qquad K = \tau \Sigma P^\top \left(\tau P \Sigma P^\top + \Omega\right)^{-1}
+$$
+
+Nothing near $\tau\Sigma$ is subtracted from $\tau\Sigma$, so a view of one asset keeps every digit of that asset's variance however large $\tau$ is. A view across assets resolves a direction no single entry of the matrix holds, and the matrix carries that direction's variance to about $\varepsilon\tau$ of $\Sigma$: rounding at a $\tau$ between 0.01 and 1, and a digit fewer for each power of ten above it.
+
 ## Options
 
 The model:
@@ -250,6 +258,6 @@ fn main() -> Result<(), CutupError> {
 | Error | When |
 | --- | --- |
 | `NonFiniteCovariance` | The posterior covariance overflows. |
-| `IndefiniteCovariance` | Rounding leaves it a negative eigenvalue, as it can at a very large `τ`. Keep `τ` between 0.01 and 1. |
+| `IndefiniteCovariance` | Rounding leaves it a negative eigenvalue beyond what a covariance of your own is allowed. It's a sum of positive semidefinite terms, and none is known to. |
 
 A `τ` that isn't valid is an error only where it's used: `prior_returns` doesn't read it.
