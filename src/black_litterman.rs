@@ -301,7 +301,7 @@ impl BlackLitterman {
     /// The posterior covariance of the returns, `Σ + τΣ − τΣPᵀ(τPΣPᵀ + Ω)⁻¹PτΣ` (He and
     /// Litterman, 1999): the covariance `Σ`, plus the uncertainty `τΣ` in the prior's expected
     /// returns, less what the views resolve of it. It's PyPortfolioOpt's `bl_cov` and the
-    /// covariance riskfolio-lib's `black_litterman` returns.
+    /// covariance riskfolio-lib's `black_litterman` returns, to rounding.
     ///
     /// It comes as a [`CovarianceConfig`] holding it as a [given
     /// covariance](CovarianceConfig::matrix), to pass with the [posterior
@@ -316,20 +316,24 @@ impl BlackLitterman {
     /// variance of its portfolio at `pᵀΣp`: the uncertainty in its expected return is gone.
     /// The result is positive semidefinite whenever `Σ` is, and between `Σ` and `(1 + τ)Σ`.
     ///
-    /// It's the difference of two terms that are each near `τΣ` where the views are certain,
-    /// so it keeps about as many digits fewer as `τ` has above 1: keep `τ` to the 0.01 to 1
-    /// it's meant to be. At a `τ` past `1e15` or so, nothing of `Σ` may be left in a
-    /// direction the views cover, and where rounding leaves a variance below 0 there, it's
-    /// an error.
+    /// It's computed in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for
+    /// `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: the same matrix, as a sum of positive semidefinite terms
+    /// in place of a difference of two near `τΣ`. A view of one asset keeps every digit of
+    /// that asset's variance however large `τ` is. A view across assets, a relative one or a
+    /// portfolio, resolves a direction no single entry holds: the entries around it are near
+    /// `τΣ`, so the matrix carries that direction's variance to about `ε·τ` of `Σ`, which is
+    /// rounding at the `τ` of 0.01 to 1 the model is meant for, and a digit fewer for each
+    /// power of ten above it.
     ///
     /// # Errors
     ///
     /// The same as [`BlackLitterman::expected_returns`], except for the
     /// [`CutupError::DegenerateViews`] it returns when the posterior returns overflow, which
-    /// this doesn't compute, [`CutupError::NonFiniteCovariance`] if the result overflows, and
-    /// [`CutupError::IndefiniteCovariance`] if rounding leaves it a negative eigenvalue beyond
-    /// what [`CovarianceConfig::matrix`] allows, as it can at a very large `τ`. As there, it's
-    /// [`CutupError::NotConverged`] if the eigenvalues that check that can't be computed.
+    /// this doesn't compute, and [`CutupError::NonFiniteCovariance`] if the result overflows.
+    /// The result is checked as a covariance [of your own](CovarianceConfig::matrix) is, so
+    /// it's [`CutupError::IndefiniteCovariance`] if rounding left it a negative eigenvalue
+    /// beyond what that allows, which a sum of positive semidefinite terms isn't known to,
+    /// and [`CutupError::NotConverged`] if the eigenvalues that check that can't be computed.
     ///
     /// # Example
     ///
@@ -355,23 +359,26 @@ impl BlackLitterman {
     /// ```
     pub fn posterior_covariance(&self, data: &Returns) -> Result<CovarianceConfig, CutupError> {
         let solved = self.solve(data)?;
-        let mut posterior = &solved.cov * (1.0 + self.tau);
-        if let Some(views) = &solved.views {
-            // τΣPᵀ(τPΣPᵀ + Ω)⁻¹PτΣ = YᵀY for Y = L⁻¹PτΣ, with L the views' Cholesky factor, so
-            // it's symmetric and positive semidefinite by construction.
-            let y = views
-                .factor
-                .l_dirty()
-                .solve_lower_triangular(&views.tau_sigma_pt.transpose())
-                .ok_or(CutupError::DegenerateViews)?;
-            posterior -= y.tr_mul(&y);
+        let Some(views) = &solved.views else {
+            return finite_given(&solved.cov * (1.0 + self.tau));
+        };
+        // The uncertainty the views leave in the expected returns, in the Joseph form:
+        // (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ for K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹. It's τΣ − KPτΣ written as a
+        // sum of two positive semidefinite terms, so nothing near τΣ is taken from τΣ: where
+        // a view leaves little, I − KP is small, and what it leaves is that squared.
+        let n = solved.cov.ncols();
+        let kt = views.factor.solve(&views.tau_sigma_pt.transpose());
+        let left = DMatrix::identity(n, n) - kt.tr_mul(&views.p);
+        let unresolved = &left * (&solved.cov * self.tau) * left.transpose();
+        // KΩKᵀ = WᵀW for W = Ω^½Kᵀ, which is symmetric as it's computed.
+        let mut w = kt;
+        for (mut row, omega) in w.row_iter_mut().zip(views.omega.iter()) {
+            row *= omega.sqrt();
         }
-        if posterior.iter().any(|x| !x.is_finite()) {
-            return Err(CutupError::NonFiniteCovariance);
-        }
-        // Checked as a given matrix is. The two terms are each near `τΣ`, so at a `τ` past
-        // `1/ε` their difference is rounding, of either sign, where `Σ` should be.
-        CovarianceConfig::given(posterior)
+        // The product of three is symmetric only to rounding, so it's averaged with its
+        // transpose, and each sum below adds the same pair of numbers on either side.
+        let uncertainty = (&unresolved + unresolved.transpose()) * 0.5 + w.tr_mul(&w);
+        finite_given(&solved.cov + uncertainty)
     }
 
     /// The covariance, the prior and the views, checked and factored: what the posterior
@@ -451,6 +458,7 @@ impl BlackLitterman {
         };
         let q = DVector::from_fn(views.len(), |i, _| views[i].1);
         let volatilities = cov.diagonal().map(f64::sqrt);
+        let mut omega = DVector::zeros(views.len());
         for (i, (p, _, scale, given)) in views.iter().enumerate() {
             let spread = a[(i, i)];
             // A view whose variance follows its portfolio's can't be on a portfolio with none:
@@ -460,7 +468,8 @@ impl BlackLitterman {
             if *scale > 0.0 && spread <= DEGENERATE * unhedged {
                 return Err(CutupError::DegenerateViews);
             }
-            a[(i, i)] += scale * spread + given;
+            omega[i] = scale * spread + given;
+            a[(i, i)] += omega[i];
         }
         let factor = factor_views(a)?;
         let surprise = q - &p * &pi;
@@ -468,6 +477,8 @@ impl BlackLitterman {
             cov,
             pi,
             views: Some(SolvedViews {
+                p,
+                omega,
                 tau_sigma_pt,
                 factor,
                 surprise,
@@ -533,6 +544,15 @@ pub(crate) fn market_portfolio(
     ))
 }
 
+/// A posterior covariance as a [given one](CovarianceConfig::matrix), checked as a given
+/// matrix is, or the error if it overflowed.
+fn finite_given(posterior: DMatrix<f64>) -> Result<CovarianceConfig, CutupError> {
+    if posterior.iter().any(|x| !x.is_finite()) {
+        return Err(CutupError::NonFiniteCovariance);
+    }
+    CovarianceConfig::given(posterior)
+}
+
 /// The covariance, the prior, and the views if any are left, factored.
 struct Solved {
     cov: DMatrix<f64>,
@@ -540,8 +560,11 @@ struct Solved {
     views: Option<SolvedViews>,
 }
 
-/// The views: `τΣPᵀ`, the Cholesky factor of `τPΣPᵀ + Ω`, and `Q − Pπ`.
+/// The views: `P`, the diagonal of `Ω`, `τΣPᵀ`, the Cholesky factor of `τPΣPᵀ + Ω`, and
+/// `Q − Pπ`.
 struct SolvedViews {
+    p: DMatrix<f64>,
+    omega: DVector<f64>,
     tau_sigma_pt: DMatrix<f64>,
     factor: Cholesky<f64, Dyn>,
     surprise: DVector<f64>,
@@ -1313,53 +1336,105 @@ mod tests {
     }
 
     #[test]
-    fn a_posterior_that_rounding_leaves_indefinite_is_rejected() {
-        // A certain view on every asset leaves the posterior at Σ, as the difference of two
-        // terms near τΣ. Past τ = 1/ε that difference is rounding, of either sign, and where
-        // it left a negative variance the posterior came back as a covariance all the same,
-        // which a method then wrote as JSON it wouldn't read. Whatever comes back now is a
-        // covariance by the check a given matrix gets, and what isn't is the error.
+    fn certain_views_of_every_asset_leave_the_covariance_at_any_tau() {
+        // A certain view on every asset leaves the posterior at Σ. As Σ + τΣ less a term near
+        // τΣ, that was rounding of either sign past τ = 1/ε, and an indefinite matrix was the
+        // error for it. In the Joseph form what's left of τΣ is a square, and it's Σ still.
         let data = Returns::returns_matrix(sample()).unwrap();
-        let mut rejected = 0;
-        for exponent in 16..24 {
+        let scale = data.cov_matrix.amax();
+        for exponent in -2..24 {
             for mantissa in [1.0, 1.3, 1.7, 2.3, 3.1, 4.9, 7.7] {
-                let mut model =
-                    BlackLitterman::new([0.5, 0.3, 0.2], 2.5).tau(mantissa * 10f64.powi(exponent));
+                let tau = mantissa * 10f64.powi(exponent);
+                let mut model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5).tau(tau);
                 for asset in 0..3 {
                     model = model.view(View::absolute(asset, 0.001).variance(0.0));
                 }
-                match model.posterior_covariance(&data) {
-                    Ok(config) => {
-                        // Rounding can leave a variance of exactly 0, which is a covariance,
-                        // and an error only once a method uses it.
-                        let Ok(matrix) = data.adjusted_covariance(&config) else {
-                            continue;
-                        };
-                        let rows: Vec<Vec<f64>> = matrix
-                            .row_iter()
-                            .map(|row| row.iter().copied().collect())
-                            .collect();
-                        assert_eq!(CovarianceConfig::matrix(&rows), Ok(config));
-                    }
-                    Err(CutupError::IndefiniteCovariance { eigenvalue }) => {
-                        assert!(eigenvalue < 0.0, "{eigenvalue}");
-                        rejected += 1;
-                    }
-                    Err(error) => panic!("{error:?}"),
+                let posterior = posterior(&model, &data);
+                let error = (&posterior - &data.cov_matrix).amax() / scale;
+                // What's left is τΣ times the square of what rounding leaves of I − KP.
+                assert!(error <= 1e-28 * tau, "{tau} {error}");
+            }
+        }
+    }
+
+    /// The variance the posterior of `model` on `data` gives the portfolio `p`.
+    fn posterior_variance(model: &BlackLitterman, data: &Returns, p: &DVector<f64>) -> f64 {
+        p.dot(&(posterior(model, data) * p))
+    }
+
+    #[test]
+    fn a_view_of_one_asset_keeps_its_digits_at_any_tau() {
+        // With one view, of a portfolio with variance s, the posterior variance of that
+        // portfolio is s + τsω/(τs + ω): s for a certain view, and never more than s + ω.
+        // For a view of one asset that's one entry of the matrix, and it's right to rounding
+        // however large τ is, where the difference of two terms near τs lost a digit of it
+        // for each power of ten in τ.
+        let data = Returns::returns_matrix(factor_returns(5, 40, 7)).unwrap();
+        let s = data.cov_matrix[(1, 1)];
+        let p = DVector::from_fn(5, |i, _| if i == 1 { 1.0 } else { 0.0 });
+        for omega in [0.0, 1e-9, 1e-6, 1e-3] {
+            for exponent in [-2, 0, 4, 8, 12, 16, 20] {
+                let tau = 10f64.powi(exponent);
+                let model = BlackLitterman::new(vec![1.0; 5], 2.5)
+                    .tau(tau)
+                    .view(View::absolute(1, 0.001).variance(omega));
+                let want = s + tau * s * omega / (tau * s + omega);
+                let got = posterior_variance(&model, &data, &p);
+                assert!(
+                    (got - want).abs() <= 1e-11 * want,
+                    "{omega} {tau} {got} {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_across_assets_is_held_as_well_as_the_matrix_can() {
+        // A view of several assets resolves a direction that no one entry holds: its variance
+        // is a sum of entries that are each near τΣ, so the matrix carries it to about ε·τ of
+        // Σ, whatever computed it. At a τ of 1 or less that's to rounding.
+        let data = Returns::returns_matrix(factor_returns(5, 40, 7)).unwrap();
+        let p = DVector::from_vec(vec![0.0, 1.0, -1.0, 0.0, 0.0]);
+        let s = p.dot(&(&data.cov_matrix * &p));
+        for omega in [0.0, 1e-6] {
+            for tau in [0.01, 0.05, 1.0, 1e4, 1e8] {
+                let model = BlackLitterman::new(vec![1.0; 5], 2.5)
+                    .tau(tau)
+                    .view(View::relative(1, 2, 0.001).variance(omega));
+                let want = s + tau * s * omega / (tau * s + omega);
+                let got = posterior_variance(&model, &data, &p);
+                assert!(
+                    (got - want).abs() <= 1e-14 * (1.0 + tau) * want,
+                    "{omega} {tau} {got} {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_posterior_is_a_covariance_at_any_tau() {
+        // Whatever the views and however large τ, what comes back passes the check a given
+        // matrix gets: it's a sum of squares, so rounding leaves nothing below 0 beyond what
+        // that check allows.
+        let data = Returns::returns_matrix(factor_returns(5, 40, 7)).unwrap();
+        for exponent in (-2..=24).step_by(2) {
+            for mantissa in [1.0, 2.3, 7.7] {
+                let tau = mantissa * 10f64.powi(exponent);
+                let base = BlackLitterman::new(vec![1.0; 5], 2.5).tau(tau);
+                for model in [
+                    base.clone().view(View::relative(1, 2, 0.001).variance(0.0)),
+                    base.clone()
+                        .view(View::relative(1, 2, 0.001))
+                        .view(View::portfolio([0.5, 0.5, -1.0, 0.0, 0.0], 0.002).variance(1e-7)),
+                    base.clone()
+                        .view(View::absolute(0, 0.001).variance(0.0))
+                        .view(View::relative(3, 4, 0.001).confidence(0.9)),
+                ] {
+                    let posterior = model.posterior_covariance(&data);
+                    assert!(posterior.is_ok(), "{tau} {posterior:?}");
                 }
             }
         }
-        assert!(rejected >= 10, "{rejected}");
-        // At a τ anyone would set, the same views leave Σ to rounding.
-        let mut model = BlackLitterman::new([0.5, 0.3, 0.2], 2.5);
-        for asset in 0..3 {
-            model = model.view(View::absolute(asset, 0.001).variance(0.0));
-        }
-        let posterior = posterior(&model, &data);
-        assert!(
-            (&posterior - &data.cov_matrix).amax() < 1e-18,
-            "{posterior}"
-        );
     }
 
     #[test]
