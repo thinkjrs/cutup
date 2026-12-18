@@ -15,6 +15,17 @@ All notable changes to this project are documented here. The format follows
   zero for `MaxDiversification`, whose ratio is the same at any multiple of the weights. The
   prices are mapped from the scaled problem's multipliers and checked against the ratio's
   slope as each floor, or the budget, moves. No weights change.
+- **A Black-Litterman posterior covariance in the Joseph form.**
+  `BlackLitterman::posterior_covariance` computes `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for
+  `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`, the same matrix as a sum of positive semidefinite terms. It was
+  `Σ + τΣ` less a term near `τΣ` where the views are certain, which lost a digit for each
+  power of ten in `τ` and past a `τ` of `1e15` or so was `CutupError::IndefiniteCovariance`.
+  A view of one asset now keeps every digit of that asset's variance at any `τ`, and those
+  posteriors are no longer errors. A view across assets, a relative one or a portfolio, is
+  as accurate as before: its direction's variance is a sum of entries near `τΣ`, which the
+  matrix holds to about `ε·τ` of `Σ` however it's computed. Every posterior covariance with
+  a view moves in its last digits, and so do weights computed from one. With no views it's
+  `(1 + τ)Σ` as before, bit for bit.
 - The test dependencies, the campaign app and the fuzz targets move `serde`, `serde_core` and
   `serde_derive` off their yanked 1.0.229, to 1.0.230. The crate's own requirement, `1.0.219`,
   doesn't change. CI checks the docs snippets' lock file for advisories and sources, as it
