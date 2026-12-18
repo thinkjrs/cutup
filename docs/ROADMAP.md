@@ -708,7 +708,7 @@ As built:
   - the variance and the ratio a report states, summed in doubled precision (#140, #142), and
     no too-few-periods warning for a given covariance (#141);
   - a Black-Litterman posterior covariance that rounding leaves indefinite is an error (#150).
-    The release's first fuzz campaign found it, in 1.0.5 too. The Joseph form is 1.1.1's.
+    The release's first fuzz campaign found it, in 1.0.5 too.
 - **The release's checks:**
   - the public API against 1.0.5: 144 items added with every feature and 116 with none, and
     none removed or changed;
@@ -757,12 +757,6 @@ Tasks:
   equal risk shares only for uncorrelated assets, which the site's page corrected. And a docs
   URL answers with HTML or Markdown by `Accept` without saying `Vary: Accept` on the HTML:
   checked on Vercel, and set if a cache in front could serve the wrong one.
-- **A posterior covariance that keeps its digits (S).** `BlackLitterman::posterior_covariance`
-  in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: positive
-  semidefinite by construction and accurate at any `τ`, where 1.1.0's difference of two terms
-  near `τΣ` loses a digit for each power of ten in `τ` and is an error once rounding leaves
-  it indefinite. Every posterior covariance moves in its last digits, so the golden corpus's
-  Black-Litterman files are regenerated on each target.
 - **A site a program can read (S).** The docs are for a language model as much as a person.
   `/llms.txt` opens with a summary and where everything is, and its link to the introduction,
   a 404 on Vercel, answers. `/robots.txt` and `/sitemap.xml` exist, the sitemap from the
