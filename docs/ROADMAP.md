@@ -759,7 +759,9 @@ Tasks:
   checked on Vercel, and set if a cache in front could serve the wrong one.
 - **A posterior covariance that keeps its digits (S).** `BlackLitterman::posterior_covariance`
   in the Joseph form, `Σ + (I − KP)τΣ(I − KP)ᵀ + KΩKᵀ` for `K = τΣPᵀ(τPΣPᵀ + Ω)⁻¹`: positive
-  semidefinite by construction and accurate at any `τ`, where 1.1.0's difference of two terms
+  semidefinite by construction, and accurate at any `τ` for a view of one asset. A view
+  across assets stays where it was, since the matrix itself holds its direction's variance
+  only to `ε·τ` of `Σ`. 1.1.0's difference of two terms
   near `τΣ` loses a digit for each power of ten in `τ` and is an error once rounding leaves
   it indefinite. Every posterior covariance moves in its last digits, so the golden corpus's
   Black-Litterman files are regenerated on each target.
