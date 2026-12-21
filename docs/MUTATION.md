@@ -57,12 +57,12 @@ GitHub runs scheduled workflows from `main` only.
 
 Full runs, on the code as it was at each:
 
-| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 | 1.0.4 | 1.0.5 | 1.1.0 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 | 3,244 | 3,276 | 3,796 |
-| Timed out | 19 | 34 | 37 | 37 | 37 | 37 | 37 | 37 | 43 |
-| Missed | 187 | 142 | 49 | 42 | 41 | 41 | 41 | 41 | 41 |
-| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 | 944 | 920 | 1,080 |
+| Outcome | 0.3.2 | 0.3.12 | 0.3.13 | 1.0.1 | 1.0.2 | 1.0.3 | 1.0.4 | 1.0.5 | 1.1.0 | 1.1.1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Caught | 1,389 | 2,889 | 3,173 | 3,187 | 3,205 | 3,205 | 3,244 | 3,276 | 3,796 | 3,805 |
+| Timed out | 19 | 34 | 37 | 37 | 37 | 37 | 37 | 37 | 43 | 49 |
+| Missed | 187 | 142 | 49 | 42 | 41 | 41 | 41 | 41 | 41 | 41 |
+| Unviable: doesn't compile | 563 | 1,995 | 923 | 924 | 924 | 924 | 944 | 920 | 1,080 | 1,080 |
 
 - **0.3.2** was the first, after the tests added with this setup. Before them
   it had 104 missed and 209 timed out, most of which were slow tests on a busy
@@ -102,10 +102,15 @@ Full runs, on the code as it was at each:
   526 more viable mutants, and none is missed. Six more time out: eleven
   new ones, most of them in the simplex method's pivots and its factors'
   transposed solve, less five of 1.0.5's that a test now catches first.
+- **1.1.1** prices what binds in the two ratio methods' reports, and the same
+  41 survive, matched by file, function and replacement. That and the report
+  that's inexact where its objective isn't a number bring 15 more viable
+  mutants, all caught. Six more time out, five in the clustering and one in
+  the simplex method's pivots: 1.1.0's run caught each, and none is new code.
 
 ## Known survivors
 
-41 of the 3,880 viable mutants survive, so 98.9% are caught. None of them can
+41 of the 3,895 viable mutants survive, so 98.9% are caught. None of them can
 change a result, and each is one of these kinds:
 
 - **An exact boundary: 20.** `<` for `<=`, or `>` for `>=`, where the two
