@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-21
+
+Reports checked, and the docs filled in. The two ratio methods' reports price what binds, as
+the others' do, and a report no longer calls an objective that isn't a number optimal. The
+fuzzer checks every report, and a report's cost is measured. The examples grow from nine to
+fourteen and each checks what it prints, and the site gets a page for every method,
+estimator and example. No weights change, and the public API is 1.1.0's.
+
 ### Changed
 
 - **`MaxSharpe` and `MaxDiversification` reports price what binds.** Their `binding()` was
@@ -15,6 +23,34 @@ All notable changes to this project are documented here. The format follows
   zero for `MaxDiversification`, whose ratio is the same at any multiple of the weights. The
   prices are mapped from the scaled problem's multipliers and checked against the ratio's
   slope as each floor, or the budget, moves. No weights change.
+- **The examples check what they print, and there are five more.** Each of the nine programs
+  in `examples/` goes further than a call and a table: `compare` shows each method's
+  volatility, `groups` what its limits cost in risk, `tail_risk` the mean and the CVaR at 99%,
+  `rolling` the shocked asset's volatility and the turnover per window, and each asserts what
+  its output is there to show. Five new ones cover what had none: `estimators`, `frontier`,
+  `target_volatility`, `labels`, and `json` behind the `serde` feature. CI runs all fourteen.
+- **The docs site, at [cutup.thinkjrs.dev](https://cutup.thinkjrs.dev),** which the crate's
+  `homepage` and the README now name.
+  - **Every method, estimator and guide has a page written for it:** what it's for, each
+    option with its default, the errors it returns, a worked case with its numbers, and what
+    it's verified against. 1.1.0's pages were the README's sections as they stood.
+  - **Each example has a page** with its code, read from `examples/` as the site builds, a
+    walk through it and its output.
+  - **The changelog, the roadmap and the policies are pages,** from the repository's own
+    files.
+  - **For a program:** `/llms.txt` with a summary and a link to each page's Markdown,
+    `/llms-full.txt`, `/robots.txt` and a sitemap, and each page as Markdown at its URL with
+    `.md` added or to a request with `Accept: text/markdown`.
+  - **Visitors can turn the site's analytics off.**
+- **Rustdoc, corrected where writing the site's pages found it wrong or short:** the methods'
+  lists of errors are complete, `RiskParity`'s says inverse volatility gives equal risk
+  contributions when every pair of assets is equally correlated too, not only when they're
+  uncorrelated, and four claims are qualified. No behaviour changes.
+- **A report's cost is measured.** `docs/BENCHMARKS.md` has what `.report()` adds to
+  `.weights()` for each benchmarked method, and `allocate` is as fast as 1.0.5's.
+- **The fuzzer checks reports.** The `allocate` target checks every report it gets: residuals
+  within the tolerance its status claims, shadow prices that are numbers, and every binding
+  constraint named. It found the fix below.
 - The test dependencies, the campaign app and the fuzz targets move `serde`, `serde_core` and
   `serde_derive` off their yanked 1.0.229, to 1.0.230. The crate's own requirement, `1.0.219`,
   doesn't change. CI checks the docs snippets' lock file for advisories and sources, as it
@@ -1655,7 +1691,8 @@ let first = weights[0];
 
 Initial releases. See the [tags](https://github.com/thinkjrs/cutup/tags).
 
-[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.1.0...HEAD
+[Unreleased]: https://github.com/thinkjrs/cutup/compare/1.1.1...HEAD
+[1.1.1]: https://github.com/thinkjrs/cutup/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/thinkjrs/cutup/compare/1.0.5...1.1.0
 [1.0.5]: https://github.com/thinkjrs/cutup/compare/1.0.4...1.0.5
 [1.0.4]: https://github.com/thinkjrs/cutup/compare/1.0.3...1.0.4
