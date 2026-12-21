@@ -1,6 +1,6 @@
 # cutup roadmap: 1.0 to 2.0
 
-Status: agreed · Last updated: 2026-12-10 · Current release: 1.1.0
+Status: agreed · Last updated: 2026-12-21 · Current release: 1.1.1
 
 This plans cutup from 1.0.0 to 2.0.0. It has three goals, in the order adoption needs them:
 
@@ -764,6 +764,43 @@ Tasks:
   roadmap and the changelog out, which were nearly a third of it. CI asks the built site for
   each of these as a reader would.
 - **Release.**
+
+As built:
+
+- **Reports in the fuzz targets (#154):** the `allocate` target checks every report it gets.
+  It found a report that said `Status::Optimal` of an objective that was NaN, which is now
+  `Status::Inexact` (#153).
+- **A report's cost (#155):** `allocate` is no slower than 1.0.5's, so nothing came off the
+  default path. A report is within 3% of the weights alone from 100 assets for min variance,
+  mean-variance and the linear programs, and more where a solve takes microseconds.
+  `docs/BENCHMARKS.md` has each.
+- **The ratios' shadow prices (#156, #157):** the budget and, long-only, each asset at its
+  floor of 0. 157 prices on 31 cases, each against the slope of the Python reference's
+  optimum.
+- **The site (#158 to #162, #168):** 47 pages, from 27. Every method, estimator and guide has
+  a page written for it, each example a page with its code read from `examples/`, and the
+  changelog, this roadmap and the policies are pages from the repository's own files. It's
+  at `cutup.thinkjrs.dev`, which the crate's `homepage` and the README name.
+  - Past the plan: the production site loads Google Tag Manager (#163), and a visitor can turn
+    its analytics off (#167).
+- **The examples (#165, #166):** the nine check what they print, and five more make
+  fourteen: `estimators`, `frontier`, `target_volatility`, `labels` and `json`.
+- **The lockfiles (#169):** `serde`, `serde_core` and `serde_derive` at 1.0.230 in all four,
+  and a cargo-deny job for the snippets' lockfile.
+- **What 1.1.0's reviews left (#164, #170):** `RiskParity`'s rustdoc, and the README and
+  rustdoc wherever else the site's pages found them wrong. `Vary: Accept` isn't set: Next.js
+  sets a page's `Vary` itself and drops any other, and both answers must be revalidated on
+  every request, so no cache serves one for the other. `proxy.ts` says so.
+- **A site a program can read (#170):** as planned, with `yarn check:machine` asking the
+  built site, or a deployment, for each file.
+- **The release's checks:**
+  - the public API against 1.1.0: no change, with every feature or with none;
+  - the golden corpus on macOS, wasm and Linux: no change;
+  - the properties three times at 50,000 cases: all 59 pass each time;
+  - mutation: the same 41 missed, of 3,895 viable, as 1.1.0, and the 15 new viable mutants
+    all caught;
+  - fuzzing: four targets for 30 minutes each, 33.7 million inputs between them, and no
+    crash.
 
 ### 1.1.2: one path for reports
 
