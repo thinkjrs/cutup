@@ -14,6 +14,24 @@ A line is a case's name, then `ok` and the bits of each number it returned in he
 the error, or `text` and some text, such as the labels a labeled result carries. An `ok` with no
 numbers is a `None`.
 
+## Reports
+
+Each method's case has its report too, from `data.run(&method).report()`, on two lines:
+
+```text
+two_asset/min_variance/capped/report text Optimal Variance [budget, 1's cap] []
+two_asset/min_variance/capped/report/numbers ok 3ef285253715fe37 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f0ed30b30784f22 3f0481d49fa3dc31
+```
+
+- **`report`** is what it says in words: its status, what it optimized, or `-` for a method
+  that optimizes nothing, the constraints that bind, in the report's order, and its warnings.
+- **`report/numbers`** is the objective's value, the four residuals, primal, stationarity,
+  dual and complementarity, and each binding constraint's shadow price in that order. What a
+  report doesn't have is left out: a rule's line is a bare `ok`.
+
+A run that fails is the `report` line alone, with its error. The solvers' steps aren't
+recorded, since a refactor may take another number of them to the same result.
+
 The reference tests check results against other implementations, to a tolerance. This checks
 that results don't move at all, which is what a refactor needs: the 1.1 releases in
 `docs/ROADMAP.md` move the solvers, measures and constraints into new modules, and mustn't
