@@ -1,8 +1,9 @@
 //! [`Report`]: the weights of a run with what the run can say about them, from
 //! [`Returns::run`].
 
+use crate::certificate::{self, Called, Certified};
 use crate::solver::Steps;
-use crate::{Allocation, Constraint, CutupError, Returns, Weights};
+use crate::{Allocation, Constraint, CovarianceConfig, CutupError, Returns, WeightBounds, Weights};
 use std::fmt;
 use std::marker::PhantomData;
 
@@ -177,17 +178,100 @@ struct Converged {
 
 /// What a method that solves a program leaves for its report, beside the weights.
 #[derive(Debug)]
-pub(crate) struct Certificate {
+struct Certificate {
     /// What the method optimized, with its value at the weights.
-    pub(crate) objective: Objective,
+    objective: Objective,
     /// The steps of every program the method solved.
-    pub(crate) steps: Steps,
+    steps: Steps,
     /// The residuals of the program's optimality conditions at the weights.
-    pub(crate) kkt: Kkt,
+    kkt: Kkt,
     /// The constraints that bind at the weights, each with its shadow price.
-    pub(crate) binding: Vec<Binding>,
+    binding: Vec<Binding>,
     /// What the caller should know about the data or the solution.
-    pub(crate) warnings: Vec<Warning>,
+    warnings: Vec<Warning>,
+}
+
+/// A method's report as its solve fills it, and the one way a method of this crate that
+/// solves something makes its [`Solution`].
+///
+/// A solve starts one on its data, counts every program's steps in [`Reporting::steps`], and
+/// ends it in [`Reporting::optimum`], with what certifies its weights, or in
+/// [`Reporting::converged`]. What the report warns of, and whether its weights are optimal
+/// or inexact, are decided here, for every method alike.
+#[derive(Debug)]
+pub(crate) struct Reporting<'a> {
+    data: &'a Returns,
+    /// The covariance the method leans on, if it leans on one.
+    covariance: Option<&'a CovarianceConfig>,
+    steps: Steps,
+}
+
+impl<'a> Reporting<'a> {
+    /// A report on a method's run on `data`, with no steps taken yet.
+    pub(crate) fn new(data: &'a Returns) -> Self {
+        Reporting {
+            data,
+            covariance: None,
+            steps: Steps::default(),
+        }
+    }
+
+    /// For a method that leans on `covariance`: its report warns of what
+    /// [`certificate::warnings`] finds in the data and the weights. A method that leans on
+    /// none warns of nothing.
+    pub(crate) fn leaning_on(mut self, covariance: &'a CovarianceConfig) -> Self {
+        self.covariance = Some(covariance);
+        self
+    }
+
+    /// The steps of every program the method solves, for its solvers to count in.
+    pub(crate) fn steps(&mut self) -> &mut Steps {
+        &mut self.steps
+    }
+
+    /// What the constraints of a problem within `bounds` are called on the data. It finds
+    /// whatever is wrong with the bounds, so it's for after the solve, which finds that
+    /// first.
+    pub(crate) fn called(&self, bounds: Option<&WeightBounds>) -> Result<Called<'a>, CutupError> {
+        Called::new(self.data.labels(), bounds)
+    }
+
+    /// `weights` as the optimum of a program, with its `objective` there and what
+    /// `certified` them: optimal or inexact, as [`Solution::certified`] finds.
+    pub(crate) fn optimum(
+        self,
+        weights: Weights,
+        objective: Objective,
+        certified: Certified,
+    ) -> Solution {
+        let Certified {
+            kkt,
+            binding,
+            several,
+        } = certified;
+        let certificate = Certificate {
+            objective,
+            steps: self.steps,
+            kkt,
+            binding,
+            warnings: self.warnings(several),
+        };
+        Solution::certified(weights, certificate)
+    }
+
+    /// `weights` an iteration converged to, with the `residual` it stopped at.
+    pub(crate) fn converged(self, weights: Weights, residual: f64) -> Solution {
+        let warnings = self.warnings(false);
+        Solution::converged(weights, self.steps, residual, warnings)
+    }
+
+    /// What the report warns of, at weights that are one of `several` or aren't.
+    fn warnings(&self, several: bool) -> Vec<Warning> {
+        match self.covariance {
+            Some(covariance) => certificate::warnings(self.data, covariance, several),
+            None => Vec::new(),
+        }
+    }
 }
 
 impl Solution {
@@ -244,7 +328,7 @@ impl Solution {
     /// At weights past about `1e150` an objective's terms overflow, and two that do cancel to
     /// NaN, though the residuals, which are relative, can still be within the policy. An
     /// optimum that can't say what it reached isn't certified.
-    pub(crate) fn certified(weights: Weights, certificate: Certificate) -> Self {
+    fn certified(weights: Weights, certificate: Certificate) -> Self {
         let unstated = certificate.objective.value().is_nan()
             || certificate
                 .binding
@@ -263,12 +347,7 @@ impl Solution {
     }
 
     /// `weights` an iteration converged to, in `steps`, with the `residual` it stopped at.
-    pub(crate) fn converged(
-        weights: Weights,
-        steps: Steps,
-        residual: f64,
-        warnings: Vec<Warning>,
-    ) -> Self {
+    fn converged(weights: Weights, steps: Steps, residual: f64, warnings: Vec<Warning>) -> Self {
         Solution {
             weights,
             status: Status::Converged,

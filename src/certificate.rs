@@ -34,7 +34,7 @@ use crate::kkt::{self, Held, Standing};
 use crate::problem::{Multipliers, Origin, Problem};
 use crate::report::{Binding, Kkt, Warning};
 use crate::solver::active_set;
-use crate::{Constraint, CovarianceConfig, Returns, Side};
+use crate::{Constraint, CovarianceConfig, CutupError, Returns, Side, WeightBounds};
 use nalgebra::{DMatrix, DVector};
 
 /// A problem a method solved for its weights, with what the solver ended with.
@@ -57,6 +57,37 @@ pub(crate) struct Named<'a> {
     pub(crate) labels: &'a [String],
     /// The bounds' own names, for a problem within bounds.
     pub(crate) bounds: Option<&'a Names>,
+}
+
+/// What a problem's constraints are called, held for as long as a solve is certified by
+/// them: [`Named`] borrows from it.
+#[derive(Debug)]
+pub(crate) struct Called<'a> {
+    labels: &'a [String],
+    bounds: Option<Names>,
+}
+
+impl<'a> Called<'a> {
+    /// What the constraints of a problem over the assets `labels`, within `bounds` if it
+    /// has any, are called, or what's wrong with the bounds there.
+    pub(crate) fn new(
+        labels: &'a [String],
+        bounds: Option<&WeightBounds>,
+    ) -> Result<Self, CutupError> {
+        let bounds = match bounds {
+            Some(bounds) => Some(bounds.names(labels)?),
+            None => None,
+        };
+        Ok(Called { labels, bounds })
+    }
+
+    /// The names, to certify a solve by.
+    pub(crate) fn named(&self) -> Named<'_> {
+        Named {
+            labels: self.labels,
+            bounds: self.bounds.as_ref(),
+        }
+    }
 }
 
 /// What a solve's certificate comes to.

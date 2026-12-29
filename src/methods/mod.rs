@@ -21,13 +21,13 @@ pub use mean_variance::{FrontierPoint, MeanVariance};
 pub use min_variance::MinVariance;
 pub use risk_parity::RiskParity;
 
-use crate::certificate::{self, Named, Solve, certify};
+use crate::certificate::{Certified, Named, Solve, certify};
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
-use crate::report::{Binding, Certificate, Objective};
+use crate::report::{Binding, Objective};
 use crate::solver::{Steps, active_set};
-use crate::{Constraint, CovarianceConfig, CutupError, Returns};
+use crate::{Constraint, CutupError, Returns};
 use nalgebra::{DMatrix, DVector};
 
 /// Splits a covariance into the correlation matrix `C` and the volatilities `σ`, with
@@ -242,14 +242,12 @@ impl Ratio {
     /// Both are in the reported ratio's units, `unit` times those of the `a` it was solved
     /// with, and `rate` is in the returns' own. The `covariance` is the method's, for what
     /// the report warns of.
-    pub(crate) fn certificate(
+    pub(crate) fn certified(
         &self,
         data: &Returns,
-        covariance: &CovarianceConfig,
-        steps: Steps,
         (objective, unit): (fn(f64) -> Objective, f64),
         rate: f64,
-    ) -> Certificate {
+    ) -> (Objective, Certified) {
         let named = Named {
             labels: data.labels(),
             bounds: None,
@@ -290,13 +288,12 @@ impl Ratio {
         let binding = std::iter::once(Binding::new(Constraint::Budget, budget))
             .chain(floors)
             .collect();
-        Certificate {
-            objective: objective(reported),
-            steps,
+        let certified = Certified {
             kkt: certified.kkt,
             binding,
-            warnings: certificate::warnings(data, covariance, certified.several),
-        }
+            several: certified.several,
+        };
+        (objective(reported), certified)
     }
 }
 
@@ -440,10 +437,7 @@ mod tests {
             };
             let data = Returns::new(&[[0.0; 2]; 3]).unwrap();
             let unit = (Objective::SharpeRatio as fn(f64) -> Objective, 3.0);
-            let covariance = CovarianceConfig::default();
-            ratio
-                .certificate(&data, &covariance, Steps::default(), unit, 0.0)
-                .objective
+            ratio.certified(&data, unit, 0.0).0
         };
         // Weights of 1 and 3 reach 4 over the root of 10, in units of 3.
         let own = Objective::SharpeRatio(3.0 * 4.0 / 10f64.sqrt());
@@ -463,10 +457,7 @@ mod tests {
     fn priced_at(ratio: &Ratio, unit: f64, rate: f64) -> Vec<Binding> {
         let data = Returns::new(&vec![vec![0.0; ratio.weights.len()]; 3]).unwrap();
         let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
-        let covariance = CovarianceConfig::default();
-        ratio
-            .certificate(&data, &covariance, Steps::default(), reported, rate)
-            .binding
+        ratio.certified(&data, reported, rate).1.binding
     }
 
     #[test]

@@ -1,11 +1,10 @@
 //! The portfolio with the lowest mean absolute deviation, or the lowest mean shortfall below a
 //! threshold.
 
-use crate::certificate::Named;
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::deviation::most;
 use crate::measures::{self, Scenarios};
-use crate::report::{Certificate, Objective};
+use crate::report::{Objective, Reporting};
 use crate::solver::Steps;
 use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
 use nalgebra::DVector;
@@ -210,16 +209,12 @@ impl Allocation for MinMad {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let (portfolios, form, unit) = self.program(data, &mut steps)?;
-        let solved = portfolios.solved(&form, unit, &mut steps)?;
-        let labels = data.labels();
+        let mut reporting = Reporting::new(data);
+        let (portfolios, form, unit) = self.program(data, reporting.steps())?;
+        let solved = portfolios.solved(&form, unit, reporting.steps())?;
         // After the solve, which finds whatever is wrong with the bounds first.
-        let names = self.bounds.names(labels)?;
-        let named = Named {
-            labels,
-            bounds: Some(&names),
-        };
+        let called = reporting.called(Some(&self.bounds))?;
+        let named = called.named();
         // The worst case at the weights is the periods' deviations summed, or their
         // shortfalls: as many times the MAD, or the mean shortfall, as there are periods, on
         // the scaled returns. So what's reported is that much less of the program's
@@ -237,14 +232,7 @@ impl Allocation for MinMad {
             None => data.mad(&weights)?,
             Some(threshold) => data.downside_mad(&weights, threshold)?,
         };
-        let certificate = Certificate {
-            objective: Objective::Mad(objective),
-            steps,
-            warnings: Vec::new(),
-            kkt: certified.kkt,
-            binding: certified.binding,
-        };
-        Ok(Solution::certified(weights, certificate))
+        Ok(reporting.optimum(weights, Objective::Mad(objective), certified))
     }
 }
 

@@ -5,7 +5,7 @@ use crate::certificate::Solve;
 use crate::eigen::SymmetricEigen;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin};
-use crate::report::Objective;
+use crate::report::{Objective, Reporting};
 use crate::solver::Steps;
 use crate::solver::active_set::norm;
 use crate::stats::{binary_exponent, pow2_scaled};
@@ -253,15 +253,11 @@ impl Allocation for MaxSharpe {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let (ratio, unit) = self.tangency(data, &mut steps)?;
+        let mut reporting = Reporting::new(data).leaning_on(&self.covariance);
+        let (ratio, unit) = self.tangency(data, reporting.steps())?;
         let reported = (Objective::SharpeRatio as fn(f64) -> Objective, unit);
-        let rate = self.risk_free_rate;
-        let certificate = ratio.certificate(data, &self.covariance, steps, reported, rate);
-        Ok(Solution::certified(
-            data.weights(ratio.weights),
-            certificate,
-        ))
+        let (objective, certified) = ratio.certified(data, reported, self.risk_free_rate);
+        Ok(reporting.optimum(data.weights(ratio.weights), objective, certified))
     }
 }
 

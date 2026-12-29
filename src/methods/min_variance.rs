@@ -1,13 +1,13 @@
 //! [`MinVariance`]: the minimum variance portfolio.
 
 use super::long_only_weights;
-use crate::certificate::{self, Named, Solve, certify};
+use crate::certificate::{Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::feasible_start;
 use crate::constraints::trading::{self, Rebalanced, Trading};
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Problem};
-use crate::report::{Certificate, Objective};
+use crate::report::{Objective, Reporting};
 use crate::solver::{Steps, active_set};
 use crate::{
     Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, WeightBounds,
@@ -272,26 +272,20 @@ impl Allocation for MinVariance {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let labels = data.labels();
-        // After the solve, which finds whatever is wrong with the bounds first.
-        let names = || match &self.bounds {
-            Some(bounds) => bounds.names(labels).map(Some),
-            None => Ok(None),
-        };
+        let mut reporting = Reporting::new(data).leaning_on(&self.covariance);
+        let bounds = self.bounds.as_ref();
         // The problem minimizes half the variance, with half of any turnover penalty, so the
-        // objective reported is twice its own, and each price twice its multiplier.
+        // objective reported is twice its own, and each price twice its multiplier. The
+        // names come after the solve, which finds whatever is wrong with the bounds first.
         let (weights, variance, certified) = if self.trading.first_setting().is_some() {
-            let rebalanced = self.rebalanced(data, &mut steps)?;
-            let (weights, names) = (rebalanced.weights.clone(), names()?);
-            let bounds = names.as_ref();
-            let (variance, certified) = rebalanced.certify(Named { labels, bounds }, 2.0);
+            let rebalanced = self.rebalanced(data, reporting.steps())?;
+            let (weights, called) = (rebalanced.weights.clone(), reporting.called(bounds)?);
+            let (variance, certified) = rebalanced.certify(called.named(), 2.0);
             (weights, variance, certified)
         } else {
-            let solve = self.solved(data, &mut steps)?;
-            let names = names()?;
-            let bounds = names.as_ref();
-            let certified = certify(&solve, Named { labels, bounds }, 2.0);
+            let solve = self.solved(data, reporting.steps())?;
+            let called = reporting.called(bounds)?;
+            let certified = certify(&solve, called.named(), 2.0);
             // Without trading terms the objective is the variance alone, which a hedge's
             // terms cancel in: summed in doubled precision.
             let covariance = solve.problem.objective.quadratic.as_ref();
@@ -300,14 +294,8 @@ impl Allocation for MinVariance {
             let weights = solve.weights.iter().copied().collect();
             (weights, variance, certified)
         };
-        let certificate = Certificate {
-            objective: Objective::variance(variance),
-            steps,
-            warnings: certificate::warnings(data, &self.covariance, certified.several),
-            kkt: certified.kkt,
-            binding: certified.binding,
-        };
-        Ok(Solution::certified(data.weights(weights), certificate))
+        let objective = Objective::variance(variance);
+        Ok(reporting.optimum(data.weights(weights), objective, certified))
     }
 }
 

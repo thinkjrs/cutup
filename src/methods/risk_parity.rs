@@ -1,8 +1,8 @@
 //! [`RiskParity`]: equal or budgeted risk contributions.
 
 use super::{correlation, in_null_space};
-use crate::certificate;
 use crate::problem::{Constraints, Objective, Problem};
+use crate::report::Reporting;
 use crate::solver::{Steps, newton};
 use crate::{
     Allocation, Context, CovarianceConfig, CutupError, PerAsset, Returns, Solution, Weights, asset,
@@ -164,18 +164,12 @@ impl Allocation for RiskParity {
         // A run has no options for a method to read yet.
         let _ = context;
         let budgets = data.resolve("risk_budgets", self.risk_budgets.as_ref())?;
-        let mut steps = Steps::default();
+        let mut reporting = Reporting::new(data).leaning_on(&self.covariance);
         let (weights, decrement) =
-            data.risk_parity(budgets.as_ref(), &self.covariance, &mut steps)?;
+            data.risk_parity(budgets.as_ref(), &self.covariance, reporting.steps())?;
         // The decrement bounds the square of how far a step would still move each weight,
         // relative to it: its root is that distance.
-        let warnings = certificate::warnings(data, &self.covariance, false);
-        Ok(Solution::converged(
-            weights,
-            steps,
-            decrement.sqrt(),
-            warnings,
-        ))
+        Ok(reporting.converged(weights, decrement.sqrt()))
     }
 }
 

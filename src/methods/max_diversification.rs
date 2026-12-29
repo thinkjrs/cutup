@@ -1,7 +1,7 @@
 //! [`MaxDiversification`]: the maximum diversification portfolio.
 
 use super::{Ratio, long_only_max_ratio};
-use crate::report::Objective;
+use crate::report::{Objective, Reporting};
 use crate::solver::Steps;
 use crate::{Allocation, Context, CovarianceConfig, CutupError, Returns, Solution, Weights};
 
@@ -96,18 +96,15 @@ impl Allocation for MaxDiversification {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let (ratio, highest) = data.max_diversification(&self.covariance, &mut steps)?;
+        let mut reporting = Reporting::new(data).leaning_on(&self.covariance);
+        let (ratio, highest) = data.max_diversification(&self.covariance, reporting.steps())?;
         let reported = (
             Objective::DiversificationRatio as fn(f64) -> Objective,
             highest,
         );
         // The weighted volatilities have no rate taken off them.
-        let certificate = ratio.certificate(data, &self.covariance, steps, reported, 0.0);
-        Ok(Solution::certified(
-            data.weights(ratio.weights),
-            certificate,
-        ))
+        let (objective, certified) = ratio.certified(data, reported, 0.0);
+        Ok(reporting.optimum(data.weights(ratio.weights), objective, certified))
     }
 }
 

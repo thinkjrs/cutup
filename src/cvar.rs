@@ -1,10 +1,9 @@
 //! Conditional value at risk: measuring it, and the long-only portfolio that minimizes it.
 
-use crate::certificate::Named;
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::tail::{tail_loss, tail_weight};
 use crate::measures::{self, Scenarios};
-use crate::report::{Certificate, Objective};
+use crate::report::{Objective, Reporting};
 use crate::solver::Steps;
 use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
 use nalgebra::DVector;
@@ -214,16 +213,12 @@ impl Allocation for MinCvar {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let (portfolios, form, unit) = self.program(data, &mut steps)?;
-        let solved = portfolios.solved(&form, unit, &mut steps)?;
-        let labels = data.labels();
+        let mut reporting = Reporting::new(data);
+        let (portfolios, form, unit) = self.program(data, reporting.steps())?;
+        let solved = portfolios.solved(&form, unit, reporting.steps())?;
         // After the solve, which finds whatever is wrong with the bounds first.
-        let names = self.bounds.names(labels)?;
-        let named = Named {
-            labels,
-            bounds: Some(&names),
-        };
+        let called = reporting.called(Some(&self.bounds))?;
+        let named = called.named();
         // The worst case at the weights is their CVaR on the scaled returns, whose losses
         // the scenarios are. The program minimizes that, so what's reported is one `unit`th
         // of its objective, and each price that much of its multiplier.
@@ -238,14 +233,8 @@ impl Allocation for MinCvar {
         let worst = (value, size);
         let certified = portfolios.certify(&form, &solved, worst, (unit, 1.0 / unit), named);
         let weights = data.weights(solved.weights);
-        let certificate = Certificate {
-            objective: Objective::Cvar(data.cvar(&weights, self.confidence)?),
-            steps,
-            warnings: Vec::new(),
-            kkt: certified.kkt,
-            binding: certified.binding,
-        };
-        Ok(Solution::certified(weights, certificate))
+        let objective = Objective::Cvar(data.cvar(&weights, self.confidence)?);
+        Ok(reporting.optimum(weights, objective, certified))
     }
 }
 

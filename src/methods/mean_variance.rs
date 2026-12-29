@@ -2,14 +2,14 @@
 
 use super::min_variance::{bounded_min_variance, min_variance};
 use super::{budget_rounding, correlation, in_null_space, long_only_weights, within_bounds};
-use crate::certificate::{self, Certified, Named, Solve, certify};
+use crate::certificate::{Certified, Named, Solve, certify};
 use crate::constraints;
 use crate::constraints::feasibility::{AtEnd, ReturnRange, feasible_start};
 use crate::constraints::trading::{self, Costs, Rebalanced, Trading};
 use crate::kkt;
 use crate::measures::variance;
 use crate::problem::{Constraints, Equalities, Multipliers, Origin, Problem};
-use crate::report::{Binding, Certificate, Kkt, Objective as Reported};
+use crate::report::{Binding, Kkt, Objective as Reported, Reporting};
 use crate::solver::{Steps, active_set};
 use crate::stats::{binary_exponent, pow2_scaled};
 use crate::{
@@ -539,17 +539,10 @@ impl Allocation for MeanVariance {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let ended = self.ended(data, &mut steps)?;
-        let labels = data.labels();
-        let names = match &self.bounds {
-            Some(bounds) => Some(bounds.names(labels)?),
-            None => None,
-        };
-        let named = Named {
-            labels,
-            bounds: names.as_ref(),
-        };
+        let mut reporting = Reporting::new(data).leaning_on(&self.covariance);
+        let ended = self.ended(data, reporting.steps())?;
+        let called = reporting.called(self.bounds.as_ref())?;
+        let named = called.named();
         // Each of these is the weights, the objective's value and the certificate, for an
         // objective `scale` times its problem's. Each price is that many of its multiplier,
         // with that sign for an equality's: what a unit more of its target adds to the
@@ -586,14 +579,7 @@ impl Allocation for MeanVariance {
             Solved::Volatility(ended) => (ended.certify(named), Reported::ExpectedReturn),
         };
         let (weights, value, certified) = certified;
-        let certificate = Certificate {
-            objective: objective(value),
-            steps,
-            warnings: certificate::warnings(data, &self.covariance, certified.several),
-            kkt: certified.kkt,
-            binding: certified.binding,
-        };
-        Ok(Solution::certified(data.weights(weights), certificate))
+        Ok(reporting.optimum(data.weights(weights), objective(value), certified))
     }
 }
 

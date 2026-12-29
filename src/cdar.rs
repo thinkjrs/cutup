@@ -1,11 +1,11 @@
 //! The portfolio with the lowest conditional drawdown at risk.
 
-use crate::certificate::{Certified, Named};
+use crate::certificate::{Called, Certified, Named};
 use crate::dual::{Portfolios, unit_scale};
 use crate::measures::drawdowns::Drawdowns;
 use crate::measures::tail::tail_weight;
 use crate::problem::Cuts;
-use crate::report::{Certificate, Objective};
+use crate::report::{Objective, Reporting};
 use crate::solver::{Steps, cuts};
 use crate::{Allocation, Context, CutupError, Returns, Solution, WeightBounds, Weights};
 
@@ -245,27 +245,17 @@ impl Allocation for MinCdar {
     fn solve(&self, data: &Returns, context: &mut Context<'_>) -> Result<Solution, CutupError> {
         // A run has no options for a method to read yet.
         let _ = context;
-        let mut steps = Steps::default();
-        let labels = data.labels();
+        let mut reporting = Reporting::new(data);
         let certify = |ended: Ended<'_>| {
-            // After the solve, which finds whatever is wrong with the bounds first.
-            let names = self.bounds.names(labels)?;
-            let named = Named {
-                labels,
-                bounds: Some(&names),
-            };
-            Ok(ended.certify(named))
+            // After the solve, which finds whatever is wrong with the bounds first. The
+            // names are found here, while the solve still counts its steps in the report.
+            let called = Called::new(data.labels(), Some(&self.bounds))?;
+            Ok(ended.certify(called.named()))
         };
-        let (weights, _, certified) = self.solved(data, &mut steps, certify)?;
+        let (weights, _, certified) = self.solved(data, reporting.steps(), certify)?;
         let weights = data.weights(weights);
-        let certificate = Certificate {
-            objective: Objective::Cdar(data.cdar(&weights, self.confidence)?),
-            steps,
-            warnings: Vec::new(),
-            kkt: certified.kkt,
-            binding: certified.binding,
-        };
-        Ok(Solution::certified(weights, certificate))
+        let objective = Objective::Cdar(data.cdar(&weights, self.confidence)?);
+        Ok(reporting.optimum(weights, objective, certified))
     }
 }
 
