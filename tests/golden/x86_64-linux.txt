@@ -1580,8 +1580,8 @@ scales4/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budge
 scales4/min_variance/ledoit_wolf_correlation/report/numbers ok 3bc2c45c74f8b6d0 0000000000000000 0000000000000000 3c08383959e78cc1 0000000000000000 3bd2c45c74f8b6d0 3d32a45261f3a182 3c94d88e6efbd68b 3bf0d15f435c0158
 scales4/min_variance/regularization/report text Optimal Variance [budget] []
 scales4/min_variance/regularization/report/numbers ok 3e96382beea9875a 0000000000000000 3ce598ac0e6c4e33 0000000000000000 0000000000000000 3ea6382beea9875a
-scales4/min_variance/exponentially_weighted/report text Optimal Variance [budget, 1's floor] []
-scales4/min_variance/exponentially_weighted/report/numbers ok 3bc0fe90ddfaec8a 0000000000000000 3d2f691a0c2963b3 0000000000000000 0000000000000000 3bd0fe90ddfaec44 3cbb5f8b9b92ddac
+scales4/min_variance/exponentially_weighted/report text Inexact Variance [budget, 1's floor] []
+scales4/min_variance/exponentially_weighted/report/numbers ok 3bc0fe90ddfaec8b 0000000000000000 3e568d1079d0869a 0000000000000000 0000000000000000 3bd0fe90ddfaeca1 3cbb5f8b9b59a02e
 scales4/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 1's floor] []
 scales4/min_variance/exponentially_weighted_decay/report/numbers ok 3bc11b014657af2b 0000000000000000 3d3ff5aa9af0869c 0000000000000000 0000000000000000 3bd11b014657aeee 3cbc89b155e106b0
 scales4/min_variance/semicovariance/report text Optimal Variance [budget, 0's floor, 1's floor, 2's floor] []
