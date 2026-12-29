@@ -55,6 +55,29 @@ impl Objective {
     }
 }
 
+/// The costs `κᵢ|xᵢ − aᵢ|` of moving each variable from `aᵢ`: kinks in the objective at `a`,
+/// such as trading costs from the current weights. A slope of 0 adds nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Kinks {
+    /// `a`, where each variable's cost is 0.
+    pub(crate) at: DVector<f64>,
+    /// `κ`, each at least 0.
+    pub(crate) slopes: DVector<f64>,
+}
+
+impl Kinks {
+    /// No kinks, for `n` variables: each at 0, costing nothing.
+    pub(crate) fn none(n: usize) -> Self {
+        Kinks::free(DVector::zeros(n))
+    }
+
+    /// Kinks at `at` that cost nothing, so that a turnover cap has points to measure from.
+    pub(crate) fn free(at: DVector<f64>) -> Self {
+        let slopes = DVector::zeros(at.len());
+        Kinks { at, slopes }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,28 +99,5 @@ mod tests {
             slopes: dvector![2.0, 1.0],
         });
         assert_eq!(objective.value(&x), 12.0);
-    }
-}
-
-/// The costs `κᵢ|xᵢ − aᵢ|` of moving each variable from `aᵢ`: kinks in the objective at `a`,
-/// such as trading costs from the current weights. A slope of 0 adds nothing.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Kinks {
-    /// `a`, where each variable's cost is 0.
-    pub(crate) at: DVector<f64>,
-    /// `κ`, each at least 0.
-    pub(crate) slopes: DVector<f64>,
-}
-
-impl Kinks {
-    /// No kinks, for `n` variables: each at 0, costing nothing.
-    pub(crate) fn none(n: usize) -> Self {
-        Kinks::free(DVector::zeros(n))
-    }
-
-    /// Kinks at `at` that cost nothing, so that a turnover cap has points to measure from.
-    pub(crate) fn free(at: DVector<f64>) -> Self {
-        let slopes = DVector::zeros(at.len());
-        Kinks { at, slopes }
     }
 }
