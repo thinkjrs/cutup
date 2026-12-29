@@ -82,6 +82,168 @@ collinear2/min_cdar/confidence ok 3ff0000000000000 0000000000000000
 collinear2/min_cdar/capped ok 3fe3333333333333 3fd999999999999a
 collinear2/min_cdar/target_return ok 3fdffffffffffffe 3fe0000000000001
 collinear2/min_variance/given_matrix ok 3fe1111111111111 3fdddddddddddddf
+collinear2/equal_weight/report text Rule - [] []
+collinear2/equal_weight/report/numbers ok
+collinear2/inverse_volatility/report text Rule - [] []
+collinear2/inverse_volatility/report/numbers ok
+collinear2/inverse_variance/report text Rule - [] []
+collinear2/inverse_variance/report/numbers ok
+collinear2/min_variance/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/report/numbers ok 3f302a61442f4b8f 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f402a61442f4b8f 3f402a61442f4b8f
+collinear2/min_variance/short/report text Optimal Variance [budget] []
+collinear2/min_variance/short/report/numbers ok 3c0fffffffffffec 3ca0000000000004 3c24eb43b29c0ff2 0000000000000000 0000000000000000 3c201522ac6fc10a
+collinear2/min_variance/capped/report text Optimal Variance [budget, 0's cap] []
+collinear2/min_variance/capped/report/numbers ok 3f3faf3985a460e7 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f56a1bb5f7569ca 3f46a1bb5f7569cc
+collinear2/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.2 }
+collinear2/min_variance/assets_and_groups/report text Optimal Variance [budget, 0's cap] []
+collinear2/min_variance/assets_and_groups/report/numbers ok 3f422fad6cb53501 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f583f91e646f158 3f483f91e646f15a
+collinear2/min_variance/shrinkage/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/shrinkage/report/numbers ok 3f3297230e6996e5 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f4297230e6996e5 3f3503e4d8a3e23a
+collinear2/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/ledoit_wolf_variance/report/numbers ok 3f34869804b7a842 0000000000000000 0000000000000000 3ca34eda57c7273f 0000000000000000 3f44869804b7a842 3f27f7860bc477b4
+collinear2/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/ledoit_wolf_correlation/report/numbers ok 3f302a61442f4b8f 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f402a61442f4b8f 3f402a61442f4b8f
+collinear2/min_variance/regularization/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/regularization/report/numbers ok 3f303b283bd0017d 0000000000000000 0000000000000000 3c9fac1bacf914bf 0000000000000000 3f403b283bd0017d 3f40199a4c8e95a1
+collinear2/min_variance/exponentially_weighted/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/exponentially_weighted/report/numbers ok 3f301b53fb9b238f 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f401b53fb9b238f 3f401b53fb9b238d
+collinear2/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/exponentially_weighted_decay/report/numbers ok 3f301c2467c80a2a 0000000000000000 0000000000000000 3c9fc81982fbe2d2 0000000000000000 3f401c2467c80a2a 3f401c2467c80a2a
+collinear2/min_variance/semicovariance/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/semicovariance/report/numbers ok 3f210a137f38c544 0000000000000000 0000000000000000 3c9e0c4ec4ec4ec4 0000000000000000 3f310a137f38c544 3f310a137f38c542
+collinear2/min_variance/semicovariance_below/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/semicovariance_below/report/numbers ok 3f1a20844b9b509b 0000000000000000 0000000000000000 3c94ed2492492492 0000000000000000 3f2a20844b9b509b 3f26ce789e774eed
+collinear2/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+collinear2/min_variance/short_shrinkage/report/numbers ok 3f3434f9953b1e75 3c92492492492494 3cb0f7a11caa01fb 0000000000000000 0000000000000000 3f4434f9953b1e78
+collinear2/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+collinear2/min_variance/max_turnover/report/numbers ok 3f3faf3985a460e2 3cb22e8ba2e8ba2e 3c90f7a11caa01fb 0000000000000000 3c822e8ba2e8ba2f 3f50f94c87980f55 3f36a1bb5f7569c9
+collinear2/min_variance/turnover_penalty/report text Optimal Variance [budget, 1's floor] []
+collinear2/min_variance/turnover_penalty/report/numbers ok 3f33713da192d3f5 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f43713da192d3f4 3f33395112d07588
+collinear2/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+collinear2/min_variance/short_max_turnover/report/numbers ok 3f3faf3985a460e0 3cc05d1745d1745d 3c969f817b8d57f9 0000000000000000 3c905d1745d1745e 3f50f94c87980f54 3f36a1bb5f7569c8
+collinear2/min_variance/groups_max_turnover/report text Optimal Variance [budget, 0's cap] []
+collinear2/min_variance/groups_max_turnover/report/numbers ok 3f422fad6cb53502 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f583f91e646f158 3f483f91e646f15a
+collinear2/min_variance/per_asset_bounds/report text Optimal Variance [budget, 0's cap] []
+collinear2/min_variance/per_asset_bounds/report/numbers ok 3f422fad6cb53501 0000000000000000 3c951d67c8a60dd5 0000000000000000 0000000000000000 3f583f91e646f157 3f483f91e646f158
+collinear2/mean_variance/report text Optimal Utility [budget] []
+collinear2/mean_variance/report/numbers ok 3f3cee288dd8d920 0000000000000000 3c87700000000001 0000000000000000 0000000000000000 bf50624dd2f1a9fa
+collinear2/mean_variance/short/report text Optimal Utility [budget] []
+collinear2/mean_variance/short/report/numbers ok 3f3cee288dd8d924 3c85ed097b425ed1 3c87700000000001 0000000000000000 0000000000000000 bf50624dd2f1a9fa
+collinear2/mean_variance/target_return/report text Optimal Variance [budget, target return] []
+collinear2/mean_variance/target_return/report/numbers ok 3f422fad6cb53502 0000000000000000 3c851d67c8a60dd5 0000000000000000 0000000000000000 3f322fad6cb534fe 3fd1c28f5c28f5c5
+collinear2/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+collinear2/mean_variance/target_return_short/report/numbers ok 3f422fad6cb53502 3c9999999999999a 3c951d67c8a60dd5 0000000000000000 0000000000000000 3f322fad6cb534fc 3fd1c28f5c28f5c5
+collinear2/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, target volatility] []
+collinear2/mean_variance/target_volatility/report/numbers ok 3f689374bc6a7efa 0000000000000000 3c87700000000001 0000000000000000 0000000000000000 bf50624dd2f1a9f7 3fc5bbb250ce5ecf
+collinear2/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+collinear2/mean_variance/target_volatility_short/report/numbers ok 3f689374bc6a7e8a 3cb999999999996c 3c91940000000001 0000000000000000 3d0c27350b8812d4 bf50624dd2f1a9fa 3fc5bbb250ce5f1b
+collinear2/mean_variance/capped/report text Optimal Utility [budget, 0's cap] []
+collinear2/mean_variance/capped/report/numbers ok 3f34b599aa609130 0000000000000000 3c82193462d77992 0000000000000000 0000000000000000 bf6514abd044982b 3f49c709cd97865a
+collinear2/mean_variance/expected_returns/report text Optimal Utility [budget, 1's floor] []
+collinear2/mean_variance/expected_returns/report/numbers ok bf4807a5578492ea 0000000000000000 0000000000000000 3c99567c8a60dd66 0000000000000000 bf601c66207eb3f4 3f6363427de23c5a
+collinear2/mean_variance/shrinkage/report text Optimal Utility [budget] []
+collinear2/mean_variance/shrinkage/report/numbers ok 3f3b00e8cabe7cd0 0000000000000000 3c84d7faeb09874e 0000000000000000 0000000000000000 bf5b42060be5dd16
+collinear2/mean_variance/transaction_costs/report text Optimal Utility [budget] []
+collinear2/mean_variance/transaction_costs/report/numbers ok 3f2d7dbf487fcb80 0000000000000000 3c8fb664ab070932 0000000000000000 0000000000000000 bf68d95c6edd7504
+collinear2/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget] []
+collinear2/mean_variance/transaction_costs_per_asset/report/numbers ok 3f2d7dbf487fcb80 0000000000000000 3c80d0eec7bfb687 0000000000000000 0000000000000000 bf64c0c8fa210a84
+collinear2/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+collinear2/mean_variance/max_turnover/report/numbers ok 3f3715c63ae25420 3c8bd37a6f4de9be 3c98a24e6a171023 0000000000000000 3c362bf6f3fa6def bf6057d1782d384b 3f35bc717c8bb37d
+collinear2/mean_variance/turnover_penalty/report text Optimal Utility [budget] []
+collinear2/mean_variance/turnover_penalty/report/numbers ok 3f3af377aebd8d7a 0000000000000000 3ca8e41e595c73c9 0000000000000000 0000000000000000 bf53ed71b4f51cb9
+collinear2/mean_variance/target_return_costs/report text Optimal Variance [budget, target return] []
+collinear2/mean_variance/target_return_costs/report/numbers ok 3f422fad6cb53502 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf22f3e4cb86e5db 3fda213114d54646
+collinear2/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return] []
+collinear2/mean_variance/target_return_max_turnover/report/numbers ok 3f422fad6cb53502 0000000000000000 3c851d67c8a60dd5 0000000000000000 0000000000000000 3f322fad6cb534fe 3fd1c28f5c28f5c5
+collinear2/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+collinear2/mean_variance/target_return_turnover_penalty/report/numbers ok 3f422fad6cb53501 0000000000000000 3c93c74a8819ec8e 0000000000000000 0000000000000000 3f322fad6cb534fa 3fd1c28f5c28f5c6
+collinear2/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0's cap] []
+collinear2/mean_variance/target_return_groups/report/numbers ok 3f422fad6cb53502 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f583f91e646f158 0000000000000000 3f483f91e646f15a
+collinear2/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+collinear2/mean_variance/short_max_turnover/report/numbers ok 3f3715c63ae25418 0000000000000000 3c851d67c8a60dd5 0000000000000000 3c40a0f936fbd271 bf6057d1782d384b 3f35bc717c8bb37b
+collinear2/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+collinear2/mean_variance/short_transaction_costs/report/numbers ok 3f2d7dbf487fcb80 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf60ee1d37d79614
+collinear2/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's cap] []
+collinear2/mean_variance/groups_transaction_costs/report/numbers ok 3f2d7dbf487fcb80 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf70a8358564a006 3f50ee1d37d79614
+collinear2/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's cap] []
+collinear2/mean_variance/per_asset_bounds/report/numbers ok 3f2d7dbf487fcb70 0000000000000000 3c90e45306eb3e44 0000000000000000 0000000000000000 bf691f4421506b12 3f50ee1d37d79618
+collinear2/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+collinear2/max_sharpe/report text Optimal SharpeRatio [budget, 0's floor] []
+collinear2/max_sharpe/report/numbers ok 3fc1a880e1a7ad09 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f904cc5bc9ac718
+collinear2/max_sharpe/short/report err RiskFreeRateTooHigh { risk_free_rate: 0.0, min_variance_return: -0.0009999999999999987 }
+collinear2/max_sharpe/risk_free_rate/report text Optimal SharpeRatio [budget, 0's floor] []
+collinear2/max_sharpe/risk_free_rate/report/numbers ok 3fc1402f235701a8 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f6a146f942ad82d 3f91ee0cb5dd7498
+collinear2/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget, 1's floor] []
+collinear2/max_sharpe/expected_returns/report/numbers ok 3fa04cc5bc9ac71d 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f9a146f942ad82f
+collinear2/max_sharpe/short_expected_returns/report err Unbounded
+collinear2/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget, 0's floor] []
+collinear2/max_sharpe/shrinkage/report/numbers ok 3fc1ffb948d2bed0 0000000000000000 3c9074011409b456 0000000000000000 0000000000000000 0000000000000000 3f87e0f1b8553979
+collinear2/max_diversification/report text Optimal DiversificationRatio [budget, 0's floor] []
+collinear2/max_diversification/report/numbers ok 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+collinear2/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] []
+collinear2/max_diversification/shrinkage/report/numbers ok 3ff09c8fd830a608 0000000000000000 3c91bc265c84aca2 0000000000000000 0000000000000000 0000000000000000
+collinear2/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget, 0's floor] []
+collinear2/max_diversification/ledoit_wolf/report/numbers ok 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+collinear2/risk_parity/report text Converged - [] []
+collinear2/risk_parity/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+collinear2/risk_parity/budgets/report text Converged - [] []
+collinear2/risk_parity/budgets/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+collinear2/risk_parity/shrinkage/report text Converged - [] []
+collinear2/risk_parity/shrinkage/report/numbers ok 0000000000000000 3cb09c8fd830a609 0000000000000000 0000000000000000
+collinear2/hrp/report text Rule - [] []
+collinear2/hrp/report/numbers ok
+collinear2/hrp/complete/report text Rule - [] []
+collinear2/hrp/complete/report/numbers ok
+collinear2/hrp/average/report text Rule - [] []
+collinear2/hrp/average/report/numbers ok
+collinear2/hrp/ward/report text Rule - [] []
+collinear2/hrp/ward/report/numbers ok
+collinear2/hrp/shrinkage/report text Rule - [] []
+collinear2/hrp/shrinkage/report/numbers ok
+collinear2/herc/report text Rule - [] []
+collinear2/herc/report/numbers ok
+collinear2/herc/complete/report text Rule - [] []
+collinear2/herc/complete/report/numbers ok
+collinear2/herc/average/report text Rule - [] []
+collinear2/herc/average/report/numbers ok
+collinear2/herc/ward/report text Rule - [] []
+collinear2/herc/ward/report/numbers ok
+collinear2/herc/two_clusters/report text Rule - [] []
+collinear2/herc/two_clusters/report/numbers ok
+collinear2/herc/at_most_one_cluster/report text Rule - [] []
+collinear2/herc/at_most_one_cluster/report/numbers ok
+collinear2/herc/shrinkage/report text Rule - [] []
+collinear2/herc/shrinkage/report/numbers ok
+collinear2/min_cvar/report text Optimal Cvar [budget, 1's floor] []
+collinear2/min_cvar/report/numbers ok 3f947ae147ae147b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f947ae147ae147b 3f9374bc6a7ef9db
+collinear2/min_cvar/confidence/report text Optimal Cvar [budget, 1's floor] []
+collinear2/min_cvar/confidence/report/numbers ok 3f947ae147ae147b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f947ae147ae147b 3f9374bc6a7ef9db
+collinear2/min_cvar/capped/report text Optimal Cvar [budget, 0's cap] []
+collinear2/min_cvar/capped/report/numbers ok 3f9c432ca57a786c 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fa3f7ced916872b 3f9374bc6a7ef9db
+collinear2/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0's cap] []
+collinear2/min_cvar/assets_and_groups/report/numbers ok 3f9e353f7ced9168 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fa3f7ced916872b 3f9374bc6a7ef9db
+collinear2/min_cvar/target_return/report text Optimal Cvar [budget, target return] []
+collinear2/min_cvar/target_return/report/numbers ok 3f9e353f7ced9169 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f80a3d70a3d70a3 401c800000000001
+collinear2/min_mad/report text Optimal Mad [budget, 1's floor] []
+collinear2/min_mad/report/numbers ok 3f8b4e81b4e81b4f 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f8b4e81b4e81b4e 3f8b4e81b4e81b4c
+collinear2/min_mad/downside/report text Optimal Mad [budget, 1's floor] []
+collinear2/min_mad/downside/report/numbers ok 3f77e4b17e4b17e5 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f77e4b17e4b17e5 3f75d867c3ece2a5
+collinear2/min_mad/downside_threshold/report text Optimal Mad [budget, 1's floor] []
+collinear2/min_mad/downside_threshold/report/numbers ok 3f79f0fb38a94d25 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f77e4b17e4b17e6 3f75d867c3ece2a5
+collinear2/min_mad/capped/report text Optimal Mad [budget, 0's cap] []
+collinear2/min_mad/capped/report/numbers ok 3f931d5acb6f4651 0000000000000000 0000000000000000 0000000000000000 3cb1db6db6db6db6 3f9b4e81b4e81b4d 3f8b4e81b4e81b4c
+collinear2/min_mad/target_return/report text Optimal Mad [budget, target return] []
+collinear2/min_mad/target_return/report/numbers ok 3f947ae147ae147b 0000000000000000 0000000000000000 0000000000000000 3ca0aaaaaaaaaaaa 3f747ae147ae147c 4013ffffffffffff
+collinear2/min_cdar/report text Optimal Cdar [budget, 1's floor] []
+collinear2/min_cdar/report/numbers ok 3f947ae147ae147b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f947ae147ae147b 3f9374bc6a7ef9db
+collinear2/min_cdar/confidence/report text Optimal Cdar [budget, 1's floor] []
+collinear2/min_cdar/confidence/report/numbers ok 3f947ae147ae147b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f947ae147ae147b 3f9374bc6a7ef9db
+collinear2/min_cdar/capped/report text Optimal Cdar [budget, 0's cap] []
+collinear2/min_cdar/capped/report/numbers ok 3f9c432ca57a786c 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fa3f7ced916872b 3f9374bc6a7ef9db
+collinear2/min_cdar/target_return/report text Optimal Cdar [budget, target return] []
+collinear2/min_cdar/target_return/report/numbers ok 3f9e353f7ced9169 0000000000000000 3c89a41a41a41a42 0000000000000000 0000000000000000 3f80a3d70a3d70a5 401c7fffffffffff
+collinear2/min_variance/given_matrix/report text Optimal Variance [budget] []
+collinear2/min_variance/given_matrix/report/numbers ok 3f11a6a9dbbf6743 0000000000000000 3c9d01be1958b67f 0000000000000000 0000000000000000 3f21a6a9dbbf6742
 collinear2/estimate/exponentially_weighted_mean ok 3f5b1afd1fdcad29 3f71a61204aac112
 collinear2/mean_variance/exponentially_weighted_mean ok 3fed9093774fdc8a 3fb37b6445811bb7
 collinear2/estimate/exponentially_weighted_mean_decay ok 3f5b260247e73fac 3f71ab9498b00a56
@@ -218,6 +380,169 @@ near_singular4/min_cdar/confidence ok 3fbd86a4fcd116c8 3fe61f8b5e6db7b2 3fc8be80
 near_singular4/min_cdar/capped ok 3fc9f12f99e40eca 3fe3333333333333 3fc94203994f246a 0000000000000000
 near_singular4/min_cdar/target_return ok 3fd540479d538f28 3fddbd4e24d04624 3fca04d47bb85566 0000000000000000
 near_singular4/min_variance/given_matrix ok 3fd316b1bc8dae22 3fd0b3db84fbf85d 3fcdb18641bff26d 3fcab95f3b2cc094
+near_singular4/equal_weight/report text Rule - [] []
+near_singular4/equal_weight/report/numbers ok
+near_singular4/inverse_volatility/report text Rule - [] []
+near_singular4/inverse_volatility/report/numbers ok
+near_singular4/inverse_variance/report text Rule - [] []
+near_singular4/inverse_variance/report/numbers ok
+near_singular4/min_variance/report text Optimal Variance [budget, 2's floor] []
+near_singular4/min_variance/report/numbers ok 3f0ccca774a25789 0000000000000000 3c90919b2a916208 0000000000000000 0000000000000000 3f1ccca774a25788 3e651609bafaf000
+near_singular4/min_variance/short/report text Optimal Variance [budget] []
+near_singular4/min_variance/short/report/numbers ok 3f0b2365abc86981 0000000000000000 3ca296951b5e7ab3 0000000000000000 0000000000000000 3f1b2365abc7241a
+near_singular4/min_variance/capped/report text Optimal Variance [budget, 1's cap, 2's floor] []
+near_singular4/min_variance/capped/report/numbers ok 3f0cd2108e791fd2 0000000000000000 3ca8218203423737 0000000000000000 0000000000000000 3f1dc526cb8a0f3b 3ed952510718f070 3e650bd0ea159800
+near_singular4/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.4 }
+near_singular4/min_variance/assets_and_groups/report text Optimal Variance [budget, 0 + 1's cap, 2's floor] []
+near_singular4/min_variance/assets_and_groups/report/numbers ok 3f0f77c299735387 0000000000000000 3c973a303b17dce7 0000000000000000 3c71eda14e2cc2a9 3f251c62d6a3a0bb 3f0eb9bfa65d833d 3e665386ce8f2000
+near_singular4/min_variance/shrinkage/report text Optimal Variance [budget] []
+near_singular4/min_variance/shrinkage/report/numbers ok 3f0dca7dac36c580 0000000000000000 3c90370889431e01 0000000000000000 0000000000000000 3f1dca7dac36c581
+near_singular4/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] []
+near_singular4/min_variance/ledoit_wolf_variance/report/numbers ok 3f0ebf727107ceb0 0000000000000000 3ca00ff3c644d9d0 0000000000000000 0000000000000000 3f1ebf727107ceb2
+near_singular4/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget] []
+near_singular4/min_variance/ledoit_wolf_correlation/report/numbers ok 3f102ab99d6f872e 0000000000000000 3cafab6e97e3a02e 0000000000000000 0000000000000000 3f202ab99d6f872f
+near_singular4/min_variance/regularization/report text Optimal Variance [budget] []
+near_singular4/min_variance/regularization/report/numbers ok 3f0d097a84817f41 3c8882203f0b6b2a 3ca8ab3fea7a9d82 0000000000000000 0000000000000000 3f1d097a84817f44
+near_singular4/min_variance/exponentially_weighted/report text Optimal Variance [budget, 2's floor] []
+near_singular4/min_variance/exponentially_weighted/report/numbers ok 3f04d9233cb05057 0000000000000000 3c92e77c953ce4b8 0000000000000000 0000000000000000 3f14d9233cb05057 3e588ede85aa2000
+near_singular4/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 2's floor] []
+near_singular4/min_variance/exponentially_weighted_decay/report/numbers ok 3f05a8159727729b 0000000000000000 3cb28d8416096413 0000000000000000 0000000000000000 3f15a8159727729a 3e5a25db796ca000
+near_singular4/min_variance/semicovariance/report text Optimal Variance [budget, 2's floor] []
+near_singular4/min_variance/semicovariance/report/numbers ok 3f03762ddbf772cb 0000000000000000 3cb3baef217fee2c 0000000000000000 0000000000000000 3f13762ddbf772c9 3e3d890b95cb8000
+near_singular4/min_variance/semicovariance_below/report text Optimal Variance [budget, 2's floor] []
+near_singular4/min_variance/semicovariance_below/report/numbers ok 3efb8aa93cb7ec3b 0000000000000000 3c92967419ba7dae 0000000000000000 0000000000000000 3f0b8aa93cb7ec3a 3e4c2b9841a8c000
+near_singular4/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+near_singular4/min_variance/short_shrinkage/report/numbers ok 3f0e6fa1c2c1e568 3c89294ef271764f 3ca00970873cfbc3 0000000000000000 0000000000000000 3f1e6fa1c2c1e566
+near_singular4/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+near_singular4/min_variance/max_turnover/report/numbers ok 3f13808489e478c3 3c6d1745d1745d17 3c8240d9caf62cbe 0000000000000000 3c43c9f088a7f5d5 3f228268fdaf0d92 3f13149e9055de2c
+near_singular4/min_variance/turnover_penalty/report text Optimal Variance [budget] []
+near_singular4/min_variance/turnover_penalty/report/numbers ok 3f11d10133c8a395 0000000000000000 3cae7a6ed8c8e875 0000000000000000 0000000000000000 3f21d10133c8a397
+near_singular4/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+near_singular4/min_variance/short_max_turnover/report/numbers ok 3f13808489e478c2 3c85d1745d1745d1 3c8240d9caf62cbe 0000000000000000 3c5daee8ccfbf0bf 3f228268fdaf0d92 3f13149e9055de2c
+near_singular4/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap] []
+near_singular4/min_variance/groups_max_turnover/report/numbers ok 3f11c5c17c940ece 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f21c39a5d7e920f 3f0f053cf3e4d21c
+near_singular4/min_variance/per_asset_bounds/report text Optimal Variance [budget, 1's cap, 2's floor] []
+near_singular4/min_variance/per_asset_bounds/report/numbers ok 3f0cd2108e791fd1 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f1dc526cb8a0f3c 3ed952510718f080 3e650bd0ea157800
+near_singular4/mean_variance/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor] []
+near_singular4/mean_variance/report/numbers ok 3f667670793b1b18 0000000000000000 0000000000000000 3c79f99b240d8397 0000000000000000 3f62c581ccbaa994 3f5f1ae30fd811a6 3f59c9553c8fed6e 3f59c52c821a7d34
+near_singular4/mean_variance/short/report text Optimal Utility [budget] []
+near_singular4/mean_variance/short/report/numbers ok 3f6f9b8ae6c60380 0000000000000000 3c8343e674905b48 0000000000000000 0000000000000000 3f5ce83f9d086825
+near_singular4/mean_variance/target_return/report text Optimal Variance [budget, target return, 2's floor] []
+near_singular4/mean_variance/target_return/report/numbers ok 3f0f5714ab0ba3f8 0000000000000000 3ca7051e00f76e48 0000000000000000 0000000000000000 3f256fca6f020a35 bf9998a06ef03663 3e53db3f7085a000
+near_singular4/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+near_singular4/mean_variance/target_return_short/report/numbers ok 3f0f0764a5056b80 3c9f8993c63b05e8 3c94c1c2eab40128 0000000000000000 0000000000000000 3f26133639f7fcf9 bf9d1edb8d0796a8
+near_singular4/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, 0's floor, 2's floor, 3's floor] []
+near_singular4/mean_variance/target_volatility/report/numbers ok 3f6a275f25bb8c9b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f6a275f25bb8c9b 3f6778651f1c2d92 3f63645f7b0fc0c0 3f6362be99b6d36e
+near_singular4/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+near_singular4/mean_variance/target_volatility_short/report/numbers ok 3f71c1255392f280 0000000000000000 3cb850f504c7eb3d 0000000000000000 3cc4b329f6c9653a 3f5639243384255e 3fcd89d6a489612d
+near_singular4/mean_variance/capped/report text Optimal Utility [budget, 1's cap, 2's floor] []
+near_singular4/mean_variance/capped/report/numbers ok 3f5f1146fa08b97d 0000000000000000 3c741b29b7aab1e5 0000000000000000 0000000000000000 beec813af9f790e7 3f658812dc0caf36 3eb0b36b834a9ec8
+near_singular4/mean_variance/expected_returns/report text Optimal Utility [budget, 2's floor] []
+near_singular4/mean_variance/expected_returns/report/numbers ok 3f36b2ed0b8cfd3c 0000000000000000 3c95f90000000000 0000000000000000 0000000000000000 3f0a2c7d3e7f0cde 3f1a44f1033ee6a7
+near_singular4/mean_variance/shrinkage/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor] []
+near_singular4/mean_variance/shrinkage/report/numbers ok 3f66222235e34328 0000000000000000 0000000000000000 3c9393960ea19a9f 0000000000000000 3f621ce5460af9b7 3f5de514dbb558aa 3f584ae0e325224e 3f5846cf4176743c
+near_singular4/mean_variance/transaction_costs/report text Optimal Utility [budget, 0's floor, 2's floor] []
+near_singular4/mean_variance/transaction_costs/report/numbers ok 3f54e5df5f4e115f 0000000000000000 3c9393960ea19a9f 0000000000000000 0000000000000000 3f5732985a77a311 3f262e33bd308948 3eb0af10998ea400
+near_singular4/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor] []
+near_singular4/mean_variance/transaction_costs_per_asset/report/numbers ok 3f5d5c4a36dd6e4e 0000000000000000 0000000000000000 3c8e2e9687d091b8 0000000000000000 3f5bb66e814ab9f7 3f4a2a4e1c6946ec 3f31f2f37623db64 3f26a92fa30e135c
+near_singular4/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+near_singular4/mean_variance/max_turnover/report/numbers ok 3f55b5ea108a2c3c 0000000000000000 0000000000000000 0000000000000000 3c5ac86ffe5ee7ba 3f54772d3fc96b8e 3f593d379ac5f9c4
+near_singular4/mean_variance/turnover_penalty/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor] []
+near_singular4/mean_variance/turnover_penalty/report/numbers ok 3f65d92727b87185 0000000000000000 0000000000000000 3c7873651d922843 0000000000000000 3f618aef29b5566e 3f5bd406b274893f 3f568278df2c6508 3f567e5024b6f4ce
+near_singular4/mean_variance/target_return_costs/report text Optimal Variance [budget, 2's floor] []
+near_singular4/mean_variance/target_return_costs/report/numbers ok 3f0ccca774a25788 0000000000000000 3c90919b2a916208 0000000000000000 0000000000000000 3f1ccca774a25788 3e651609bafaf000
+near_singular4/mean_variance/target_return_max_turnover/report err InfeasibleTurnover { minimum: 0.3261039341353271, cap: 0.3 }
+near_singular4/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+near_singular4/mean_variance/target_return_turnover_penalty/report/numbers ok 3f11e7cc0d51ae06 3c992a4e2106b1b6 3c92d540129e1ac9 0000000000000000 0000000000000000 3f23db2698028ab5 bf8150f55678dbac
+near_singular4/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0 + 1's cap, 2's floor] []
+near_singular4/mean_variance/target_return_groups/report/numbers ok 3f106e5d8df66cbe 3c9be130d9341378 3ca3c7aaf8fe599b 0000000000000000 3c6a0dc0b092c6a0 3f291e1248a843c0 bf93c42ef25491ed 3f083083f8c98fa1 3e5ae45198f9a000
+near_singular4/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+near_singular4/mean_variance/short_max_turnover/report/numbers ok 3f55b5ea108a2c3c 3c94de9bd37a6f4e 3c938686b0f6b0b6 0000000000000000 3c741653fec72dcb 3f54772d3fc96b8f 3f593d379ac5f9c4
+near_singular4/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+near_singular4/mean_variance/short_transaction_costs/report/numbers ok 3f5507bd9c3b3340 0000000000000000 3c838de9b4e3368f 0000000000000000 0000000000000000 3f56794f90c40790
+near_singular4/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's floor, 1's cap] []
+near_singular4/mean_variance/groups_transaction_costs/report/numbers ok 3f5397b8832c7006 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f5072b491750599 3f0146968ba84aa0 3f441b0a39539a8e
+near_singular4/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's floor, 1's cap, 2's floor] []
+near_singular4/mean_variance/per_asset_bounds/report/numbers ok 3f5f1026837546be 0000000000000000 3c66bd659ca23f4c 0000000000000000 0000000000000000 3ed4ab164b4b2454 3f01cd53a689987a 3f6566f9c1c5f9f0 3eb0acb5c413cb50
+near_singular4/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+near_singular4/max_sharpe/report text Optimal SharpeRatio [budget, 2's floor] []
+near_singular4/max_sharpe/report/numbers ok 3fd5b43aacc9b7b6 0000000000000000 3ca5ecb42b17d54a 0000000000000000 0000000000000000 0000000000000000 3f282b672c035372
+near_singular4/max_sharpe/short/report text Optimal SharpeRatio [budget] []
+near_singular4/max_sharpe/short/report/numbers ok 3fd7b7132db66252 0000000000000000 3d1a6dfa44abc063 0000000000000000 0000000000000000 0000000000000000
+near_singular4/max_sharpe/risk_free_rate/report text Optimal SharpeRatio [budget, 2's floor] []
+near_singular4/max_sharpe/risk_free_rate/report/numbers ok 3fd4f88d1203d278 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f874d08ae81eede 3f275113e68a744b
+near_singular4/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget, 2's floor] []
+near_singular4/max_sharpe/expected_returns/report/numbers ok 3fb5605e21d0f3ea 0000000000000000 3c95474aedf6cc60 0000000000000000 0000000000000000 0000000000000000 3f8ad0f89a61c0db
+near_singular4/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+near_singular4/max_sharpe/short_expected_returns/report/numbers ok 4022b7ccff7dbbea 3c8560f2cf5bff36 3ccf6698f40847c2 0000000000000000 0000000000000000 0000000000000000
+near_singular4/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget] []
+near_singular4/max_sharpe/shrinkage/report/numbers ok 3fd4d23c4d475c76 0000000000000000 3c943464196ffb2e 0000000000000000 0000000000000000 0000000000000000
+near_singular4/max_diversification/report text Optimal DiversificationRatio [budget, 2's floor] []
+near_singular4/max_diversification/report/numbers ok 3ff891136850a440 0000000000000000 3ca6961dc52533df 0000000000000000 0000000000000000 0000000000000000 3f3433c50098db85
+near_singular4/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] []
+near_singular4/max_diversification/shrinkage/report/numbers ok 3ff8d9e37a6f6aaf 0000000000000000 3cb19fb6d803697f 0000000000000000 0000000000000000 0000000000000000
+near_singular4/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] []
+near_singular4/max_diversification/ledoit_wolf/report/numbers ok 3ff771070a293aa1 0000000000000000 3c9491048109be92 0000000000000000 0000000000000000 0000000000000000
+near_singular4/risk_parity/report text Converged - [] []
+near_singular4/risk_parity/report/numbers ok 0000000000000000 3d63ec2a2a09fa74 0000000000000000 0000000000000000
+near_singular4/risk_parity/budgets/report text Converged - [] []
+near_singular4/risk_parity/budgets/report/numbers ok 0000000000000000 3cabb53fb89804c9 0000000000000000 0000000000000000
+near_singular4/risk_parity/shrinkage/report text Converged - [] []
+near_singular4/risk_parity/shrinkage/report/numbers ok 0000000000000000 3d4b75428b25182c 0000000000000000 0000000000000000
+near_singular4/hrp/report text Rule - [] []
+near_singular4/hrp/report/numbers ok
+near_singular4/hrp/complete/report text Rule - [] []
+near_singular4/hrp/complete/report/numbers ok
+near_singular4/hrp/average/report text Rule - [] []
+near_singular4/hrp/average/report/numbers ok
+near_singular4/hrp/ward/report text Rule - [] []
+near_singular4/hrp/ward/report/numbers ok
+near_singular4/hrp/shrinkage/report text Rule - [] []
+near_singular4/hrp/shrinkage/report/numbers ok
+near_singular4/herc/report text Rule - [] []
+near_singular4/herc/report/numbers ok
+near_singular4/herc/complete/report text Rule - [] []
+near_singular4/herc/complete/report/numbers ok
+near_singular4/herc/average/report text Rule - [] []
+near_singular4/herc/average/report/numbers ok
+near_singular4/herc/ward/report text Rule - [] []
+near_singular4/herc/ward/report/numbers ok
+near_singular4/herc/two_clusters/report text Rule - [] []
+near_singular4/herc/two_clusters/report/numbers ok
+near_singular4/herc/at_most_one_cluster/report text Rule - [] []
+near_singular4/herc/at_most_one_cluster/report/numbers ok
+near_singular4/herc/shrinkage/report text Rule - [] []
+near_singular4/herc/shrinkage/report/numbers ok
+near_singular4/min_cvar/report text Optimal Cvar [budget, 2's floor] []
+near_singular4/min_cvar/report/numbers ok 3f7fed53de2ecd45 0000000000000000 3c83add92559ce87 0000000000000000 3c9000861016fb19 3f7fed53de2ecd44 3ea8f34950710000
+near_singular4/min_cvar/confidence/report text Optimal Cvar [budget, 2's floor] []
+near_singular4/min_cvar/confidence/report/numbers ok 3f7fed53de2ecd44 0000000000000000 3c9d84c5b806b5cd 0000000000000000 0000000000000000 3f7fed53de2ecd42 3ea8f3495071c000
+near_singular4/min_cvar/capped/report text Optimal Cvar [budget, 1's cap, 3's floor] []
+near_singular4/min_cvar/capped/report/numbers ok 3f8299fdef9f17ba 0000000000000000 0000000000000000 0000000000000000 3c9da120c2c9a88d 3f8fe27b5553fb32 3f86237ba982d074 3ec501b91f446000
+near_singular4/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0 + 1's cap, 1's cap, 2's floor] []
+near_singular4/min_cvar/assets_and_groups/report/numbers ok 3f871ee6056931ab 0000000000000000 3c95f9fa0a1cd97b 3c998ec6f272a5b8 0000000000000000 3f974b26440c7450 3f8c2f4c73cbff9d 3f68e9f14adb702e 3ee0c1993cfd6800
+near_singular4/min_cvar/target_return/report text Optimal Cvar [budget, target return, 3's floor] []
+near_singular4/min_cvar/target_return/report/numbers ok 3f85a6bb04c27333 0000000000000000 3c9bdf97f81b2664 0000000000000000 0000000000000000 3f925d70b8c6d286 c010bb8219362935 3edec8aa1fa33000
+near_singular4/min_mad/report text Optimal Mad [budget, 2's floor] []
+near_singular4/min_mad/report/numbers ok 3f77afe9c5f8ac96 0000000000000000 3c89355ec70edd44 0000000000000000 3ca584c7947466b7 3f77afe9c5f8ac94 3ead92f8b172cccd
+near_singular4/min_mad/downside/report text Optimal Mad [budget, 2's floor] []
+near_singular4/min_mad/downside/report/numbers ok 3f603dcbbb4cd5f2 0000000000000000 3c8b951af7b247b3 0000000000000000 3c858b0ef1bacacd 3f603dcbbb4cd5f2 3eb154dd2506799a
+near_singular4/min_mad/downside_threshold/report text Optimal Mad [budget, 2's floor] []
+near_singular4/min_mad/downside_threshold/report/numbers ok 3f63b1e5e2219f6e 0000000000000000 3c886b48c6034363 3c9633a7716288c5 0000000000000000 3f5f8373ea363368 3ebb175874ae8000
+near_singular4/min_mad/capped/report text Optimal Mad [budget, 2's floor] []
+near_singular4/min_mad/capped/report/numbers ok 3f77afe9c5f8ac96 0000000000000000 3c89355ec70edd44 0000000000000000 3ca584c7947466b7 3f77afe9c5f8ac94 3ead92f8b172cccd
+near_singular4/min_mad/target_return/report text Optimal Mad [budget, target return, 2's floor] []
+near_singular4/min_mad/target_return/report/numbers ok 3f77b3085d0cfe78 3c890d395e8b3ce5 3c88887c26869ffa 3c956c8b1d9181a9 0000000000000000 3f784e1b356a127e bfb58298d764e350 3eafc2a6934acccd
+near_singular4/min_cdar/report text Optimal Cdar [budget, 3's floor] []
+near_singular4/min_cdar/report/numbers ok 3f8667b829be8ced 0000000000000000 0000000000000000 0000000000000000 3cb5d973905b0aea 3f8667b829be8cea 3efa7f7be2704c00
+near_singular4/min_cdar/confidence/report text Optimal Cdar [budget, 3's floor] []
+near_singular4/min_cdar/confidence/report/numbers ok 3f8667b829be8cea 0000000000000000 3c930f8a556cff41 3ca5d973905b0aea 0000000000000000 3f8667b829be8ceb 3efa7f7be2704a00
+near_singular4/min_cdar/capped/report text Optimal Cdar [budget, 1's cap, 3's floor] []
+near_singular4/min_cdar/capped/report/numbers ok 3f87272fbd0d6489 0000000000000000 3c9239e692a5836e 3ca61d1b2e93aef7 0000000000000000 3f8c10c2e11e0675 3f705fea7837710e 3efa9e4c313a6a00
+near_singular4/min_cdar/target_return/report text Optimal Cdar [budget, target return, 3's floor] []
+near_singular4/min_cdar/target_return/report/numbers ok 3f8842d0228374f1 0000000000000000 3caa290e0bc625d1 3ca51a95364457c3 0000000000000000 3f8d54575dcca597 bff67f555c86619f 3efc9828c6cfa800
+near_singular4/min_variance/given_matrix/report text Optimal Variance [budget] []
+near_singular4/min_variance/given_matrix/report/numbers ok 3f0aacc1ffd36a7d 0000000000000000 3c9331b1e0e6c783 0000000000000000 0000000000000000 3f1aacc1ffd36a7d
 near_singular4/estimate/exponentially_weighted_mean ok 3f46a5b76e63ab44 3f6d48cb78b27d24 bf350f924c861dfb bf34e70073c78617
 near_singular4/mean_variance/exponentially_weighted_mean ok 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000
 near_singular4/estimate/exponentially_weighted_mean_decay ok 3f45726d12a4ba98 3f6cf379cafadfc0 bf2ade679375d801 bf2a930ada5d4d0e
@@ -352,6 +677,166 @@ orthogonal3/min_cdar/confidence ok 3ff0000000000000 0000000000000000 00000000000
 orthogonal3/min_cdar/capped ok 3fe3333333333333 3fd7777777777778 3fa1111111111110
 orthogonal3/min_cdar/target_return ok 3ff0000000000000 0000000000000000 0000000000000000
 orthogonal3/min_variance/given_matrix ok 3fd8202ae3da78a1 3fd51c25875f298d 3fd2c3af94c65dd2
+orthogonal3/equal_weight/report text Rule - [] []
+orthogonal3/equal_weight/report/numbers ok
+orthogonal3/inverse_volatility/report text Rule - [] []
+orthogonal3/inverse_volatility/report/numbers ok
+orthogonal3/inverse_variance/report text Rule - [] []
+orthogonal3/inverse_variance/report/numbers ok
+orthogonal3/min_variance/report text Optimal Variance [budget] []
+orthogonal3/min_variance/report/numbers ok 3f1aa1688d518954 0000000000000000 3c9339e000000000 0000000000000000 0000000000000000 3f2aa1688d518952
+orthogonal3/min_variance/short/report text Optimal Variance [budget] []
+orthogonal3/min_variance/short/report/numbers ok 3f1aa1688d518954 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f2aa1688d518953
+orthogonal3/min_variance/capped/report text Optimal Variance [budget, 0's cap] []
+orthogonal3/min_variance/capped/report/numbers ok 3f1e7a861fb0e708 0000000000000000 3cc6e35ffffffffa 0000000000000000 0000000000000000 3f365e9f80f29213 3f27c4897901bb35
+orthogonal3/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.30000000000000004 }
+orthogonal3/min_variance/assets_and_groups/report text Optimal Variance [budget, 0's cap] []
+orthogonal3/min_variance/assets_and_groups/report/numbers ok 3f22599ed7c6fbd3 0000000000000000 3c924f8000000000 0000000000000000 0000000000000000 3f3bf647612f3696 3f33395112d07587
+orthogonal3/min_variance/shrinkage/report text Optimal Variance [budget] []
+orthogonal3/min_variance/shrinkage/report/numbers ok 3f22eb0b8fbfd534 0000000000000000 3cab105ff21f25ba 0000000000000000 0000000000000000 3f32eb0b8fbfd534
+orthogonal3/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] []
+orthogonal3/min_variance/ledoit_wolf_variance/report/numbers ok 3f2ca3386e8ebd8e 0000000000000000 3cbad16276276273 0000000000000000 0000000000000000 3f3ca3386e8ebd8e
+orthogonal3/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget] []
+orthogonal3/min_variance/ledoit_wolf_correlation/report/numbers ok 3f1aa1688d518954 0000000000000000 3c9339e000000000 0000000000000000 0000000000000000 3f2aa1688d518952
+orthogonal3/min_variance/regularization/report text Optimal Variance [budget] []
+orthogonal3/min_variance/regularization/report/numbers ok 3f1acae890beae85 0000000000000000 3cb31c18540f9ce9 0000000000000000 0000000000000000 3f2acae890beae83
+orthogonal3/min_variance/exponentially_weighted/report text Optimal Variance [budget] []
+orthogonal3/min_variance/exponentially_weighted/report/numbers ok 3f19a1e77bbb2f08 0000000000000000 3c8d801a27fca1c3 0000000000000000 0000000000000000 3f29a1e77bbb2f07
+orthogonal3/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget] []
+orthogonal3/min_variance/exponentially_weighted_decay/report/numbers ok 3f19c0150edaaa17 3c874338338603bd 3cae3bc4fb81d3cd 0000000000000000 0000000000000000 3f29c0150edaaa1b
+orthogonal3/min_variance/semicovariance/report text Optimal Variance [budget, 1's floor, 2's floor] []
+orthogonal3/min_variance/semicovariance/report/numbers ok 3f1179ec9cbd821e 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f2179ec9cbd821e 0000000000000000 3f2179ec9cbd821e
+orthogonal3/min_variance/semicovariance_below/report text Optimal Variance [budget, 2's floor] []
+orthogonal3/min_variance/semicovariance_below/report/numbers ok 3f0fb20a1b919b6b 0000000000000000 3c96554ef7439b75 0000000000000000 0000000000000000 3f1fb20a1b919b6a 3f1c4f9af1d648b4
+orthogonal3/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+orthogonal3/min_variance/short_shrinkage/report/numbers ok 3f278aa1193f65fd 0000000000000000 3c95bfb1d83cff19 0000000000000000 0000000000000000 3f378aa1193f65fc
+orthogonal3/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+orthogonal3/min_variance/max_turnover/report/numbers ok 3f2a45ccaac78f8e 3c7d1745d1745d17 3c8f63b6db6db6dc 0000000000000000 3c59b6db6db6db6f 3f423456789abcdf 3f3cd5f99c38b04c
+orthogonal3/min_variance/turnover_penalty/report text Optimal Variance [budget] []
+orthogonal3/min_variance/turnover_penalty/report/numbers ok 3f206523323dbb10 0000000000000000 3c98a86c3fc700a9 0000000000000000 0000000000000000 3f306523323dbb0f
+orthogonal3/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+orthogonal3/min_variance/short_max_turnover/report/numbers ok 3f2a45ccaac78f8e 3c7d1745d1745d17 3c8f63b6db6db6dc 0000000000000000 3c59b6db6db6db6f 3f423456789abcdf 3f3cd5f99c38b04c
+orthogonal3/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap] []
+orthogonal3/min_variance/groups_max_turnover/report/numbers ok 3f253f8bd75113be 0000000000000000 3c83f9a2e8ba2e8c 0000000000000000 0000000000000000 3f3ddaf4366e68f3 3f35688ea66825ca
+orthogonal3/min_variance/per_asset_bounds/report text Optimal Variance [budget, 0's cap] []
+orthogonal3/min_variance/per_asset_bounds/report/numbers ok 3f22599ed7c6fbd3 0000000000000000 3c924f8000000000 0000000000000000 0000000000000000 3f3bf647612f3696 3f33395112d07587
+orthogonal3/mean_variance/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/report/numbers ok bf40a4e15852f5d4 0000000000000000 3cc339dffffffffd 0000000000000000 0000000000000000 bf50a4e15852f5d4
+orthogonal3/mean_variance/short/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/short/report/numbers ok bf40a4e15852f5d5 0000000000000000 3c9ec2ffffffffff 0000000000000000 0000000000000000 bf50a4e15852f5d5
+orthogonal3/mean_variance/target_return/report text Optimal Variance [budget, target return] []
+orthogonal3/mean_variance/target_return/report/numbers ok 3f1aa1688d518954 0000000000000000 3c9339e000000000 0000000000000000 0000000000000000 3f2aa1688d518952 0000000000000000
+orthogonal3/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+orthogonal3/mean_variance/target_return_short/report/numbers ok 3f1aa1688d518954 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f2aa1688d518953 0000000000000000
+orthogonal3/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget] []
+orthogonal3/mean_variance/target_volatility/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget] []
+orthogonal3/mean_variance/target_volatility_short/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/mean_variance/capped/report text Optimal Utility [budget, 0's cap] []
+orthogonal3/mean_variance/capped/report/numbers ok bf430c93d3ce9065 0000000000000000 3c924f7ffffffffd 0000000000000000 0000000000000000 bf5bf647612f369a 3f4db5abd7422a07
+orthogonal3/mean_variance/expected_returns/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/expected_returns/report/numbers ok 3ef72e9b769e6d80 3c875a85e4dd8691 3cc2eaea18a4472d 0000000000000000 0000000000000000 bf3fef906178c7af
+orthogonal3/mean_variance/shrinkage/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/shrinkage/report/numbers ok bf47a5ce73afca80 0000000000000000 3cb5a6b32818eafb 0000000000000000 0000000000000000 bf57a5ce73afca80
+orthogonal3/mean_variance/transaction_costs/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/transaction_costs/report/numbers ok bf519d8fe8a7cd59 0000000000000000 3ca13d7627627627 0000000000000000 0000000000000000 bf5c29d111ec6071
+orthogonal3/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/transaction_costs_per_asset/report/numbers ok bf4d5f0b365b5b7e 0000000000000000 3cb5db146cefa8d7 0000000000000000 0000000000000000 bf54be0b2f5dc9a7
+orthogonal3/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+orthogonal3/mean_variance/max_turnover/report/numbers ok bf4a8f6ecd2558b2 0000000000000000 3c7ff5d1745d1740 0000000000000000 3c716e4ae0a1e5b2 bf62a8d8a205019b 3f5ac2b250022f43
+orthogonal3/mean_variance/turnover_penalty/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/turnover_penalty/report/numbers ok bf418a3b22dfe734 0000000000000000 3cbb7ab103d55409 0000000000000000 0000000000000000 bf518a3b22dfe735
+orthogonal3/mean_variance/target_return_costs/report text Optimal Variance [budget, target return] []
+orthogonal3/mean_variance/target_return_costs/report/numbers ok 3f3463940c326d23 0000000000000000 0000000000000000 0000000000000000 3cb8000000000000 3f71d7218aac1f7f 4021111111111111
+orthogonal3/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return, turnover cap] []
+orthogonal3/mean_variance/target_return_max_turnover/report/numbers ok 3f253f8bd75113c6 0000000000000000 3cc5393d1745d16e 0000000000000000 3c845602061236a2 3f3ddaf4366e68f5 0000000000000000 3f35688ea66825ce
+orthogonal3/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+orthogonal3/mean_variance/target_return_turnover_penalty/report/numbers ok 3f206523323dbb10 0000000000000000 3c98a86c3fc700a9 0000000000000000 0000000000000000 3f306523323dbb0f 0000000000000000
+orthogonal3/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0's cap] []
+orthogonal3/mean_variance/target_return_groups/report/numbers ok 3f22599ed7c6fbd3 0000000000000000 3c924f8000000000 0000000000000000 0000000000000000 3f3bf647612f3696 0000000000000000 3f33395112d07587
+orthogonal3/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+orthogonal3/mean_variance/short_max_turnover/report/numbers ok bf4a8f6ecd2558b3 0000000000000000 3c8ff5d1745d1740 0000000000000000 3c573db92b828797 bf62a8d8a205019b 3f5ac2b250022f42
+orthogonal3/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+orthogonal3/mean_variance/short_transaction_costs/report/numbers ok bf519d8fe8a7cd5a 0000000000000000 3c96fc9d89d89d88 0000000000000000 0000000000000000 bf5c29d111ec6070
+orthogonal3/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's cap] []
+orthogonal3/mean_variance/groups_transaction_costs/report/numbers ok bf51e6aa5cfe8f10 0000000000000000 3c9193fffffffffd 0000000000000000 0000000000000000 bf64ef6371185939 3f4d208a5a912e46
+orthogonal3/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's cap] []
+orthogonal3/mean_variance/per_asset_bounds/report/numbers ok bf46f0068db8bac5 3c8999999999999a 3cb5f8fffffffffd 0000000000000000 0000000000000000 bf6179ec9cbd8220 3f5807a5578492ed
+orthogonal3/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+orthogonal3/max_sharpe/report err NoPositiveExcessReturn { risk_free_rate: 0.0, highest_return: 0.0 }
+orthogonal3/max_sharpe/short/report err RiskFreeRateTooHigh { risk_free_rate: 0.0, min_variance_return: 0.0 }
+orthogonal3/max_sharpe/risk_free_rate/report err NoPositiveExcessReturn { risk_free_rate: 0.0001, highest_return: 0.0 }
+orthogonal3/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget] []
+orthogonal3/max_sharpe/expected_returns/report/numbers ok 3faafe79a755fcdc 0000000000000000 3c9628d4e5e0a72f 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+orthogonal3/max_sharpe/short_expected_returns/report/numbers ok 3faafe79a755fcdd 3c85bc8dedd1aaf7 3c9fc4924924924c 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/max_sharpe/shrinkage/report err NoPositiveExcessReturn { risk_free_rate: 0.0, highest_return: 0.0 }
+orthogonal3/max_diversification/report text Optimal DiversificationRatio [budget] []
+orthogonal3/max_diversification/report/numbers ok 3ffbb67ae8584cab 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] []
+orthogonal3/max_diversification/shrinkage/report/numbers ok 3ffbb67ae8584cac 0000000000000000 3c974843d087a10e 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] []
+orthogonal3/max_diversification/ledoit_wolf/report/numbers ok 3ffbb67ae8584cab 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+orthogonal3/risk_parity/report text Converged - [] []
+orthogonal3/risk_parity/report/numbers ok 0000000000000000 3cc0f876ccdf6cda 0000000000000000 0000000000000000
+orthogonal3/risk_parity/budgets/report text Converged - [] []
+orthogonal3/risk_parity/budgets/report/numbers ok 0000000000000000 3d7c0ed0aee7f76f 0000000000000000 0000000000000000
+orthogonal3/risk_parity/shrinkage/report text Converged - [] []
+orthogonal3/risk_parity/shrinkage/report/numbers ok 0000000000000000 3cc432f24fb01c7b 0000000000000000 0000000000000000
+orthogonal3/hrp/report text Rule - [] []
+orthogonal3/hrp/report/numbers ok
+orthogonal3/hrp/complete/report text Rule - [] []
+orthogonal3/hrp/complete/report/numbers ok
+orthogonal3/hrp/average/report text Rule - [] []
+orthogonal3/hrp/average/report/numbers ok
+orthogonal3/hrp/ward/report text Rule - [] []
+orthogonal3/hrp/ward/report/numbers ok
+orthogonal3/hrp/shrinkage/report text Rule - [] []
+orthogonal3/hrp/shrinkage/report/numbers ok
+orthogonal3/herc/report text Rule - [] []
+orthogonal3/herc/report/numbers ok
+orthogonal3/herc/complete/report text Rule - [] []
+orthogonal3/herc/complete/report/numbers ok
+orthogonal3/herc/average/report text Rule - [] []
+orthogonal3/herc/average/report/numbers ok
+orthogonal3/herc/ward/report text Rule - [] []
+orthogonal3/herc/ward/report/numbers ok
+orthogonal3/herc/two_clusters/report text Rule - [] []
+orthogonal3/herc/two_clusters/report/numbers ok
+orthogonal3/herc/at_most_one_cluster/report text Rule - [] []
+orthogonal3/herc/at_most_one_cluster/report/numbers ok
+orthogonal3/herc/shrinkage/report text Rule - [] []
+orthogonal3/herc/shrinkage/report/numbers ok
+orthogonal3/min_cvar/report text Optimal Cvar [budget] []
+orthogonal3/min_cvar/report/numbers ok 3f7767dce434a9b2 0000000000000000 3ca0680000000001 0000000000000000 3c9d2aaaaaaaaaaa 3f7767dce434a9b2
+orthogonal3/min_cvar/confidence/report text Optimal Cvar [budget] []
+orthogonal3/min_cvar/confidence/report/numbers ok 3f7767dce434a9b2 0000000000000000 3ca0680000000001 0000000000000000 3c9d2aaaaaaaaaaa 3f7767dce434a9b2
+orthogonal3/min_cvar/capped/report text Optimal Cvar [budget] []
+orthogonal3/min_cvar/capped/report/numbers ok 3f7767dce434a9b2 0000000000000000 3ca0680000000001 0000000000000000 3c9d2aaaaaaaaaaa 3f7767dce434a9b2
+orthogonal3/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0's cap] []
+orthogonal3/min_cvar/assets_and_groups/report/numbers ok 3f7eb851eb851eba 0000000000000000 3c90aaaaaaaaaaab 0000000000000000 3c9c924924924924 3f947ae147ae147b 3f9999999999999a
+orthogonal3/min_cvar/target_return/report text Optimal Cvar [budget, target return] []
+orthogonal3/min_cvar/target_return/report/numbers ok 3f7767dce434a9b2 0000000000000000 3ca0680000000001 0000000000000000 3c9d2aaaaaaaaaaa 3f7767dce434a9b2 0000000000000000
+orthogonal3/min_mad/report text Optimal Mad [budget, 2's floor] []
+orthogonal3/min_mad/report/numbers ok 3f7b4e81b4e81b50 0000000000000000 0000000000000000 0000000000000000 3ca2bfffffffffff 3f7b4e81b4e81b4e 3f7b4e81b4e81b50
+orthogonal3/min_mad/downside/report text Optimal Mad [budget, 2's floor] []
+orthogonal3/min_mad/downside/report/numbers ok 3f6b4e81b4e81b50 0000000000000000 3c70aaaaaaaaaaab 0000000000000000 0000000000000000 3f6b4e81b4e81b4e 3f6b4e81b4e81b4e
+orthogonal3/min_mad/downside_threshold/report text Optimal Mad [budget, 2's floor] []
+orthogonal3/min_mad/downside_threshold/report/numbers ok 3f70624dd2f1a9fc 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f6b4e81b4e81b4f 3f6b4e81b4e81b4c
+orthogonal3/min_mad/capped/report text Optimal Mad [budget, 0's cap] []
+orthogonal3/min_mad/capped/report/numbers ok 3f7e098ead65b7a4 0000000000000000 3c856db6db6db6dc 0000000000000000 3c910ba2e8ba2e8b 3f8b4e81b4e81b4e 3f847ae147ae147a
+orthogonal3/min_mad/target_return/report text Optimal Mad [budget, target return, 2's floor] []
+orthogonal3/min_mad/target_return/report/numbers ok 3f7b4e81b4e81b50 0000000000000000 0000000000000000 0000000000000000 3ca2bfffffffffff 3f7b4e81b4e81b4e 0000000000000000 3f7b4e81b4e81b50
+orthogonal3/min_cdar/report text Optimal Cdar [budget, 1's floor, 2's floor] []
+orthogonal3/min_cdar/report/numbers ok 3f847ae147ae147b 0000000000000000 0000000000000000 3ca8ffffffffffff 0000000000000000 3f847ae147ae147c 3c40000000000000 3f9eb851eb851eba
+orthogonal3/min_cdar/confidence/report text Optimal Cdar [budget, 1's floor, 2's floor] []
+orthogonal3/min_cdar/confidence/report/numbers ok 3f847ae147ae147b 0000000000000000 0000000000000000 3ca8ffffffffffff 0000000000000000 3f847ae147ae147c 3c40000000000000 3f9eb851eb851eba
+orthogonal3/min_cdar/capped/report text Optimal Cdar [budget, 0's cap] []
+orthogonal3/min_cdar/capped/report/numbers ok 3f8e098ead65b7a4 0000000000000000 3cac1ffffffffffd 0000000000000000 3ca10ba2e8ba2e8c 3f9b4e81b4e81b51 3f947ae147ae147d
+orthogonal3/min_cdar/target_return/report text Optimal Cdar [budget, target return, 1's floor, 2's floor] []
+orthogonal3/min_cdar/target_return/report/numbers ok 3f847ae147ae147b 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f847ae147ae147b 0000000000000000 3f847ae147ae147b 3f9eb851eb851eb8
+orthogonal3/min_variance/given_matrix/report text Optimal Variance [budget] []
+orthogonal3/min_variance/given_matrix/report/numbers ok 3f0d90317fa11445 0000000000000000 3c91519ca47c8dab 0000000000000000 0000000000000000 3f1d90317fa11444
 orthogonal3/estimate/exponentially_weighted_mean ok bf36b4368d208b97 bf56ad3eecd1ef32 3f1923a5aa83a6b8
 orthogonal3/mean_variance/exponentially_weighted_mean ok 3fec9e72f7e67dba 3f9db956296d1bc6 3fb39e12b670cb3c
 orthogonal3/estimate/exponentially_weighted_mean_decay ok bf3444d4669c7350 bf543fdf042b2b60 3f140a6ddf2d5c74
@@ -486,6 +971,171 @@ prices10x60/min_cdar/confidence ok 3fbae2be3a31652a 0000000000000000 3fb67f8be80
 prices10x60/min_cdar/capped ok 3fb6252818e543a7 0000000000000000 3fb4f4c5cda8680a 3fc0f2546184865a 3fc62e781bdc12fe 3fbe453eb1c42d5d 3faa712417848330 0000000000000000 3fd6c9aa184aaca9 0000000000000000
 prices10x60/min_cdar/target_return ok 0000000000000000 3f9dc6cda4710198 0000000000000000 3fd8ee4126f20814 3fb10e30a9082116 3fbf7bdd55121dca 0000000000000000 0000000000000000 3fcddf7a823e5734 3fc446227c425901
 prices10x60/min_variance/given_matrix ok 3fc3a58b621dec99 3fc130d9f5da2f00 3fbe8fbc5fbcc55c 3fbb815cbc904b32 3fb9013d08832d14 3fb6ebcd47cd9405 3fb5286eb86efec7 3fb3a58b621dec96 3fb2563dd30adcd0 3fb130d9f5da2eff
+prices10x60/equal_weight/report text Rule - [] []
+prices10x60/equal_weight/report/numbers ok
+prices10x60/inverse_volatility/report text Rule - [] []
+prices10x60/inverse_volatility/report/numbers ok
+prices10x60/inverse_variance/report text Rule - [] []
+prices10x60/inverse_variance/report/numbers ok
+prices10x60/min_variance/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 8's floor] []
+prices10x60/min_variance/report/numbers ok 3f1154a333d52131 0000000000000000 3caa5ff2a5b04070 0000000000000000 0000000000000000 3f2154a333d52132 3eae956d97d05700 3eeb7f7f57300200 3f00a7a49fc93294 3ed14f0165df5740
+prices10x60/min_variance/short/report text Optimal Variance [budget] []
+prices10x60/min_variance/short/report/numbers ok 3f1093fd6005abb5 3c86ce988ac03eb1 3cb335f8e94b430a 0000000000000000 0000000000000000 3f2093fd6005abb4
+prices10x60/min_variance/capped/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 8's floor] []
+prices10x60/min_variance/capped/report/numbers ok 3f1154a333d52131 0000000000000000 3caa5ff2a5b04070 0000000000000000 0000000000000000 3f2154a333d52132 3eae956d97d05700 3eeb7f7f57300200 3f00a7a49fc93294 3ed14f0165df5740
+prices10x60/min_variance/caps_too_low/report text Optimal Variance [budget, 0's cap, 1's cap, 2's cap, 3's cap, 4's cap, 5's cap, 6's cap, 7's cap, 8's cap, 9's cap] []
+prices10x60/min_variance/caps_too_low/report/numbers ok 3f154b54c2d14c47 3c9e79e79e79e79c 0000000000000000 3cb90a1f723f12c3 0000000000000000 3f298f40264e4dea 3f03d835e5b1f7a4 3f118000a7a898f4 3ed908a90cf56b60 3ed91bb66a6b0860 3f18055901de30ae 3ef83da7e12c09c0 3f05aa5e81ef7d74 3ed3bddc762c9700 0000000000000000 3f0934646291932c
+prices10x60/min_variance/assets_and_groups/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 8's floor] []
+prices10x60/min_variance/assets_and_groups/report/numbers ok 3f1154a333d52132 0000000000000000 3cb3c7f5fc443054 0000000000000000 0000000000000000 3f2154a333d52130 3eae956d97d05800 3eeb7f7f57300220 3f00a7a49fc932a0 3ed14f0165df5780
+prices10x60/min_variance/shrinkage/report text Optimal Variance [budget, 3's floor, 7's floor] []
+prices10x60/min_variance/shrinkage/report/numbers ok 3f108bbbd309ffcc 0000000000000000 3cbc810b930f02cf 0000000000000000 0000000000000000 3f208bbbd309ffcb 3ed900b05a6aa500 3ef6aa006ab519d8
+prices10x60/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget, 3's floor, 7's floor] []
+prices10x60/min_variance/ledoit_wolf_variance/report/numbers ok 3f1031de818ef2ed 0000000000000000 3cbd7d992d0725f7 0000000000000000 0000000000000000 3f2031de818ef2ee 3ecaa985ca9961c0 3ef2aa9b497e6640
+prices10x60/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget] []
+prices10x60/min_variance/ledoit_wolf_correlation/report/numbers ok 3f139ba8a2365b24 3c9c71416e23b5ee 3caa1c9aaf81139f 0000000000000000 0000000000000000 3f239ba8a2365b24
+prices10x60/min_variance/regularization/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 8's floor] []
+prices10x60/min_variance/regularization/report/numbers ok 3f11615de059cff0 0000000000000000 3c9a584f500e63dc 0000000000000000 0000000000000000 3f21615de059cfef 3ea46102b662f700 3eeabdee1406eb50 3f006ed5a68d1904 3ecf70dd9025c580
+prices10x60/min_variance/exponentially_weighted/report text Optimal Variance [budget, 7's floor] []
+prices10x60/min_variance/exponentially_weighted/report/numbers ok 3f11fa7e73ac5a07 0000000000000000 3c9a8bbfbd6586b9 0000000000000000 0000000000000000 3f21fa7e73ac5a07 3ef4f116c1a7b860
+prices10x60/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 7's floor] []
+prices10x60/min_variance/exponentially_weighted_decay/report/numbers ok 3f12368bedbec90b 0000000000000000 3cb393ddc521832c 0000000000000000 0000000000000000 3f22368bedbec90a 3ef66b394a930910
+prices10x60/min_variance/semicovariance/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor] []
+prices10x60/min_variance/semicovariance/report/numbers ok 3f09985403792034 0000000000000000 3cac80dd41786076 0000000000000000 0000000000000000 3f19985403792033 3ecbe02f3ba3da00 3ecd9dbd0aae7c80 3ee59618bc340c30
+prices10x60/min_variance/semicovariance_below/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_variance/semicovariance_below/report/numbers ok 3f0364232a9f5b19 0000000000000000 3c9733645f85430a 0000000000000000 0000000000000000 3f1364232a9f5b19 3ecabbaa6e517de0 3ef1bbbfa0b55df0 3ef108e1365478a8 3ef56aae442ed8a4
+prices10x60/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+prices10x60/min_variance/short_shrinkage/report/numbers ok 3f0f2ca73bf67b21 0000000000000000 3cb16f0c55d6aa32 0000000000000000 0000000000000000 3f1f2ca73bf67b1e
+prices10x60/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+prices10x60/min_variance/max_turnover/report/numbers ok 3f135b165550a7be 3c9d1745d1745d17 3c907492aab37d70 0000000000000000 3c43a64c498dc187 3f236530d7a1d037 3eff864f27faaa6a
+prices10x60/min_variance/turnover_penalty/report text Optimal Variance [budget, 7's floor] []
+prices10x60/min_variance/turnover_penalty/report/numbers ok 3f12f32b45edca22 0000000000000000 3cb1b6b3dc276de5 0000000000000000 0000000000000000 3f22f32b45edca22 3ebb59d005357f80
+prices10x60/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+prices10x60/min_variance/short_max_turnover/report/numbers ok 3f135b165550a7be 3ca5d1745d1745d1 3ca8aedc000d3c29 0000000000000000 3c6d79726e54a247 3f236530d7a1d036 3eff864f27faaa66
+prices10x60/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap] []
+prices10x60/min_variance/groups_max_turnover/report/numbers ok 3f12a78480bfd863 3c9c80fac1e48f86 3cbdead0bbd51fe7 0000000000000000 3c715b3fdb504c37 3f2359370eefb064 3ef8e85f510454ae
+prices10x60/min_variance/per_asset_bounds/report text Optimal Variance [budget, 2's floor, 3's floor, 7's floor, 8's floor] []
+prices10x60/min_variance/per_asset_bounds/report/numbers ok 3f1154a333d52133 3c9bd021bde52e1d 3cb3c7f5fc443053 0000000000000000 0000000000000000 3f2154a333d52131 3eae956d97d05900 3eeb7f7f57300210 3f00a7a49fc932a0 3ed14f0165df57a0
+prices10x60/mean_variance/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/report/numbers ok 3f70a9b693c6bce8 0000000000000000 3c9829f50180027a 0000000000000000 0000000000000000 3f691840f0116007 3f57d9d01778f3d6 3f5bf113654f8a12 3f51b1b9927c1e9a 3f6991c45fd43d6e 3f636bbd5c77d7ce 3f5593d2030fcf42 3f6789e5d6618fa2 3f741bd9f4d845bc
+prices10x60/mean_variance/short/report text Optimal Utility [budget] []
+prices10x60/mean_variance/short/report/numbers ok 3f8739b8edc2d348 3c927389ba6d06bc 3c97b46190a2fb02 0000000000000000 0000000000000000 3f5272192984111a
+prices10x60/mean_variance/target_return/report text Optimal Variance [budget, target return, 3's floor, 7's floor, 8's floor] []
+prices10x60/mean_variance/target_return/report/numbers ok 3f116c522ff73817 3c8bd28972331594 3caaa5875162053f 0000000000000000 0000000000000000 3f20b7b1fae5742b 3f675bf3d30f3661 3eef7ad7c5e5c3b0 3f011bc69c96c83c 3e82319070f00400
+prices10x60/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+prices10x60/mean_variance/target_return_short/report/numbers ok 3f1099aea61bbcab 3c96ab47b25925b8 3ca312c4fc4ba6dc 0000000000000000 0000000000000000 3f2046c1066a7e79 3f5572fc240e66d7
+prices10x60/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, target volatility, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/target_volatility/report/numbers ok 3f74add3320435e7 0000000000000000 3ca829f501800279 0000000000000000 3d0225e6697d95b4 3f635ca5b9389446 3fc880aca03b6716 3f50bae1afd9c71c 3f549b5c87b5c843 3f4988ac0cc8224c 3f65f87b16026f6d 3f5ce7692edf96e6 3f49d87da92007e8 3f645ec4d761f0d3 3f71f8bdd946c582
+prices10x60/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+prices10x60/mean_variance/target_volatility_short/report/numbers ok 3f7c4268b3918ad3 3c89c49bba445e83 3c951f59238976b0 0000000000000000 3cfb7825548fb579 bf462f3c585a5600 3fe148cc202d8333
+prices10x60/mean_variance/capped/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 5's cap, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/capped/report/numbers ok 3f7092f87d506a83 0000000000000000 3c88d6e3ab85158f 0000000000000000 0000000000000000 3f67deef8e40f1f8 3f55b0df8d20d227 3f584c6228cc5992 3f4e9bfdb96ddbe4 3f688e61d8b85416 3f62ba77dc6a0328 3f32707f5dc77d78 3f53aba136084556 3f66d21bfd3dea3f 3f739bc3afc10742
+prices10x60/mean_variance/expected_returns/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor] []
+prices10x60/mean_variance/expected_returns/report/numbers ok 3f4a54999c60a53e 0000000000000000 3ca0bdb6db6db6db 0000000000000000 0000000000000000 3f37c23eaaf797a6 3f40a7c10db6c2d8 3f2c74f8810ce58e 3f3e5e8e86e77404 3f3ca8ea06ecc188
+prices10x60/mean_variance/shrinkage/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/shrinkage/report/numbers ok 3f70d2c31559585f 0000000000000000 3c8829f50180027a 0000000000000000 0000000000000000 3f69d581cd14f2df 3f583aa80bfc1d42 3f5be8ee971436ca 3f51660874092b96 3f69ca47cc2a31fd 3f641e5db09f82b8 3f5674c6a2992abe 3f67bc195a060d38 3f7450526363775c
+prices10x60/mean_variance/transaction_costs/report text Optimal Utility [budget, 3's floor, 4's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/transaction_costs/report/numbers ok 3f655f5143307af0 3c98dc84ca879120 3c8829f501800279 0000000000000000 0000000000000000 3f6422dfe7e70527 3f5a7b472646f2ec 3f48dc964abb8a96 3f54000f2a8b937e 3f6bbdfd4b96d446
+prices10x60/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget, 0's floor, 1's floor, 3's floor, 4's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/transaction_costs_per_asset/report/numbers ok 3f65b95b6f8c7005 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f627dabd1034737 3f29fa9aaa331968 3f30ace8bf2e3aec 3f5a0ff70c305152 3f449373a911d0ea 3f4a991768998c50 3f66a037fde43fec
+prices10x60/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap, 9's floor] []
+prices10x60/mean_variance/max_turnover/report/numbers ok 3f648adc231139aa 3ca1642c8590b217 3ca829f501800279 0000000000000000 3c7c9c2f657a24b3 3f5f4cb8b0b4504b 3f616db2bc3044b6 3f5cff8a842c9570
+prices10x60/mean_variance/turnover_penalty/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/turnover_penalty/report/numbers ok 3f7074a859285122 0000000000000000 3c88122203fc533b 0000000000000000 0000000000000000 3f686b0fc7882341 3f5641628857550b 3f59e818a2b0f226 3f5007df6cfdb070 3f68ca9de3caec5e 3f62bced1d34a00c 3f540e9530c0aaaf 3f66d9271f9246dc 3f73b8c0866a6eec
+prices10x60/mean_variance/target_return_costs/report text Optimal Variance [budget, target return, 3's floor, 7's floor] []
+prices10x60/mean_variance/target_return_costs/report/numbers ok 3f11eaec23caa291 0000000000000000 3caa7f199336b920 0000000000000000 0000000000000000 3f201ea007cd1922 3f7dc37f79a14430 3eee40dbdd3abc3d 3f0080964dc6f7e3
+prices10x60/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return, turnover cap] []
+prices10x60/mean_variance/target_return_max_turnover/report/numbers ok 3f12acb31b85b9aa 3ca8590b21642c86 3ca21f59faf69822 0000000000000000 3c6a7472b6b4ff2f 3f23d6562a5f0731 bf6001cd4a9e0449 3ef8f1024de19993
+prices10x60/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return, 7's floor] []
+prices10x60/mean_variance/target_return_turnover_penalty/report/numbers ok 3f12f62e1c0ecabe 3c8786700be8134d 3cb724fe4afda0f9 0000000000000000 0000000000000000 3f22a6eac5dc5c8d 3f54804cac0b8596 3ec626b87f51b400
+prices10x60/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 3's floor, 7's floor, 8's floor] []
+prices10x60/mean_variance/target_return_groups/report/numbers ok 3f116c522ff73816 3c96230b970d2332 3c9aa5875162053f 0000000000000000 0000000000000000 3f20b7b1fae5742a 3f675bf3d30f3672 3eef7ad7c5e5c3d0 3f011bc69c96c844 3e82319070f00400
+prices10x60/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+prices10x60/mean_variance/short_max_turnover/report/numbers ok 3f65402ddc59ab4b 3c9b3bea3677d46b 3c9811d24d5a242f 0000000000000000 0000000000000000 3f50eeb107533bf2 3f688484b1f70d31
+prices10x60/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+prices10x60/mean_variance/short_transaction_costs/report/numbers ok 3f757db9da5b5961 0000000000000000 3c85448cd17cdef5 0000000000000000 0000000000000000 3f4970ef369e6d10
+prices10x60/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 3's floor, 4's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/groups_transaction_costs/report/numbers ok 3f655f5143307af1 0000000000000000 3c8829f501800279 0000000000000000 0000000000000000 3f6422dfe7e70527 3f5a7b472646f2ee 3f48dc964abb8a94 3f54000f2a8b937e 3f6bbdfd4b96d446
+prices10x60/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 4's floor, 6's floor, 7's floor, 9's floor] []
+prices10x60/mean_variance/per_asset_bounds/report/numbers ok 3f705a6552596116 0000000000000000 3c8829f50180027a 0000000000000000 0000000000000000 3f6995337c38174b 3f59b8f8cce06e68 3f5c6700db49ab98 3f5278cfd6207a46 3f6a28b91cdc9612 3f63e4208760fbc2 3f57189d2fb9417e 3f67f2f3a8f9b07d 3f746151ec87725c
+prices10x60/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+prices10x60/max_sharpe/report text Optimal SharpeRatio [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/max_sharpe/report/numbers ok 3fd7ade7dd4e4119 0000000000000000 3c93fb8cc3000481 0000000000000000 0000000000000000 0000000000000000 3f86e0c2c5a6128c 3f92b21152ac140b 3fc47458ecfe8693 3fc12fd547fcb75b 3fd14a63d91846a6
+prices10x60/max_sharpe/short/report text Optimal SharpeRatio [budget] []
+prices10x60/max_sharpe/short/report/numbers ok 3fdfcc4ae5fb34b9 3c97f583e63cb326 3c9e82916ff645e2 0000000000000000 0000000000000000 0000000000000000
+prices10x60/max_sharpe/risk_free_rate/report text Optimal SharpeRatio [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/max_sharpe/risk_free_rate/report/numbers ok 3fd720637f763d5d 3c88965b63a7ee3a 3c83d1c1a2c13155 0000000000000000 0000000000000000 3f8180019506fa24 3f898a525a849ad2 3f92da60ef0ee93e 3fc40979b9428488 3fc0a8e9a335bc1d 3fd113c707bb21f2
+prices10x60/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget, 0's floor, 1's floor, 2's floor, 3's floor, 7's floor] []
+prices10x60/max_sharpe/expected_returns/report/numbers ok 3fc128cafcf5af7e 0000000000000000 3c91e8899682875b 0000000000000000 0000000000000000 0000000000000000 3faafb8a0ebc85ac 3f8d78c2056d8472 3faaab1ddb8a2f44 3fabb35f7a7f2dfb 3f7979864a7ff98a
+prices10x60/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+prices10x60/max_sharpe/short_expected_returns/report/numbers ok 3fc3dc5db40aed26 3c838798b00cdb3f 3c92c5ce1a6b4d6b 0000000000000000 0000000000000000 0000000000000000
+prices10x60/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/max_sharpe/shrinkage/report/numbers ok 3fd84b07a2b5cf41 0000000000000000 3ca5082d0c542db9 0000000000000000 0000000000000000 0000000000000000 3f6fd937df024814 3fc3983a6bcad71e 3fc0c6b78105452b 3fd16fc5ee9da2a8
+prices10x60/max_diversification/report text Optimal DiversificationRatio [budget, 2's floor, 3's floor, 7's floor] []
+prices10x60/max_diversification/report/numbers ok 3ffab70cb2de46ca 3c8bde94184f2ae5 3c9660bd3251a900 0000000000000000 0000000000000000 0000000000000000 3fa017cf8b541dbe 3f47eb02ec954631 3fd293e77696366f
+prices10x60/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget, 7's floor] []
+prices10x60/max_diversification/shrinkage/report/numbers ok 3ffb85d0d8ded6b6 0000000000000000 3ca8347b490bdfb3 0000000000000000 0000000000000000 0000000000000000 3fcb0fb5d86b26e5
+prices10x60/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] []
+prices10x60/max_diversification/ledoit_wolf/report/numbers ok 3ff947b6db7947d7 0000000000000000 3c9409e13cd6efdd 0000000000000000 0000000000000000 0000000000000000
+prices10x60/risk_parity/report text Converged - [] []
+prices10x60/risk_parity/report/numbers ok 0000000000000000 3d5d5e944825f3a3 0000000000000000 0000000000000000
+prices10x60/risk_parity/budgets/report text Converged - [] []
+prices10x60/risk_parity/budgets/report/numbers ok 0000000000000000 3d519fd6a860da3d 0000000000000000 0000000000000000
+prices10x60/risk_parity/shrinkage/report text Converged - [] []
+prices10x60/risk_parity/shrinkage/report/numbers ok 0000000000000000 3d4d6bb84e3e883d 0000000000000000 0000000000000000
+prices10x60/hrp/report text Rule - [] []
+prices10x60/hrp/report/numbers ok
+prices10x60/hrp/complete/report text Rule - [] []
+prices10x60/hrp/complete/report/numbers ok
+prices10x60/hrp/average/report text Rule - [] []
+prices10x60/hrp/average/report/numbers ok
+prices10x60/hrp/ward/report text Rule - [] []
+prices10x60/hrp/ward/report/numbers ok
+prices10x60/hrp/shrinkage/report text Rule - [] []
+prices10x60/hrp/shrinkage/report/numbers ok
+prices10x60/herc/report text Rule - [] []
+prices10x60/herc/report/numbers ok
+prices10x60/herc/complete/report text Rule - [] []
+prices10x60/herc/complete/report/numbers ok
+prices10x60/herc/average/report text Rule - [] []
+prices10x60/herc/average/report/numbers ok
+prices10x60/herc/ward/report text Rule - [] []
+prices10x60/herc/ward/report/numbers ok
+prices10x60/herc/two_clusters/report text Rule - [] []
+prices10x60/herc/two_clusters/report/numbers ok
+prices10x60/herc/at_most_one_cluster/report text Rule - [] []
+prices10x60/herc/at_most_one_cluster/report/numbers ok
+prices10x60/herc/shrinkage/report text Rule - [] []
+prices10x60/herc/shrinkage/report/numbers ok
+prices10x60/min_cvar/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_cvar/report/numbers ok 3f848bf56ecb0daa 0000000000000000 3cb887f814026c7f 0000000000000000 0000000000000000 3f848bf56ecb0daa 3f71aa22748dc1f6 3f72c94235d34654 3f7806dc8b9dc054 3f804a2551cf098e 3f8585594b10df0c
+prices10x60/min_cvar/confidence/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_cvar/confidence/report/numbers ok 3f8345c2895d649d 0000000000000000 3c9139459a03f7f6 3c9750270e71e299 0000000000000000 3f8345c2895d649d 3f581d3c3e9b8e40 3f6d40c2b5b9e19c 3f708c5d5b5583da 3f7d3aa8b8b70496 3f84e86c2d8184e1
+prices10x60/min_cvar/capped/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_cvar/capped/report/numbers ok 3f848bf56ecb0daa 0000000000000000 3cb887f814026c7f 0000000000000000 0000000000000000 3f848bf56ecb0daa 3f71aa22748dc1f6 3f72c94235d34654 3f7806dc8b9dc054 3f804a2551cf098e 3f8585594b10df0c
+prices10x60/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_cvar/assets_and_groups/report/numbers ok 3f84fec143566459 0000000000000000 3cb1952f2bdd1bc3 0000000000000000 3c96ee96ed9f852e 3f846eebccba6814 3f76795a885f6a94 3f783d0efdeeb7f8 3f7b65e40eb44028 3f815f50a83cdf3c 3f80feeb1400c1ec
+prices10x60/min_cvar/target_return/report text Optimal Cvar [budget, target return, 0's floor, 2's floor, 7's floor, 9's floor] []
+prices10x60/min_cvar/target_return/report/numbers ok 3f8648c9ed9cddc4 3c87eea61c798385 3ca87366e90d00a5 0000000000000000 3c993011f7b83acb 3f8be548c9637c4c bff738bb2c43afd2 3f6f4b823cf6eae4 3f6ea7fc7c509194 3f7163f2ca74afdc 3f72623f81c54694
+prices10x60/min_mad/report text Optimal Mad [budget, 2's floor, 3's floor, 7's floor] []
+prices10x60/min_mad/report/numbers ok 3f7917a7f63d72fb 0000000000000000 3c9efd882246dc63 3c98c7829c12bbf5 0000000000000000 3f7917a7f63d72fc 3f51908c2b74fe00 3f475d428bcbb522 3f549a6042a9e1a6
+prices10x60/min_mad/downside/report text Optimal Mad [budget, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_mad/downside/report/numbers ok 3f6086a814632172 0000000000000000 3c9c310b4f92e6e2 0000000000000000 3c77c5f7744e57a4 3f6086a814632172 3f476b54032f256d 3f4e305859d4fe8b 3f540b92f51c6094 3f46bec272e5530b
+prices10x60/min_mad/downside_threshold/report text Optimal Mad [budget, 2's floor, 3's floor, 7's floor, 9's floor] []
+prices10x60/min_mad/downside_threshold/report/numbers ok 3f63e9c9488f2880 0000000000000000 3c902f7a9d61f5ac 0000000000000000 0000000000000000 3f604bd0b800d7f0 3f25c784d21e6b11 3f46c09b2b31799e 3f54204d4f44cb4b 3f3b913361ba9122
+prices10x60/min_mad/capped/report text Optimal Mad [budget, 2's floor, 3's floor, 7's floor] []
+prices10x60/min_mad/capped/report/numbers ok 3f7917a7f63d72f9 3c8b43740ce012e6 3ca73e2619b5254b 3c98c7829c12bbf6 0000000000000000 3f7917a7f63d72fc 3f51908c2b74fdfc 3f475d428bcbb52b 3f549a6042a9e19e
+prices10x60/min_mad/target_return/report text Optimal Mad [budget, target return, 2's floor, 3's floor, 7's floor] []
+prices10x60/min_mad/target_return/report/numbers ok 3f7943010f5fd309 3c859519ea169891 3c9db386fe6e001f 0000000000000000 3ca8a34eb51046cf 3f7792b212596794 3fcbf4302a773963 3f4129555356fee6 3f57c4441471987c 3f5379e1333ddc48
+prices10x60/min_cdar/report text Optimal Cdar [budget, 1's floor, 7's floor, 9's floor] []
+prices10x60/min_cdar/report/numbers ok 3f92920fc8dd2d0c 0000000000000000 3caffffffffffffa 3ca0000000000000 3cd8042f58a03a0a 3f92920fc8dd2d05 3f82538b2df15524 3f9b88357a3439b3 3f8b86d3786db256
+prices10x60/min_cdar/confidence/report text Optimal Cdar [budget, 1's floor, 7's floor, 9's floor] []
+prices10x60/min_cdar/confidence/report/numbers ok 3f92e955cd8223f0 3c9aaf051c18ac67 3ca0b5a298a7e516 0000000000000000 3cc0fb0bd9935914 3f92e955cd8223ee 3f837308df24f300 3f975f8962bfe34a 3f902b4be1bdb656
+prices10x60/min_cdar/capped/report text Optimal Cdar [budget, 1's floor, 7's floor, 9's floor] []
+prices10x60/min_cdar/capped/report/numbers ok 3f92920fc8dd2d07 3c9b29fc8fc530c3 3c9faabb1490df2d 3c90000000000000 3cbae281b9617a38 3f92920fc8dd2d04 3f82538b2df15526 3f9b88357a3439b2 3f8b86d3786db258
+prices10x60/min_cdar/target_return/report text Optimal Cdar [budget, target return, 0's floor, 2's floor, 6's floor, 7's floor] []
+prices10x60/min_cdar/target_return/report/numbers ok 3f9f8c28d2aa96d2 3c840da03d31c608 3ca90e2811bde1a7 3c9d1416c009bdec 3cb82dc72c6bd586 3fae31ef754957b0 c02dd71ba868932b 3f5fdbf74a10e630 3f89cba121da4b32 3f8f57a1873e43c4 3f97068fd67b0196
+prices10x60/min_variance/given_matrix/report text Optimal Variance [budget] []
+prices10x60/min_variance/given_matrix/report/numbers ok 3f055c9a5304bac9 0000000000000000 3ca7f7d52b1231b8 0000000000000000 0000000000000000 3f155c9a5304bac8
 prices10x60/estimate/exponentially_weighted_mean ok 3f62556ffd1ea528 3f4a54a12db76492 3f64f89a86b4fad2 bf19fc55b1a5c3ff bf6520dc028a559c 3f7c26aa3cc45c7e 3f60e393733071e6 bf48f2a39071de78 3f7a5cd8c3aefe03 bf5fc4aefd99b735
 prices10x60/mean_variance/exponentially_weighted_mean ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fe8a5b37bf95af1 0000000000000000 0000000000000000 3fcd6932101a9438 0000000000000000
 prices10x60/estimate/exponentially_weighted_mean_decay ok 3f635d05fbe648df 3f49d36786f19347 3f65650a985b53d1 3f06609e6d2f428c bf62008c8200de86 3f7af293c4bed773 3f614abfbca300c7 bf43c5275b2a9f5e 3f7960375245c29d bf5f28bcab1206bc
@@ -620,6 +1270,159 @@ rank_deficient6/min_cdar/confidence ok 0000000000000000 3fc18fbf2d74203a 0000000
 rank_deficient6/min_cdar/capped ok 0000000000000000 3fc18fbf2d74203e 0000000000000000 3fd4c66d72039c20 3fe138d97ba129e0 0000000000000000
 rank_deficient6/min_cdar/target_return ok 3fb42369a0d66407 3fc5f19521e3f8b4 0000000000000000 0000000000000000 3fd0de90e6b285c0 3fdf1fca2025e4e4
 rank_deficient6/min_variance/given_matrix ok 3fcbfe5c2713f2ed 3fc87e90a2317493 3fc5c5d5e5814b29 3fc39873b4f45d46 3fc1d0693023f7b2 3fc054606c20f85f
+rank_deficient6/equal_weight/report text Rule - [] []
+rank_deficient6/equal_weight/report/numbers ok
+rank_deficient6/inverse_volatility/report text Rule - [] []
+rank_deficient6/inverse_volatility/report/numbers ok
+rank_deficient6/inverse_variance/report text Rule - [] []
+rank_deficient6/inverse_variance/report/numbers ok
+rank_deficient6/min_variance/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/report/numbers ok 3b9e050f5a587a01 0000000000000000 3c955811379d11e0 0000000000000000 0000000000000000 bbca92b38a612b01
+rank_deficient6/min_variance/short/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/short/report/numbers ok 0000000000000000 3c9aa5e6aeee4335 3ca09cbfbf19a88b 0000000000000000 0000000000000000 bba24415b19bf7d0
+rank_deficient6/min_variance/capped/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/capped/report/numbers ok 3b9e050f5a587a01 0000000000000000 3c955811379d11e0 0000000000000000 0000000000000000 bbca92b38a612b01
+rank_deficient6/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.6 }
+rank_deficient6/min_variance/assets_and_groups/report text Optimal Variance [budget, 0's floor, 3's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/assets_and_groups/report/numbers ok 3b98bf31cd444518 0000000000000000 3c923cde85da6f26 3cad84a74908483f 0000000000000000 bbb70c85e7bed39b 3bf970c85e7bed3a 0000000000000000
+rank_deficient6/min_variance/shrinkage/report text Optimal Variance [budget, 2's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/shrinkage/report/numbers ok 3edbf88acb5a4bc7 0000000000000000 3c9ec5d270e34d06 0000000000000000 0000000000000000 3eebf88acb5a4bc5 3eb14c7f56783258
+rank_deficient6/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/ledoit_wolf_variance/report/numbers ok 3efa56929484c03e 0000000000000000 3cc5974d1cc910c6 0000000000000000 0000000000000000 3f0a56929484c03d
+rank_deficient6/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/ledoit_wolf_correlation/report/numbers ok 3ed86ce358358af5 0000000000000000 3ca0e6d2b758621c 0000000000000000 0000000000000000 3ee86ce358358af7
+rank_deficient6/min_variance/regularization/report text Optimal Variance [budget, 2's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/regularization/report/numbers ok 3e920ceafa44dab5 0000000000000000 3c6fa5258b1c59bf 0000000000000000 0000000000000000 3ea20ceafa44dac3 3e8a0c6a46176cf4
+rank_deficient6/min_variance/exponentially_weighted/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/exponentially_weighted/report/numbers ok 3bb9b0f7c530fa3c 0000000000000000 3caafef551132b7b 0000000000000000 0000000000000000 3bd10710e5b788e5
+rank_deficient6/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/exponentially_weighted_decay/report/numbers ok 3b4459e79f7e9a00 0000000000000000 3c9994da72d85331 0000000000000000 0000000000000000 3bd4c3478abf83ac
+rank_deficient6/min_variance/semicovariance/report text Optimal Variance [budget, 0's floor, 2's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/semicovariance/report/numbers ok 3ef7441e2f6b6ec0 0000000000000000 3c9b6ebba3f0ad72 0000000000000000 0000000000000000 3f07441e2f6b6ebe 3f0327d7dba4e620 3f0c1fa87d3db750
+rank_deficient6/min_variance/semicovariance_below/report text Optimal Variance [budget, 0's floor, 2's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/semicovariance_below/report/numbers ok 3ec42b4bb2509e51 0000000000000000 3c7ff4adbc56b1de 0000000000000000 0000000000000000 3ed42b4bb2509e54 3f034a151476a446 3f0b008359e26c80
+rank_deficient6/min_variance/short_shrinkage/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/short_shrinkage/report/numbers ok 3eea8ee72a9e236b 0000000000000000 3c9da7d056ea0a53 0000000000000000 0000000000000000 3efa8ee72a9e236c
+rank_deficient6/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/max_turnover/report/numbers ok 3ee1fba59d8726be 3c7d1745d1745d17 3c77d4b712cc3a1d 0000000000000000 3c50f94a13c8df0d 3f0678be9e1e31e5 3f19124ef714cecf
+rank_deficient6/min_variance/turnover_penalty/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/turnover_penalty/report/numbers ok 3edaebd553966570 0000000000000000 3c93eccc4bc72c82 0000000000000000 0000000000000000 3eeaebd55396656f
+rank_deficient6/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/short_max_turnover/report/numbers ok 3ee1fba59d8726be 3c6d1745d1745d17 3c87d4b712cc3a1d 0000000000000000 3c40f94a13c8df0e 3f0678be9e1e31e3 3f19124ef714ced0
+rank_deficient6/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/min_variance/groups_max_turnover/report/numbers ok 3ec1c40ef293d220 0000000000000000 3c92c017833a0429 0000000000000000 0000000000000000 3eee67d832f3246f 3f01908b76415d77
+rank_deficient6/min_variance/per_asset_bounds/report text Optimal Variance [budget] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/min_variance/per_asset_bounds/report/numbers ok 3b93969402383bc2 0000000000000000 3ca54a9b15211917 0000000000000000 0000000000000000 bbbe790e1dde331a
+rank_deficient6/mean_variance/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/report/numbers ok 3f893229a61d31d4 0000000000000000 0000000000000000 3c8744696d602d22 0000000000000000 3f880be271dcb49f 3f8d7bac43dc00b5 3f78c99dc979382b 3f93135595595338 3f715c71bcc16655 3f861c6835a4bf10
+rank_deficient6/mean_variance/short/report err Unbounded
+rank_deficient6/mean_variance/target_return/report text Optimal Variance [budget, target return, 3's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/target_return/report/numbers ok 3b9caabdd63dee38 0000000000000000 3ca2beddff1b074a 0000000000000000 0000000000000000 3bc5dd87142cd490 bc44a5e5684d15fc 3beb2d81719e5c90
+rank_deficient6/mean_variance/target_return_short/report text Optimal Variance [budget, target return] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/mean_variance/target_return_short/report/numbers ok 0000000000000000 3ca3ce93fee032dd 3c94d62dfccecb3e 0000000000000000 0000000000000000 3b999d89dc63de39 bc3782676b6469f5
+rank_deficient6/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/target_volatility/report/numbers ok 3f8a5870da5daf08 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f8a5870da5daf08 3f8b9192641b328c 3f7ecfa69be09bb8 3f91a1016ce789e8 3f79e5e2478854ce 3f8a5c1c6088d6d4
+rank_deficient6/mean_variance/target_volatility_short/report err Unbounded
+rank_deficient6/mean_variance/capped/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 4's cap, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/capped/report/numbers ok 3f84ecb0163701d5 0000000000000000 3c889f0aa3b409d2 0000000000000000 0000000000000000 3f7a27a405cc8230 3f7e9680b90abaa2 3f4cbc4c9220f4b0 3f8825137ac37460 3f795a4de23c79a4 3f790d3205800d30
+rank_deficient6/mean_variance/expected_returns/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/expected_returns/report/numbers ok 3f4e03ce9dc3a1b6 0000000000000000 3c7f4ccda3c88c11 0000000000000000 0000000000000000 3f4ccc80c4b5ac43 3f344c3ce00d4b8e 3ed5917d264cf900 3f22b2897884cdd0 3ef418fe12b592a0
+rank_deficient6/mean_variance/shrinkage/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/shrinkage/report/numbers ok 3f890a0a77005541 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f87bba413a2fb79 3f8cbf9044cee6b3 3f784d9f0d298425 3f92a8c076910932 3f7120ca2c7b4034 3f85fe140474ef3f
+rank_deficient6/mean_variance/transaction_costs/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/transaction_costs/report/numbers ok 3f85c8596f802e6a 0000000000000000 0000000000000000 3c95494163aed3a2 0000000000000000 3f85ff98b77e7f60 3f896318cf1f9636 3f709876e000632d 3f91070bdafb1df9 3f625695a69122ae 3f8203d4c0e85490
+rank_deficient6/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/transaction_costs_per_asset/report/numbers ok 3f866e5fb75136be 0000000000000000 0000000000000000 3c636f1fd73e686f 0000000000000000 3f8634067d54b7e6 3f8a9dab7224e95c 3f72a4c09a5e986d 3f916fe766a78f06 3f64cbbaec9bc8fb 3f82384286be8d16
+rank_deficient6/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/max_turnover/report/numbers ok 3f77c3e869bada71 0000000000000000 0000000000000000 0000000000000000 3ca18d87d54d1816 3f6d6ae848690b13 3f823f0965e64283
+rank_deficient6/mean_variance/turnover_penalty/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 3's floor, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/turnover_penalty/report/numbers ok 3f890678d695580e 0000000000000000 0000000000000000 3c9362441f3aac80 0000000000000000 3f87b480d2cd0115 3f8d12d0b82f8fa8 3f77f7e6b2205613 3f92dee7cf831ab2 3f708abaa568843d 3f85b38ca9f84e03
+rank_deficient6/mean_variance/target_return_costs/report text Optimal Variance [budget, target return] [TooFewPeriods { periods: 4, assets: 6 }, NotUnique]
+rank_deficient6/mean_variance/target_return_costs/report/numbers ok 0000000000000000 0000000000000000 3cb6d8dd349a6462 0000000000000000 0000000000000000 bbca92b38a612b01 0000000000000000
+rank_deficient6/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/target_return_max_turnover/report/numbers ok 3ec996befabf6bf0 3ca3cbf6b646ae6e 3ca9576b18ad3231 0000000000000000 3c465e5508ab0894 3efeee64ef1d102a 3f6f2b626dbefbfd 3f0e73da99cc49a3
+rank_deficient6/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/target_return_turnover_penalty/report/numbers ok 3edaebdb25ecac94 3c93561e5f5cb268 3cb685c557222256 0000000000000000 0000000000000000 3eeafc5beb17fe21 bede4af207d535cc
+rank_deficient6/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/target_return_groups/report/numbers ok 3ba5b8ea82c2c948 0000000000000000 3c83b190772fc279 0000000000000000 0000000000000000 bba8f7949df47b0b bc214a47174a3aa3 3be1652d2046e6a4
+rank_deficient6/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/short_max_turnover/report/numbers ok 3f77c3e869bada77 0000000000000000 3c92e17dc1159eef 0000000000000000 3c9061f63e8c389d 3f6d6ae848690b14 3f823f0965e64283
+rank_deficient6/mean_variance/short_transaction_costs/report err Unbounded
+rank_deficient6/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's floor, 2's floor, 4's cap, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/groups_transaction_costs/report/numbers ok 3f81dac49f7c1424 0000000000000000 3c981da8d58aa740 0000000000000000 0000000000000000 3f77ff1cdb592b01 3f7aadce22269ded 3f85bb2fb545a14e 3f7660bd6cf972e8 3f719a1d094dacd7
+rank_deficient6/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor, 4's cap, 5's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/mean_variance/per_asset_bounds/report/numbers ok 3f87484233a0e01c 0000000000000000 3c8753ce0dc7316e 0000000000000000 0000000000000000 3f7e58abea0097d7 3f8466e8bd4d61de 3f5caac7769249e4 3f8d1c214d4d58b0 3f71fb5c03e2af1d 3f7a9e1005a8f224
+rank_deficient6/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+rank_deficient6/max_sharpe/report err Unbounded
+rank_deficient6/max_sharpe/short/report err Unbounded
+rank_deficient6/max_sharpe/risk_free_rate/report err Unbounded
+rank_deficient6/max_sharpe/expected_returns/report err Unbounded
+rank_deficient6/max_sharpe/short_expected_returns/report err Unbounded
+rank_deficient6/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget, 0's floor, 2's floor] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/max_sharpe/shrinkage/report/numbers ok 4003a62c3d696f79 3c9746318d126b4d 3c90884c3d57c267 0000000000000000 0000000000000000 0000000000000000 40051c2402f51b89 4019bbc7f7a09d4d
+rank_deficient6/max_diversification/report err SingularCovariance
+rank_deficient6/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/max_diversification/shrinkage/report/numbers ok 4014378d9d814249 0000000000000000 3c93b0f2c0f42d13 0000000000000000 0000000000000000 0000000000000000
+rank_deficient6/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/max_diversification/ledoit_wolf/report/numbers ok 4014b1246f29f54f 3c8798fb18acfb37 3c8a4aaf4f3580fa 0000000000000000 0000000000000000 0000000000000000
+rank_deficient6/risk_parity/report err SingularCovariance
+rank_deficient6/risk_parity/budgets/report err SingularCovariance
+rank_deficient6/risk_parity/shrinkage/report text Converged - [] [TooFewPeriods { periods: 4, assets: 6 }]
+rank_deficient6/risk_parity/shrinkage/report/numbers ok 0000000000000000 3cdaf06cd4ef2d77 0000000000000000 0000000000000000
+rank_deficient6/hrp/report text Rule - [] []
+rank_deficient6/hrp/report/numbers ok
+rank_deficient6/hrp/complete/report text Rule - [] []
+rank_deficient6/hrp/complete/report/numbers ok
+rank_deficient6/hrp/average/report text Rule - [] []
+rank_deficient6/hrp/average/report/numbers ok
+rank_deficient6/hrp/ward/report text Rule - [] []
+rank_deficient6/hrp/ward/report/numbers ok
+rank_deficient6/hrp/shrinkage/report text Rule - [] []
+rank_deficient6/hrp/shrinkage/report/numbers ok
+rank_deficient6/herc/report text Rule - [] []
+rank_deficient6/herc/report/numbers ok
+rank_deficient6/herc/complete/report text Rule - [] []
+rank_deficient6/herc/complete/report/numbers ok
+rank_deficient6/herc/average/report text Rule - [] []
+rank_deficient6/herc/average/report/numbers ok
+rank_deficient6/herc/ward/report text Rule - [] []
+rank_deficient6/herc/ward/report/numbers ok
+rank_deficient6/herc/two_clusters/report text Rule - [] []
+rank_deficient6/herc/two_clusters/report/numbers ok
+rank_deficient6/herc/at_most_one_cluster/report text Rule - [] []
+rank_deficient6/herc/at_most_one_cluster/report/numbers ok
+rank_deficient6/herc/shrinkage/report text Rule - [] []
+rank_deficient6/herc/shrinkage/report/numbers ok
+rank_deficient6/min_cvar/report text Optimal Cvar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cvar/report/numbers ok bf7fcc21d1c6ad3a 0000000000000000 3c82b6a458991129 0000000000000000 3caf9670bedc42c0 bf7fcc21d1c6ad3d 3f91adeeea08015d 3f9b5c29722051c3 3f6b2b0381c16968
+rank_deficient6/min_cvar/confidence/report text Optimal Cvar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cvar/confidence/report/numbers ok bf7fcc21d1c6ad3a 0000000000000000 3c82b6a458991129 0000000000000000 3caf9670bedc42c0 bf7fcc21d1c6ad3d 3f91adeeea08015d 3f9b5c29722051c3 3f6b2b0381c16968
+rank_deficient6/min_cvar/capped/report text Optimal Cvar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cvar/capped/report/numbers ok bf7fcc21d1c6ad3a 0000000000000000 3c82b6a458991129 0000000000000000 3caf9670bedc42c0 bf7fcc21d1c6ad3d 3f91adeeea08015d 3f9b5c29722051c3 3f6b2b0381c16968
+rank_deficient6/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0 + 1 + 2's floor, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cvar/assets_and_groups/report/numbers ok bf7b17588dd9ed8c 0000000000000000 3c8ca773a00eec80 0000000000000000 3c9040f20155a2b7 bf83354aa8d9f8b1 3f881f251a2749d6 3f80c3cb3de6ff06 3f873ad79c81225e 3f60cc8a89a0d1b4
+rank_deficient6/min_cvar/target_return/report text Optimal Cvar [budget, target return, 3's floor] []
+rank_deficient6/min_cvar/target_return/report/numbers ok bf716ededaec4a3e 3c90c5a0c469cca8 3c928ca7b8f5ca57 0000000000000000 3ca1883b62a50eeb 3c2308f4d306cdec bff0000000000000 3c48000000000000
+rank_deficient6/min_mad/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/report/numbers ok 3c24000000000000 0000000000000000 3c9e21b0d6e8308a 3cc8000000000000 3c92fafc1c97bc75 3c18a17401580d14 0000000000000000 3bfd7a2ffa9fcbb0
+rank_deficient6/min_mad/downside/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/downside/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+rank_deficient6/min_mad/downside_threshold/report text Optimal Mad [budget, 4's floor] []
+rank_deficient6/min_mad/downside_threshold/report/numbers ok 3c08000000000000 0000000000000000 0000000000000000 0000000000000000 3c85383711b06d7d 0000000000000000 0000000000000000
+rank_deficient6/min_mad/capped/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/capped/report/numbers ok 3c24000000000000 0000000000000000 3c9e21b0d6e8308a 3cc8000000000000 3c92fafc1c97bc75 3c18a17401580d14 0000000000000000 3bfd7a2ffa9fcbb0
+rank_deficient6/min_mad/target_return/report text Optimal Mad [budget, target return, 3's floor] []
+rank_deficient6/min_mad/target_return/report/numbers ok 3c20000000000000 0000000000000000 3c9d0883d57ef92c 3cc8000000000000 3c57b310966d973d 3c18a17401580d14 3c71e1d55e491553 0000000000000000
+rank_deficient6/min_cdar/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/report/numbers ok 0000000000000000 0000000000000000 3d9ff71a228a6a23 3d9cf6d0d9a734c1 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3bd2d666a98244e9
+rank_deficient6/min_cdar/confidence/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/confidence/report/numbers ok 0000000000000000 0000000000000000 3d9ff71a228a6a23 3d9cf6d0d9a734c1 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3bd2d666a98244e9
+rank_deficient6/min_cdar/capped/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/capped/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+rank_deficient6/min_cdar/target_return/report text Optimal Cdar [budget, target return, 2's floor, 3's floor] []
+rank_deficient6/min_cdar/target_return/report/numbers ok 0000000000000000 3c90d04307174fbe 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+rank_deficient6/min_variance/given_matrix/report text Optimal Variance [budget] []
+rank_deficient6/min_variance/given_matrix/report/numbers ok 3f07c145442389e5 0000000000000000 3ca58dab01bcf15a 0000000000000000 0000000000000000 3f17c145442389e5
 rank_deficient6/estimate/exponentially_weighted_mean ok bf508fe2dda2b62f 3f77a49ccb6f014f bf76d68e46aba38c 3f799275b0d94d85 3f89b5df52a864aa 3f28a4d5a9bc70b4
 rank_deficient6/mean_variance/exponentially_weighted_mean ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3ff0000000000000 0000000000000000
 rank_deficient6/estimate/exponentially_weighted_mean_decay ok bf4fc72a7134b828 3f77731e0554cf55 bf765081164f8c85 3f79b562096c213a 3f89c68b456e4fe8 3f262890e490d296
@@ -754,6 +1557,168 @@ scales4/min_cdar/confidence ok 0000000000000000 0000000000000000 3f85a3cf72d705b
 scales4/min_cdar/capped ok 0000000000000000 0000000000000000 3fd999999999999a 3fe3333333333333
 scales4/min_cdar/target_return ok 3fe0000000000000 0000000000000000 0000000000000000 3fe0000000000000
 scales4/min_variance/given_matrix ok 3fd316b1bc8dae22 3fd0b3db84fbf85d 3fcdb18641bff26d 3fcab95f3b2cc094
+scales4/equal_weight/report text Rule - [] []
+scales4/equal_weight/report/numbers ok
+scales4/inverse_volatility/report text Rule - [] []
+scales4/inverse_volatility/report/numbers ok
+scales4/inverse_variance/report text Rule - [] []
+scales4/inverse_variance/report/numbers ok
+scales4/min_variance/report text Optimal Variance [budget, 0's floor, 1's floor] []
+scales4/min_variance/report/numbers ok 3bc1c16df9ea0374 0000000000000000 3c0182b30b4be1ba 3d5455bbbd32c772 3b6194e7d15f20cc 3bd1c16df9ea037e 0000000000000000 3cc36a6aa3fe4a1a
+scales4/min_variance/short/report text Optimal Variance [budget] []
+scales4/min_variance/short/report/numbers ok 3bbd7a790df61782 3c855b09dd7c921c 3cbf42acaf4052b3 0000000000000000 0000000000000000 3bcd7a790df61786
+scales4/min_variance/capped/report text Optimal Variance [budget, 0's floor, 1's floor, 3's cap] []
+scales4/min_variance/capped/report/numbers ok 3c655f835e7f2f34 0000000000000000 3b97154ae203e0e7 0000000000000000 0000000000000000 3c8acfb1aa05f850 3d95cd16e053822a 3cf85b236e208457 3c8adfe54c9ff685
+scales4/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.4 }
+scales4/min_variance/assets_and_groups/report text Optimal Variance [budget, 0's floor, 3's cap] []
+scales4/min_variance/assets_and_groups/report/numbers ok 3e802c288f953877 0000000000000000 3b982363487512bc 0000000000000000 0000000000000000 3d661c094b045314 3ed4373154a5cd11 3d663b326ce2ac80
+scales4/min_variance/shrinkage/report text Optimal Variance [budget] []
+scales4/min_variance/shrinkage/report/numbers ok 3e9ab6f188da45bb 0000000000000000 3cf972d9d8eb1d52 0000000000000000 0000000000000000 3eaab6f188da45bb
+scales4/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] []
+scales4/min_variance/ledoit_wolf_variance/report/numbers ok 3e9231347522232d 0000000000000000 3ce19584facffdab 0000000000000000 0000000000000000 3ea231347522232e
+scales4/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_variance/ledoit_wolf_correlation/report/numbers ok 3bc2c45c74f8b6d0 0000000000000000 0000000000000000 3c08383959e78cc1 0000000000000000 3bd2c45c74f8b6d0 3d32a45261f3a182 3c94d88e6efbd68b 3bf0d15f435c0158
+scales4/min_variance/regularization/report text Optimal Variance [budget] []
+scales4/min_variance/regularization/report/numbers ok 3e96382beea9875a 0000000000000000 3ce598ac0e6c4e33 0000000000000000 0000000000000000 3ea6382beea9875a
+scales4/min_variance/exponentially_weighted/report text Optimal Variance [budget, 1's floor] []
+scales4/min_variance/exponentially_weighted/report/numbers ok 3bc0fe90ddfaec8a 0000000000000000 3d2650dcc43703ee 0000000000000000 0000000000000000 3bd0fe90ddfaecd7 3cbb5f8b9b92ddc7
+scales4/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 1's floor] []
+scales4/min_variance/exponentially_weighted_decay/report/numbers ok 3bc11b014657af2b 0000000000000000 3d3ff15b41ce95c2 0000000000000000 0000000000000000 3bd11b014657aedd 3cbc89b155e106ad
+scales4/min_variance/semicovariance/report text Optimal Variance [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_variance/semicovariance/report/numbers ok 3bb3a556a060bc2e 0000000000000000 0000000000000000 3b200801893378a7 0000000000000000 3bc3a556a060bc2d 3d4ff004c560c62b 3cba35dbade1f90e 3bf18ec4c9f6a108
+scales4/min_variance/semicovariance_below/report text Optimal Variance [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_variance/semicovariance_below/report/numbers ok 3eb0c6f7a048ee17 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3ec0c6f7a048ee17 3ee0732027d72053 3e2d8a4161dcb400 3d70e10b22e00000
+scales4/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+scales4/min_variance/short_shrinkage/report/numbers ok 3eaa6fccc24a26fd 3c9b810e2a32aa75 3cad0c3419353aa1 0000000000000000 0000000000000000 3eba6fccc24a26fe
+scales4/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+scales4/min_variance/max_turnover/report/numbers ok 3eb231b893666cd8 0000000000000000 3cbb6fca8ad40d7d 0000000000000000 3c79744ae1615190 3ede52e6a5ad18f3 3ede52f3d216b19a
+scales4/min_variance/turnover_penalty/report text Optimal Variance [budget] []
+scales4/min_variance/turnover_penalty/report/numbers ok 3ec28f7ce3e26b58 0000000000000000 3c942fa17b3ba274 0000000000000000 0000000000000000 3ed28f7ce3e26b67
+scales4/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+scales4/min_variance/short_max_turnover/report/numbers ok 3eb231b893666cd4 0000000000000000 3c80e25541bd9225 0000000000000000 3c4d17310193caf3 3ede52e6a5ad18f7 3ede52f3d216b19e
+scales4/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap] []
+scales4/min_variance/groups_max_turnover/report/numbers ok 3ea02c2a52338cbd 3c7bd37a6f4de9be 3c99537fb4b1f39e 0000000000000000 3c5bd3505d815e41 3ed43739be06fe82 3ed4373d41688e98
+scales4/min_variance/per_asset_bounds/report text Optimal Variance [budget, 0's floor, 2's floor] []
+scales4/min_variance/per_asset_bounds/report/numbers ok 3e802c280d1afe7c 0000000000000000 3b938c88a0148343 0000000000000000 0000000000000000 bcef2f79432447b1 3ed437321541290e 3d663a7de983768a
+scales4/mean_variance/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor] []
+scales4/mean_variance/report/numbers ok 3d6a9c672c530ad5 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3d6a9c6714dd9743 3f66c150b763c058 3ebcd903965449c7 3e007bc5363726b8
+scales4/mean_variance/short/report text Optimal Utility [budget] []
+scales4/mean_variance/short/report/numbers ok 3f85c53e1ca2b49f 3c86af6ddad8f6fc 3c741d2ce8670c0c 0000000000000000 0000000000000000 3d9cce132731c43b
+scales4/mean_variance/target_return/report text Optimal Variance [budget, target return, 2's floor, 3's floor] []
+scales4/mean_variance/target_return/report/numbers ok 3ee93d1d0f540ece 3c8dfe8e3c1c6af9 3c9442c6ffa223bf 0000000000000000 0000000000000000 be60251a26260d30 bf91c4bad9bc1bbd 3e6024d1b950e250 3e6025195b536018
+scales4/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+scales4/mean_variance/target_return_short/report/numbers ok 3ee30707ff16884d 3ce6b8184ab89c33 3b3abf7e2c4b9561 0000000000000000 0000000000000000 3d38161437dee003 bf8ac2036ca0a533
+scales4/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, 0's floor, 1's floor, 2's floor] []
+scales4/mean_variance/target_volatility/report/numbers ok 3d6a9c6743c87e67 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3d6a9c6743c87e67 3f66c150b770637f 3ebcd903959dca22 3e007bc5371efef9
+scales4/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+scales4/mean_variance/target_volatility_short/report/numbers ok 3f4a409c52c5a720 3cf2cff5b581d87b 3ca152edf3b7b022 0000000000000000 3cb8fcbb0f940200 3d9cce12b192598f 3fdd82781b84f2be
+scales4/mean_variance/capped/report text Optimal Utility [budget, 0's floor, 1's floor, 3's cap] []
+scales4/mean_variance/capped/report/numbers ok bdea4505f564f9e7 0000000000000000 3b46801acc54c174 0000000000000000 0000000000000000 be00751ea35c852c 3f66c15078e95a36 3ebcd6f424936154 3e007bc5bd7e7979
+scales4/mean_variance/expected_returns/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor] []
+scales4/mean_variance/expected_returns/report/numbers ok 3f4a36e2eb1c432d 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f4a36e2eb1c432c 3f33a92a2ff0192c 3f2a36e2eb1db02c 3f1a36e2eb1c42b8
+scales4/mean_variance/shrinkage/report text Optimal Utility [budget, 0's floor] []
+scales4/mean_variance/shrinkage/report/numbers ok bec4f86d02d77da1 0000000000000000 3c26769a1b9979ff 0000000000000000 0000000000000000 bed3406f7d0a5723 3f66b7b02be8d55f
+scales4/mean_variance/transaction_costs/report text Optimal Utility [budget, 0's floor] []
+scales4/mean_variance/transaction_costs/report/numbers ok bf4065e93ecaa563 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf50624dd2bc7c94 3f497c0a067d4954
+scales4/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget, 0's floor] []
+scales4/mean_variance/transaction_costs_per_asset/report/numbers ok bf32142955821ac3 0000000000000000 3c801c4c4e802695 0000000000000000 0000000000000000 bf43b7974fc860b4 3f5b75ad4d986c34
+scales4/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+scales4/mean_variance/max_turnover/report/numbers ok bf3263e5d2220c4c 3ca1642c8590b217 3ca0966544cb297c 0000000000000000 3c81642c39c283db bf5726651d4f850d 3f5726651d87397e
+scales4/mean_variance/turnover_penalty/report text Optimal Utility [budget, 0's floor] []
+scales4/mean_variance/turnover_penalty/report/numbers ok bee2ab17295d521a 0000000000000000 3c6113a2cdd10e43 0000000000000000 0000000000000000 bef213d69b58c9b2 3f66344cfcf957ce
+scales4/mean_variance/target_return_costs/report text Optimal Variance [budget, 0's floor, 1's floor] []
+scales4/mean_variance/target_return_costs/report/numbers ok 3bc1c16df9ea0374 0000000000000000 3c0182b30b4be1ba 3d5455bbbd32c772 3b6194e7d15f20cc 3bd1c16df9ea037e 0000000000000000 3cc36a6aa3fe4a1a
+scales4/mean_variance/target_return_max_turnover/report err InfeasibleTurnover { minimum: 0.49969040560428857, cap: 0.3 }
+scales4/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+scales4/mean_variance/target_return_turnover_penalty/report/numbers ok 3ef55c5d061bd6a1 0000000000000000 3c97b20a28099ea3 0000000000000000 0000000000000000 bef17e763444868b bfa52b806de78f8a
+scales4/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0 + 1's cap, 3's floor] []
+scales4/mean_variance/target_return_groups/report/numbers ok 3ee941f5d9d27eef 0000000000000000 3c9440d87cc8715c 0000000000000000 0000000000000000 bd8225a5432fea63 bf91c670f51a60bf 3e602b1ee6efff5c 3d81f2940a06160d
+scales4/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+scales4/mean_variance/short_max_turnover/report/numbers ok bf3263e5d2220c32 3cc242c8590b2165 0000000000000000 0000000000000000 3ca242c80972a40d bf5726651d4f850e 3f5726651d87397e
+scales4/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+scales4/mean_variance/short_transaction_costs/report/numbers ok 3f20a64415c108f0 0000000000000000 3ca0e0144b0bb003 0000000000000000 0000000000000000 bf50624dd2e544d3
+scales4/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's floor] []
+scales4/mean_variance/groups_transaction_costs/report/numbers ok bf41b12ac92a05b6 0000000000000000 3c8a08214056787c 0000000000000000 0000000000000000 bf50624dd2bb390f 3f4a46339869c3b2
+scales4/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's floor, 1's floor, 3's cap] []
+scales4/mean_variance/per_asset_bounds/report/numbers ok bf2248788bb8147f 0000000000000000 3b464e8f4b39cc03 0000000000000000 0000000000000000 be00909b65284371 3f66f3dadaccf580 3ebcd64f18db9d62 3e00976aef8c447f
+scales4/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+scales4/max_sharpe/report text Optimal SharpeRatio [budget, 0's floor, 1's floor, 2's floor] []
+scales4/max_sharpe/report/numbers ok 3f815fd2b812ccce 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 417dad5879e643ec 40d3194358b536dc 4014da788d286d7f
+scales4/max_sharpe/short/report text Optimal SharpeRatio [budget] []
+scales4/max_sharpe/short/report/numbers ok 3fddfb965ff236ed 0000000000000000 3bf37b489f0afb02 0000000000000000 0000000000000000 0000000000000000
+scales4/max_sharpe/risk_free_rate/report err NoPositiveExcessReturn { risk_free_rate: 0.0001, highest_return: 7.563287083333344e-13 }
+scales4/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget, 0's floor, 1's floor] []
+scales4/max_sharpe/expected_returns/report/numbers ok 416197220e0f6cec 3c9559824dd26a06 3b5c8d71f6fd5722 0000000000000000 3a82d4292dc95ff8 0000000000000000 3f5b0cfc1ad7efa2 42533a574c9abfdc
+scales4/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+scales4/max_sharpe/short_expected_returns/report/numbers ok 41634e2c63809ffb 3c855a4ee2709ce2 3cb7a2a4d2d80dec 0000000000000000 0000000000000000 0000000000000000
+scales4/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget, 0's floor, 1's floor, 2's floor] []
+scales4/max_sharpe/shrinkage/report/numbers ok 3e07ac8536071757 0000000000000000 3aad9e1bb565a9bb 0000000000000000 0000000000000000 0000000000000000 40043e607ce3a94c 3f59a9ede1386b19 3e9d483becaf9cd8
+scales4/max_diversification/report text Optimal DiversificationRatio [budget] []
+scales4/max_diversification/report/numbers ok 3ffe612955cc2c6a 0000000000000000 3c911b95548c771d 0000000000000000 0000000000000000 0000000000000000
+scales4/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] []
+scales4/max_diversification/shrinkage/report/numbers ok 4000000942959bec 0000000000000000 3c95e73fa614f0e0 0000000000000000 0000000000000000 0000000000000000
+scales4/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] []
+scales4/max_diversification/ledoit_wolf/report/numbers ok 3ffdb46d2fade866 0000000000000000 3c91756f539ec3b3 0000000000000000 0000000000000000 0000000000000000
+scales4/risk_parity/report text Converged - [] []
+scales4/risk_parity/report/numbers ok 0000000000000000 3cc1a008e2a3b90b 0000000000000000 0000000000000000
+scales4/risk_parity/budgets/report text Converged - [] []
+scales4/risk_parity/budgets/report/numbers ok 0000000000000000 3caddf458870007a 0000000000000000 0000000000000000
+scales4/risk_parity/shrinkage/report text Converged - [] []
+scales4/risk_parity/shrinkage/report/numbers ok 0000000000000000 3ca94c7317b4efd5 0000000000000000 0000000000000000
+scales4/hrp/report text Rule - [] []
+scales4/hrp/report/numbers ok
+scales4/hrp/complete/report text Rule - [] []
+scales4/hrp/complete/report/numbers ok
+scales4/hrp/average/report text Rule - [] []
+scales4/hrp/average/report/numbers ok
+scales4/hrp/ward/report text Rule - [] []
+scales4/hrp/ward/report/numbers ok
+scales4/hrp/shrinkage/report text Rule - [] []
+scales4/hrp/shrinkage/report/numbers ok
+scales4/herc/report text Rule - [] []
+scales4/herc/report/numbers ok
+scales4/herc/complete/report text Rule - [] []
+scales4/herc/complete/report/numbers ok
+scales4/herc/average/report text Rule - [] []
+scales4/herc/average/report/numbers ok
+scales4/herc/ward/report text Rule - [] []
+scales4/herc/ward/report/numbers ok
+scales4/herc/two_clusters/report text Rule - [] []
+scales4/herc/two_clusters/report/numbers ok
+scales4/herc/at_most_one_cluster/report text Rule - [] []
+scales4/herc/at_most_one_cluster/report/numbers ok
+scales4/herc/shrinkage/report text Rule - [] []
+scales4/herc/shrinkage/report/numbers ok
+scales4/min_cvar/report text Optimal Cvar [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_cvar/report/numbers ok 3de3dd40c50a2d41 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3de3dd40c50a2d40 3f61ee803453fdbb 3eb53febbde67f93 3e2050731c95056e
+scales4/min_cvar/confidence/report text Optimal Cvar [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_cvar/confidence/report/numbers ok 3de31343908de23e 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3de31343908de23e 3f592dda5d9e13ff 3ed1a1a35e8d768e 3de237b9317fb99a
+scales4/min_cvar/capped/report text Optimal Cvar [budget, 0's floor, 1's floor, 3's cap] []
+scales4/min_cvar/capped/report/numbers ok 3e44aec33d8613dc 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3e5a0dd0c2c13465 3f41be11dc6fabb2 3ec028685385ca34 3e5a300e915246c7
+scales4/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0's floor, 1's cap, 2's floor] []
+scales4/min_cvar/assets_and_groups/report/numbers ok 3f47a545b4b5c336 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bdd5227e1e5f0650 3f8dc45d144d449a 3ee1ec94869c6e80 3e28a8aee0d6119a
+scales4/min_cvar/target_return/report text Optimal Cvar [budget, target return, 2's floor, 3's floor] []
+scales4/min_cvar/target_return/report/numbers ok 3f7dbb28ded452ea 3c8dfe8e3c1c6af9 3bf12df263a4678d 0000000000000000 0000000000000000 bef26865638f153a c014f4a359340fc3 3ef26878f028ee31 3ef2686060a45174
+scales4/min_mad/report text Optimal Mad [budget, 0's floor, 1's floor] []
+scales4/min_mad/report/numbers ok 3dd2a9f3d13c6f3f 0000000000000000 3b16eed9da7593b0 0000000000000000 3c9ca42e7c97e1de 3dd2a9f3d13c6f3e 3f4f079afc1213a8 3ecf56e5d153b2ce
+scales4/min_mad/downside/report text Optimal Mad [budget, 0's floor, 1's floor] []
+scales4/min_mad/downside/report/numbers ok 3dc2cfb1e07effcf 0000000000000000 3b15176bd5c94fc0 0000000000000000 3c9f69f87a570cf4 3dc2cfb1e07effce 3f55a940de38cf99 3ec6793d91aefe4e
+scales4/min_mad/downside_threshold/report text Optimal Mad [budget, 0's floor, 1's floor, 2's floor] []
+scales4/min_mad/downside_threshold/report/numbers ok 3f50624dd2bc712e 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bd6a9c6700000000 3f66c150b770637c 3ebcd903959dc800 3e007bc537000000
+scales4/min_mad/capped/report text Optimal Mad [budget, 0's floor, 1's floor, 3's cap] []
+scales4/min_mad/capped/report/numbers ok 3e220b64ce7fa715 0000000000000000 0000000000000000 0000000000000000 3cb28f02b8bdc6c5 3e368908463b66da 3f5d83703cd31938 3eaa22dc57c40946 3e36858f1e4df586
+scales4/min_mad/target_return/report text Optimal Mad [budget, target return, 2's floor, 3's floor] []
+scales4/min_mad/target_return/report/numbers ok 3f66dba934d74ee9 3c8dfe8e3c1c6af9 3bcdd539a07957ef 3cadd6194166cf0c 0000000000000000 bec98ddaf55cca7e c0001704437ed8b5 3ec98cf7bc0a9f05 3ec98ddf507c8cf6
+scales4/min_cdar/report text Optimal Cdar [budget, 0's floor, 1's floor] []
+scales4/min_cdar/report/numbers ok 3df59d6b0ba71362 0000000000000000 3b37412c63bd2f51 3c75647e2647831d 3cc69832a58ad7b7 3df59d6b0ba71360 3f90834ba4dcd00f 3f03c0f06fc32417
+scales4/min_cdar/confidence/report text Optimal Cdar [budget, 0's floor, 1's floor] []
+scales4/min_cdar/confidence/report/numbers ok 3df5a62c4b4f26f6 0000000000000000 3b46f1f3e815e91b 0000000000000000 3ca6743c55aa30cf 3df5a62c4b4f26f4 3f90bc4edba20a57 3f03a47a5eb91868
+scales4/min_cdar/capped/report text Optimal Cdar [budget, 0's floor, 1's floor, 3's cap] []
+scales4/min_cdar/capped/report/numbers ok 3e54734408f5a443 0000000000000000 3b641dcca67bba9a 0000000000000000 3ca89818c440954c 3e69caeae0bd71d8 3fa973aa34fc0eba 3ed75ad692283781 3e69f22419c45f87
+scales4/min_cdar/target_return/report text Optimal Cdar [budget, target return, 1's floor, 2's floor] []
+scales4/min_cdar/target_return/report/numbers ok 3fa183de3a257371 0000000000000000 3c9d3b5e0ae80bb6 3cad3b5e0ac5dc4e 0000000000000000 bdb79b9163f1be59 c038a18e231d3e54 3ee0bf4699cfb50c 3e122c1815ed11f0
+scales4/min_variance/given_matrix/report text Optimal Variance [budget] []
+scales4/min_variance/given_matrix/report/numbers ok 3f0aacc1ffd36a7d 0000000000000000 3c9331b1e0e6c783 0000000000000000 0000000000000000 3f1aacc1ffd36a7d
 scales4/estimate/exponentially_weighted_mean ok bf68a7a6ea1825fe bea0a6e256663660 be162b070ed4c1f6 3d94317cc0bbace2
 scales4/mean_variance/exponentially_weighted_mean ok 0000000000000000 0000000000000000 0000000000000000 3ff0000000000000
 scales4/estimate/exponentially_weighted_mean_decay ok bf6873e18fe57557 bea49cd2164df333 be14bfb4b7e7fb7a 3d93ba4c8feeb796
@@ -888,6 +1853,170 @@ two_asset/min_cdar/confidence ok 3fba7b9611a7b962 3fecb08d3dcb08d4
 two_asset/min_cdar/capped ok 3fd999999999999a 3fe3333333333333
 two_asset/min_cdar/target_return ok 3fe0000000000000 3fe0000000000000
 two_asset/min_variance/given_matrix ok 3fe1111111111111 3fdddddddddddddf
+two_asset/equal_weight/report text Rule - [] []
+two_asset/equal_weight/report/numbers ok
+two_asset/inverse_volatility/report text Rule - [] []
+two_asset/inverse_volatility/report/numbers ok
+two_asset/inverse_variance/report text Rule - [] []
+two_asset/inverse_variance/report/numbers ok
+two_asset/min_variance/report text Optimal Variance [budget] []
+two_asset/min_variance/report/numbers ok 3eef587a4e18b511 0000000000000000 3c945bb8b1f0438e 0000000000000000 0000000000000000 3eff587a4e18b510
+two_asset/min_variance/short/report text Optimal Variance [budget] []
+two_asset/min_variance/short/report/numbers ok 3eef587a4e18b50f 0000000000000000 3c9e89950ae86557 0000000000000000 0000000000000000 3eff587a4e18b50e
+two_asset/min_variance/capped/report text Optimal Variance [budget, 1's cap] []
+two_asset/min_variance/capped/report/numbers ok 3ef285253715fe37 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f0ed30b30784f22 3f0481d49fa3dc31
+two_asset/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.2 }
+two_asset/min_variance/assets_and_groups/report text Optimal Variance [budget, 1's cap] []
+two_asset/min_variance/assets_and_groups/report/numbers ok 3ef285253715fe38 0000000000000000 3c8a955dd418e360 0000000000000000 0000000000000000 3f0ed30b30784f23 3f0481d49fa3dc32
+two_asset/min_variance/shrinkage/report text Optimal Variance [budget] []
+two_asset/min_variance/shrinkage/report/numbers ok 3ef1cb5c8a138781 0000000000000000 3c939f8c705167d7 0000000000000000 0000000000000000 3f01cb5c8a138780
+two_asset/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] []
+two_asset/min_variance/ledoit_wolf_variance/report/numbers ok 3ef93862a8443f50 0000000000000000 3ca19459814939f2 0000000000000000 0000000000000000 3f093862a8443f4f
+two_asset/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget] []
+two_asset/min_variance/ledoit_wolf_correlation/report/numbers ok 3eef587a4e18b511 0000000000000000 3c945bb8b1f0438e 0000000000000000 0000000000000000 3eff587a4e18b510
+two_asset/min_variance/regularization/report text Optimal Variance [budget] []
+two_asset/min_variance/regularization/report/numbers ok 3ef050a784b62a15 0000000000000000 3c93e2684eee5b28 0000000000000000 0000000000000000 3f0050a784b62a16
+two_asset/min_variance/exponentially_weighted/report text Optimal Variance [budget] []
+two_asset/min_variance/exponentially_weighted/report/numbers ok 3eef8c20a1d034f3 0000000000000000 3c950de33678368e 0000000000000000 0000000000000000 3eff8c20a1d034f3
+two_asset/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget] []
+two_asset/min_variance/exponentially_weighted_decay/report/numbers ok 3eef862a6b4217de 0000000000000000 3ca4f9fad874f287 0000000000000000 0000000000000000 3eff862a6b4217df
+two_asset/min_variance/semicovariance/report text Optimal Variance [budget] []
+two_asset/min_variance/semicovariance/report/numbers ok 3ee8ee79af700f19 0000000000000000 3caecde9d7181747 0000000000000000 0000000000000000 3ef8ee79af700f19
+two_asset/min_variance/semicovariance_below/report text Optimal Variance [budget] []
+two_asset/min_variance/semicovariance_below/report/numbers ok 3ee29f1583b5b72d 0000000000000000 3c9b7ec666cdfd18 0000000000000000 0000000000000000 3ef29f1583b5b72c
+two_asset/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+two_asset/min_variance/short_shrinkage/report/numbers ok 3ef3cb6dc91b01c8 3c97b8c1a1c56c43 3cac7d908fe06a8d 0000000000000000 0000000000000000 3f03cb6dc91b01c9
+two_asset/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+two_asset/min_variance/max_turnover/report/numbers ok 3ef285253715fe38 3c8d1745d1745d17 3c9a955dd418e362 0000000000000000 3c5ef97861c7689f 3f049220e0a66108 3ef481d49fa3dc2e
+two_asset/min_variance/turnover_penalty/report text Optimal Variance [budget] []
+two_asset/min_variance/turnover_penalty/report/numbers ok 3ef49ddca0fab4f2 0000000000000000 3c895ec6685c0947 0000000000000000 0000000000000000 3f049ddca0fab4f0
+two_asset/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+two_asset/min_variance/short_max_turnover/report/numbers ok 3ef285253715fe38 0000000000000000 3c7a955dd418e362 0000000000000000 0000000000000000 3f049220e0a66109 3ef481d49fa3dc31
+two_asset/min_variance/groups_max_turnover/report text Optimal Variance [budget, 1's cap] []
+two_asset/min_variance/groups_max_turnover/report/numbers ok 3ef285253715fe38 0000000000000000 3c8a955dd418e360 0000000000000000 0000000000000000 3f0ed30b30784f23 3f0481d49fa3dc32
+two_asset/min_variance/per_asset_bounds/report text Optimal Variance [budget, 1's cap] []
+two_asset/min_variance/per_asset_bounds/report/numbers ok 3ef285253715fe39 0000000000000000 3c8a955dd418e360 0000000000000000 0000000000000000 3f0ed30b30784f25 3f0481d49fa3dc34
+two_asset/mean_variance/report text Optimal Utility [budget, 1's floor] []
+two_asset/mean_variance/report/numbers ok 3f63ca4eaaa6ac0e 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f60074d7611f3c2 3f3e19891f541bc8
+two_asset/mean_variance/short/report text Optimal Utility [budget] []
+two_asset/mean_variance/short/report/numbers ok 3f646756be33c926 0000000000000000 3c95bd37a6f4de9c 0000000000000000 0000000000000000 3f5a7f4eeee396f6
+two_asset/mean_variance/target_return/report text Optimal Variance [budget, target return] []
+two_asset/mean_variance/target_return/report/numbers ok 3ef81938d4d79aa5 0000000000000000 3c8f1f9fa5dd3a51 0000000000000000 0000000000000000 bf09e09a83e1c019 3fa6f783f32079b5
+two_asset/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+two_asset/mean_variance/target_return_short/report/numbers ok 3ef81938d4d79aa9 3c95fa5fa5fa5fa6 3c9baa5505366cb5 0000000000000000 0000000000000000 bf09e09a83e1c023 3fa6f783f32079b9
+two_asset/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, target volatility] []
+two_asset/mean_variance/target_volatility/report/numbers ok 3f64d8bd51b1b698 0000000000000000 3c9554352239311c 0000000000000000 3cd78a471fa60c22 3f57eb19e1523b3b 3fc31a75e6aacfd4
+two_asset/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+two_asset/mean_variance/target_volatility_short/report/numbers ok 3f64d8bd51b1b696 3ca1446720c2b28c 3c9554352239311d 0000000000000000 3cd5666f340b50db 3f57eb19e1523b38 3fc31a75e6aacfd5
+two_asset/mean_variance/capped/report text Optimal Utility [budget, 0's cap] []
+two_asset/mean_variance/capped/report/numbers ok 3f615cb620d78ad4 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f561f0f33b7055e 3f50c1931a42455e
+two_asset/mean_variance/expected_returns/report text Optimal Utility [budget] []
+two_asset/mean_variance/expected_returns/report/numbers ok 3f4078f4aee8f5d1 0000000000000000 3ca2cd64b59c0cc6 0000000000000000 0000000000000000 3f3bd0886de035f3
+two_asset/mean_variance/shrinkage/report text Optimal Utility [budget, 1's floor] []
+two_asset/mean_variance/shrinkage/report/numbers ok 3f63ed959a30984e 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f604ddb5525cc42 3f408d985fa05adc
+two_asset/mean_variance/transaction_costs/report text Optimal Utility [budget] []
+two_asset/mean_variance/transaction_costs/report/numbers ok 3f60777677d05891 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f5832d6537cf98d
+two_asset/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget] []
+two_asset/mean_variance/transaction_costs_per_asset/report/numbers ok 3f607a78a29572c6 0000000000000000 3c95538edf39d5fe 0000000000000000 0000000000000000 3f5f9efc467f6b02
+two_asset/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+two_asset/mean_variance/max_turnover/report/numbers ok 3f61c442212b6da9 3c8bd37a6f4de9be 3c856b8f5e20142e 0000000000000000 3c5229c68939bf8c 3f5e394ae1c44f8d 3f3f3459ffe93b20
+two_asset/mean_variance/turnover_penalty/report text Optimal Utility [budget, 1's floor] []
+two_asset/mean_variance/turnover_penalty/report/numbers ok 3f6361731efa3b01 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f5e6b2cbd722351 3f30fe17a9c5fa2c
+two_asset/mean_variance/target_return_costs/report text Optimal Variance [budget, target return] []
+two_asset/mean_variance/target_return_costs/report/numbers ok 3ef81938d4d79aa5 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf0a07a9617dd14e 3fabdd5e431e38b7
+two_asset/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return] []
+two_asset/mean_variance/target_return_max_turnover/report/numbers ok 3ef81938d4d79aa5 0000000000000000 3c8f1f9fa5dd3a51 0000000000000000 0000000000000000 bf09e09a83e1c019 3fa6f783f32079b5
+two_asset/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+two_asset/mean_variance/target_return_turnover_penalty/report/numbers ok 3ef81938d4d79aa6 0000000000000000 3c884aff5fe24811 0000000000000000 0000000000000000 bf09e09a83e1c019 3fa6f783f32079b3
+two_asset/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0's cap] []
+two_asset/mean_variance/target_return_groups/report/numbers ok 3ef81938d4d79aa5 0000000000000000 3c74bfbfc3e8d18b 3c8baa5505366cba 0000000000000000 bf09e09a83e1c01c 3fa6f783f32079b5 0000000000000000
+two_asset/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+two_asset/mean_variance/short_max_turnover/report/numbers ok 3f61c442212b6da9 0000000000000000 3c656b8f5e20142e 0000000000000000 3c6fc91b70250f37 3f5e394ae1c44f8d 3f3f3459ffe93b23
+two_asset/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+two_asset/mean_variance/short_transaction_costs/report/numbers ok 3f60777677d05891 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f62f38955415c46
+two_asset/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's cap] []
+two_asset/mean_variance/groups_transaction_costs/report/numbers ok 3f60777677d05891 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f3489dc127d9254 3f53105f4edd94f8
+two_asset/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's cap] []
+two_asset/mean_variance/per_asset_bounds/report/numbers ok 3f60777677d05891 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f5584c4d7910e90 3f53105f4edd94f8
+two_asset/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+two_asset/max_sharpe/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/report/numbers ok 3fde583e66cf274a 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_sharpe/short/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/short/report/numbers ok 3fde583e66cf274a 0000000000000000 3c8d7a8c8660dcd6 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_sharpe/risk_free_rate/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/risk_free_rate/report/numbers ok 3fdcc0a888dc3e05 0000000000000000 3c93723c9427d37a 0000000000000000 0000000000000000 3f996aba6bf3543f
+two_asset/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/expected_returns/report/numbers ok 3fc307e9609c0ddc 0000000000000000 3c9505fd9f0ee7c2 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/short_expected_returns/report/numbers ok 3fc307e9609c0ddc 3c96f1f85081a3c1 3c89d563e2fd6d11 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget] []
+two_asset/max_sharpe/shrinkage/report/numbers ok 3fdd158a56a3a9c0 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_diversification/report text Optimal DiversificationRatio [budget] []
+two_asset/max_diversification/report/numbers ok 3ffa42d96f18d4fb 3c859213078dfbc9 3c95444b1013e91b 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget] []
+two_asset/max_diversification/shrinkage/report/numbers ok 3ff9a53537ce1b45 0000000000000000 3c9613505dbf9ec8 0000000000000000 0000000000000000 0000000000000000
+two_asset/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget] []
+two_asset/max_diversification/ledoit_wolf/report/numbers ok 3ffa42d96f18d4fb 3c859213078dfbc9 3c95444b1013e91b 0000000000000000 0000000000000000 0000000000000000
+two_asset/risk_parity/report text Converged - [] []
+two_asset/risk_parity/report/numbers ok 0000000000000000 3caa42d96f18d4fb 0000000000000000 0000000000000000
+two_asset/risk_parity/budgets/report text Converged - [] []
+two_asset/risk_parity/budgets/report/numbers ok 0000000000000000 3ca60ed5d22eb213 0000000000000000 0000000000000000
+two_asset/risk_parity/shrinkage/report text Converged - [] []
+two_asset/risk_parity/shrinkage/report/numbers ok 0000000000000000 3ca119ae80ab2ae9 0000000000000000 0000000000000000
+two_asset/hrp/report text Rule - [] []
+two_asset/hrp/report/numbers ok
+two_asset/hrp/complete/report text Rule - [] []
+two_asset/hrp/complete/report/numbers ok
+two_asset/hrp/average/report text Rule - [] []
+two_asset/hrp/average/report/numbers ok
+two_asset/hrp/ward/report text Rule - [] []
+two_asset/hrp/ward/report/numbers ok
+two_asset/hrp/shrinkage/report text Rule - [] []
+two_asset/hrp/shrinkage/report/numbers ok
+two_asset/herc/report text Rule - [] []
+two_asset/herc/report/numbers ok
+two_asset/herc/complete/report text Rule - [] []
+two_asset/herc/complete/report/numbers ok
+two_asset/herc/average/report text Rule - [] []
+two_asset/herc/average/report/numbers ok
+two_asset/herc/ward/report text Rule - [] []
+two_asset/herc/ward/report/numbers ok
+two_asset/herc/two_clusters/report text Rule - [] []
+two_asset/herc/two_clusters/report/numbers ok
+two_asset/herc/at_most_one_cluster/report text Rule - [] []
+two_asset/herc/at_most_one_cluster/report/numbers ok
+two_asset/herc/shrinkage/report text Rule - [] []
+two_asset/herc/shrinkage/report/numbers ok
+two_asset/min_cvar/report text Optimal Cvar [budget] []
+two_asset/min_cvar/report/numbers ok 3f6f5b07b2998786 0000000000000000 3c7f62a1cd058a87 0000000000000000 3c8d78b7278b727a 3f6f5b07b2998786
+two_asset/min_cvar/confidence/report text Optimal Cvar [budget] []
+two_asset/min_cvar/confidence/report/numbers ok 3f6f5b07b2998786 0000000000000000 3c7f62a1cd058a87 0000000000000000 3c8d78b7278b727a 3f6f5b07b2998786
+two_asset/min_cvar/capped/report text Optimal Cvar [budget, 1's cap] []
+two_asset/min_cvar/capped/report/numbers ok 3f79652bd3c36114 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f86872b020c49ba 3f80624dd2f1a9fc
+two_asset/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 1's cap] []
+two_asset/min_cvar/assets_and_groups/report/numbers ok 3f79652bd3c36114 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f86872b020c49ba 3f80624dd2f1a9fc
+two_asset/min_cvar/target_return/report text Optimal Cvar [budget, target return] []
+two_asset/min_cvar/target_return/report/numbers ok 3f7cac083126e978 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf71bfd44f307822 4015555555555554
+two_asset/min_mad/report text Optimal Mad [budget] []
+two_asset/min_mad/report/numbers ok 3f67e01825145f4b 0000000000000000 3c87a1c051832f20 3c978d98a9f07d5a 0000000000000000 3f67e01825145f4a
+two_asset/min_mad/downside/report text Optimal Mad [budget] []
+two_asset/min_mad/downside/report/numbers ok 3f492940a885699f 0000000000000000 3c7a50d79435e50e 0000000000000000 0000000000000000 3f492940a885699f
+two_asset/min_mad/downside_threshold/report text Optimal Mad [budget] []
+two_asset/min_mad/downside_threshold/report/numbers ok 3f526e978d4fdf3c 0000000000000000 0000000000000000 3c87417d05f417d1 0000000000000000 3f492940a88569a0
+two_asset/min_mad/capped/report text Optimal Mad [budget, 1's cap] []
+two_asset/min_mad/capped/report/numbers ok 3f68e219652bd3c4 0000000000000000 0000000000000000 0000000000000000 3c96c76f61628d1e 3f795810624dd2f1 3f75810624dd2f1a
+two_asset/min_mad/target_return/report text Optimal Mad [budget, target return] []
+two_asset/min_mad/target_return/report/numbers ok 3f6d2f1a9fbe76c8 0000000000000000 3c86e3ccba0c73bd 0000000000000000 3ca5385c59a24ab2 bf6fbe76c8b43953 400bfffffffffffe
+two_asset/min_cdar/report text Optimal Cdar [budget] []
+two_asset/min_cdar/report/numbers ok 3f6f5b07b2998786 0000000000000000 3ca789f959c427e5 0000000000000000 0000000000000000 3f6f5b07b2998786
+two_asset/min_cdar/confidence/report text Optimal Cdar [budget] []
+two_asset/min_cdar/confidence/report/numbers ok 3f6f5b07b2998786 0000000000000000 3ca789f959c427e5 0000000000000000 0000000000000000 3f6f5b07b2998786
+two_asset/min_cdar/capped/report text Optimal Cdar [budget, 1's cap] []
+two_asset/min_cdar/capped/report/numbers ok 3f79652bd3c36114 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f86872b020c49ba 3f80624dd2f1a9fc
+two_asset/min_cdar/target_return/report text Optimal Cdar [budget, target return] []
+two_asset/min_cdar/target_return/report/numbers ok 3f7cac083126e978 0000000000000000 3c804de9bd37a6f6 0000000000000000 0000000000000000 bf71bfd44f307823 4015555555555554
+two_asset/min_variance/given_matrix/report text Optimal Variance [budget] []
+two_asset/min_variance/given_matrix/report/numbers ok 3f11a6a9dbbf6743 0000000000000000 3c9d01be1958b67f 0000000000000000 0000000000000000 3f21a6a9dbbf6742
 two_asset/estimate/exponentially_weighted_mean ok 3f66ac9ab1042c85 3f5507c74dc3a3e7
 two_asset/mean_variance/exponentially_weighted_mean ok 3ff0000000000000 0000000000000000
 two_asset/estimate/exponentially_weighted_mean_decay ok 3f66bd556102dba6 3f553124c7d9118d
@@ -1022,6 +2151,170 @@ two_blocks5/min_cdar/confidence ok 0000000000000000 0000000000000000 00000000000
 two_blocks5/min_cdar/capped ok 0000000000000000 3fb29126d5162908 0000000000000000 3fe3333333333333 3fd4f54fe4540f58
 two_blocks5/min_cdar/target_return ok 3fd04d4e3752d84b 0000000000000000 3fc7a75053e534fc 3fe1ef84cf5d469c 0000000000000000
 two_blocks5/min_variance/given_matrix ok 3fd00b2642edddaf 3fcc1382f52043ed 3fc8f4e62f391fed 3fc676025db3698e 3fc46b47f8177737
+two_blocks5/equal_weight/report text Rule - [] []
+two_blocks5/equal_weight/report/numbers ok
+two_blocks5/inverse_volatility/report text Rule - [] []
+two_blocks5/inverse_volatility/report/numbers ok
+two_blocks5/inverse_variance/report text Rule - [] []
+two_blocks5/inverse_variance/report/numbers ok
+two_blocks5/min_variance/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/report/numbers ok 3f06aaa1ef79491e 0000000000000000 3c90c32822742ff4 0000000000000000 0000000000000000 3f16aaa1ef79491f 3ee0ba6c844450c8
+two_blocks5/min_variance/short/report text Optimal Variance [budget] []
+two_blocks5/min_variance/short/report/numbers ok 3f05d688187120ee 3c82771e88989e4c 3ca0736ee0bdd3a8 0000000000000000 0000000000000000 3f15d688187120ef
+two_blocks5/min_variance/capped/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/capped/report/numbers ok 3f06aaa1ef79491d 0000000000000000 3ca0c32822742ff4 0000000000000000 0000000000000000 3f16aaa1ef79491e 3ee0ba6c844450c8
+two_blocks5/min_variance/caps_too_low/report err InfeasibleBounds { lower_sum: 0.0, upper_sum: 0.5 }
+two_blocks5/min_variance/assets_and_groups/report text Optimal Variance [budget, 0 + 1's floor, 0's floor] []
+two_blocks5/min_variance/assets_and_groups/report/numbers ok 3f06eb5749584280 0000000000000000 3ca0d876854d5173 0000000000000000 0000000000000000 3f16bb2eafa0a50a 3ebda99475ea4600 3ede892baf9a8f60
+two_blocks5/min_variance/shrinkage/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/shrinkage/report/numbers ok 3f06198397a89ddc 0000000000000000 3ca1abee4abd1241 0000000000000000 0000000000000000 3f16198397a89ddc 3ea3c8d4cb1e0400
+two_blocks5/min_variance/ledoit_wolf_variance/report text Optimal Variance [budget] []
+two_blocks5/min_variance/ledoit_wolf_variance/report/numbers ok 3f05ba97a94bb3c6 0000000000000000 3cab70d02062d5a7 0000000000000000 0000000000000000 3f15ba97a94bb3c4
+two_blocks5/min_variance/ledoit_wolf_correlation/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/ledoit_wolf_correlation/report/numbers ok 3f07435e7ae2e640 0000000000000000 3c918b6d6771ce40 0000000000000000 0000000000000000 3f17435e7ae2e640 3ec72b510a2bc600
+two_blocks5/min_variance/regularization/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/regularization/report/numbers ok 3f06d7cfeba18b7a 0000000000000000 3c90b5259de5a44f 0000000000000000 0000000000000000 3f16d7cfeba18b7a 3edefa483b241c00
+two_blocks5/min_variance/exponentially_weighted/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/exponentially_weighted/report/numbers ok 3f07170c9affecce 0000000000000000 3c9e7844575fbec0 0000000000000000 0000000000000000 3f17170c9affeccf 3ee3652070f9b400
+two_blocks5/min_variance/exponentially_weighted_decay/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/exponentially_weighted_decay/report/numbers ok 3f072e0accca0a2d 0000000000000000 3c9eb391091c3e37 0000000000000000 0000000000000000 3f172e0accca0a2d 3ee318a7f79f0c58
+two_blocks5/min_variance/semicovariance/report text Optimal Variance [budget, 0's floor, 3's floor] []
+two_blocks5/min_variance/semicovariance/report/numbers ok 3f00e0b2be43261b 0000000000000000 3cae0e80b1a020d9 0000000000000000 0000000000000000 3f10e0b2be43261c 3eb41118d8a77e00 3e976963dc2c1100
+two_blocks5/min_variance/semicovariance_below/report text Optimal Variance [budget, 0's floor, 2's floor, 3's floor] []
+two_blocks5/min_variance/semicovariance_below/report/numbers ok 3f01e5f32d7017c4 0000000000000000 3c9aca61ae3ffcc3 0000000000000000 0000000000000000 3f11e5f32d7017c3 3ee36855d4868b58 3ec06d1987595640 3ec6050003a32e20
+two_blocks5/min_variance/short_shrinkage/report text Optimal Variance [budget] []
+two_blocks5/min_variance/short_shrinkage/report/numbers ok 3f053d2e992fa47c 0000000000000000 3ca3069c92dfec99 0000000000000000 0000000000000000 3f153d2e992fa47b
+two_blocks5/min_variance/max_turnover/report text Optimal Variance [budget, turnover cap] []
+two_blocks5/min_variance/max_turnover/report/numbers ok 3f074a4e3fa59d4b 3cc9e8ba2e8ba2e8 3ca3d153963b3038 0000000000000000 3c732956875f6674 3f18378d430615a3 3ed749673f4441f7
+two_blocks5/min_variance/turnover_penalty/report text Optimal Variance [budget] []
+two_blocks5/min_variance/turnover_penalty/report/numbers ok 3f07ca1ffe70e486 0000000000000000 3ca2ca504361929c 0000000000000000 0000000000000000 3f17ca1ffe70e485
+two_blocks5/min_variance/short_max_turnover/report text Optimal Variance [budget, turnover cap] []
+two_blocks5/min_variance/short_max_turnover/report/numbers ok 3f074a4e3fa59d48 3c9c07f70580b147 3cacf6dca07de404 0000000000000000 3c3ae4af56b2ceb1 3f18378d430615a4 3ed749673f4441f9
+two_blocks5/min_variance/groups_max_turnover/report text Optimal Variance [budget, turnover cap, 0's floor] []
+two_blocks5/min_variance/groups_max_turnover/report/numbers ok 3f0703f6bec75461 3c8bd37a6f4de9be 3ca9536bcba60c95 0000000000000000 3c2c3077660df072 3f17a883f9ab8510 3ecfae3bdaa4f27d 3ec358ad795b5c03
+two_blocks5/min_variance/per_asset_bounds/report text Optimal Variance [budget, 0's floor] []
+two_blocks5/min_variance/per_asset_bounds/report/numbers ok 3f06e38a55adbb89 0000000000000000 3ca0e4973e4f54a7 0000000000000000 0000000000000000 3f16c565d04ce99f 3ee2d6d35c833228
+two_blocks5/mean_variance/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/mean_variance/report/numbers ok 3f4e50ba2cd56d00 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f2a735639e45fa2 3f609a4290217742 3f516fad19400d9a 3f41877308aa1b28 3f4a2a8f7ec2c222
+two_blocks5/mean_variance/short/report text Optimal Utility [budget] []
+two_blocks5/mean_variance/short/report/numbers ok 3f81550764b05f0e 3c98a32efc5fc94d 3c989725836039e6 0000000000000000 0000000000000000 bee38308a1480997
+two_blocks5/mean_variance/target_return/report text Optimal Variance [budget, target return, 0's floor, 1's floor] []
+two_blocks5/mean_variance/target_return/report/numbers ok 3f06d01c99e79d46 0000000000000000 3c90ac8e85cd9d81 0000000000000000 0000000000000000 3f1697b1eb04cf40 bf786ecfb9249161 3eb6f3343d2a6ec0 3eaee9441ed6ac00
+two_blocks5/mean_variance/target_return_short/report text Optimal Variance [budget, target return] []
+two_blocks5/mean_variance/target_return_short/report/numbers ok 3f06ca89587b235d 3c9bf286b106fcca 3ca65c559f01d6e0 0000000000000000 0000000000000000 3f168bcd44092a8d bf7b2b454c8d01b8
+two_blocks5/mean_variance/target_volatility/report text Optimal ExpectedReturn [budget, target volatility, 0's floor, 2's floor, 3's floor] []
+two_blocks5/mean_variance/target_volatility/report/numbers ok 3f5702a20dc1df00 0000000000000000 3c8b16655133b411 0000000000000000 3cf452a7cf0f34c2 bf443172a504080e 3fc831c92d7abfc4 3f5550573a6ca0b7 3f3007b3586a92a0 3f3e4919a745a9b0
+two_blocks5/mean_variance/target_volatility_short/report text Optimal ExpectedReturn [budget, target volatility] []
+two_blocks5/mean_variance/target_volatility_short/report/numbers ok 3f6fb81895792aa6 3c77f9353a0c54b8 3cb0f7e34e507352 0000000000000000 3ccc5b408b8fc84f bf59e1f82473506e 3fe051a4f178bd99
+two_blocks5/mean_variance/capped/report text Optimal Utility [budget, 0's floor, 1's cap, 2's floor, 4's floor] []
+two_blocks5/mean_variance/capped/report/numbers ok 3f46df3380bfda17 0000000000000000 3c925f552c31e7c3 0000000000000000 0000000000000000 bf371fab35dcb0e8 3f58232e5be512dd 3f43b02e53c1c368 3f4141ac3f24c587 3f2eb84131b17128
+two_blocks5/mean_variance/expected_returns/report text Optimal Utility [budget, 0's floor, 1's floor, 2's floor] []
+two_blocks5/mean_variance/expected_returns/report/numbers ok 3f450a7dbd12e5b4 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f3bbf8a89468b5c 3f3c067888509a50 3f29957408320558 3f288761005a5ef6
+two_blocks5/mean_variance/shrinkage/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/mean_variance/shrinkage/report/numbers ok 3f4ecc1b3e22a264 0000000000000000 0000000000000000 3c87ec1034c1c8f7 0000000000000000 3f2e4e5ec44e0abf 3f60ee1259c756b5 3f525ae15d810cc6 3f3c4303ac5e135c 3f4bef920236a0ff
+two_blocks5/mean_variance/transaction_costs/report text Optimal Utility [budget, 0's floor] []
+two_blocks5/mean_variance/transaction_costs/report/numbers ok bf28a5e6d56ebaaa 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf302703c454d386 3f4d38dc80e262a4
+two_blocks5/mean_variance/transaction_costs_per_asset/report text Optimal Utility [budget, 0's floor, 2's floor] []
+two_blocks5/mean_variance/transaction_costs_per_asset/report/numbers ok 3f1dc67ce5069d98 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf032ea0ba3e6c25 3f58651e372271fa 3f382e6592eb0512
+two_blocks5/mean_variance/max_turnover/report text Optimal Utility [budget, turnover cap] []
+two_blocks5/mean_variance/max_turnover/report/numbers ok 3f0505cb84ef9c60 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf45489a97b0cab5 3f5ac22c2caef8c4
+two_blocks5/mean_variance/turnover_penalty/report text Optimal Utility [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/mean_variance/turnover_penalty/report/numbers ok 3f4bb1a37bb8ffe2 0000000000000000 0000000000000000 3c8139ba1cdbfa75 0000000000000000 3f05ea82c403dac0 3f5deda8c2df661c 3f4c51a177b90a68 3f35f3749bc614b8 3f439cd6c3fbb157
+two_blocks5/mean_variance/target_return_costs/report text Optimal Variance [budget, target return, 0's floor] []
+two_blocks5/mean_variance/target_return_costs/report/numbers ok 3f06d99996566a78 3ca56abc08973e2b 3ca193326002158f 0000000000000000 3ca56abc08973e2b 3f1744ba057a308f 3f73b7e53dddeedf 3ee433360988a546
+two_blocks5/mean_variance/target_return_max_turnover/report text Optimal Variance [budget, target return, turnover cap] []
+two_blocks5/mean_variance/target_return_max_turnover/report/numbers ok 3f0732f918bda9f9 3c88814ad4f63370 3c948343f87ce8cc 0000000000000000 3c61bc9a13b40d2d 3f17445b20a0a139 bf748b248fccfbfa 3ec348e35bf36f38
+two_blocks5/mean_variance/target_return_turnover_penalty/report text Optimal Variance [budget, target return] []
+two_blocks5/mean_variance/target_return_turnover_penalty/report/numbers ok 3f07d00b8ab6bfa1 3c81015622642f29 3c985e395a951056 0000000000000000 0000000000000000 3f17e7919cacc6e6 3f64600e05c58f55
+two_blocks5/mean_variance/target_return_groups/report text Optimal Variance [budget, target return, 0 + 1's floor] []
+two_blocks5/mean_variance/target_return_groups/report/numbers ok 3f07138a6a5ba770 0000000000000000 3ca07c6fba155eb3 0000000000000000 0000000000000000 3f16aed4feb6fe57 bf74b39626cb15f4 3ed088a014e1388c
+two_blocks5/mean_variance/short_max_turnover/report text Optimal Utility [budget, turnover cap] []
+two_blocks5/mean_variance/short_max_turnover/report/numbers ok 3f0505cb84ef9c40 0000000000000000 0000000000000000 0000000000000000 3c7c55d01a0d5252 bf45489a97b0cab5 3f5ac22c2caef8c4
+two_blocks5/mean_variance/short_transaction_costs/report text Optimal Utility [budget] []
+two_blocks5/mean_variance/short_transaction_costs/report/numbers ok 3f07692051e719e0 0000000000000000 3c98dcb1af15dbf3 0000000000000000 0000000000000000 bf48ff6dd0f4bf4f
+two_blocks5/mean_variance/groups_transaction_costs/report text Optimal Utility [budget, 0's floor] []
+two_blocks5/mean_variance/groups_transaction_costs/report/numbers ok bf2e83cb2c1e542a 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf3033cad1db662e 3f4d720ee1f99c74
+two_blocks5/mean_variance/per_asset_bounds/report text Optimal Utility [budget, 0's floor, 1's cap, 2's floor, 4's floor] []
+two_blocks5/mean_variance/per_asset_bounds/report/numbers ok 3f445a6e441b77f2 0000000000000000 3c7322587a438f30 0000000000000000 0000000000000000 bf3243ac3cc5ba95 3f5a3c3a60f297fe 3f439cc703bf8fe2 3f458b6a5e87cdf2 3f3808f85643b6db
+two_blocks5/mean_variance/invalid_risk_aversion/report err InvalidConfig { field: "risk_aversion", value: -1.0 }
+two_blocks5/max_sharpe/report text Optimal SharpeRatio [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/max_sharpe/report/numbers ok 3fc18b1211834f81 3c842ed9d27f5da5 3c9b004a646afd5d 0000000000000000 0000000000000000 0000000000000000 3fc34380d0697ff7 3fb1906b93a1d0dc 3fa615f07781cadd 3fa7f10588353dde
+two_blocks5/max_sharpe/short/report text Optimal SharpeRatio [budget] []
+two_blocks5/max_sharpe/short/report/numbers ok 3fda549a758aca71 3c8aa77b11f069ec 3c8d1056a467d089 0000000000000000 0000000000000000 0000000000000000
+two_blocks5/max_sharpe/risk_free_rate/report text Optimal SharpeRatio [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/max_sharpe/risk_free_rate/report/numbers ok 3fc07aa3066f2796 0000000000000000 3c9b004a646afd5a 0000000000000000 0000000000000000 3f8106f0b1427eb4 3fc467cd2fab4591 3fb415b381d0a03a 3fa66cee6193820e 3facebf5e5e20ecb
+two_blocks5/max_sharpe/expected_returns/report text Optimal SharpeRatio [budget, 0's floor, 1's floor, 2's floor] []
+two_blocks5/max_sharpe/expected_returns/report/numbers ok 3fc0ad177c73e829 0000000000000000 3ca079f9dcf31ad8 0000000000000000 0000000000000000 0000000000000000 3fb1f32c52725778 3f9d32513d7f754b 3f9b9e543112e4ea
+two_blocks5/max_sharpe/short_expected_returns/report text Optimal SharpeRatio [budget] []
+two_blocks5/max_sharpe/short_expected_returns/report/numbers ok 3fc9563121ed21ae 0000000000000000 3ca4f95fa6456679 0000000000000000 0000000000000000 0000000000000000
+two_blocks5/max_sharpe/shrinkage/report text Optimal SharpeRatio [budget, 0's floor, 2's floor, 3's floor, 4's floor] []
+two_blocks5/max_sharpe/shrinkage/report/numbers ok 3fc1b97007186fc3 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fc3915272651afd 3fb246d7d8a67a2c 3fa102309acfe3fa 3fa92b240445eb20
+two_blocks5/max_diversification/report text Optimal DiversificationRatio [budget, 0's floor] []
+two_blocks5/max_diversification/report/numbers ok 3ffa17922e3cecaf 0000000000000000 3c9bf15a6e733581 0000000000000000 0000000000000000 0000000000000000 3fc5e27dba88ce8d
+two_blocks5/max_diversification/shrinkage/report text Optimal DiversificationRatio [budget, 0's floor] []
+two_blocks5/max_diversification/shrinkage/report/numbers ok 3ffa8707e6a3fb2f 0000000000000000 3c9ddc54694dd3d6 0000000000000000 0000000000000000 0000000000000000 3fa3682dfda709d5
+two_blocks5/max_diversification/ledoit_wolf/report text Optimal DiversificationRatio [budget, 0's floor] []
+two_blocks5/max_diversification/ledoit_wolf/report/numbers ok 3ff9d287d8aed4d3 0000000000000000 3c9cec28622a8944 0000000000000000 0000000000000000 0000000000000000 3fb3662b8b961fe4
+two_blocks5/risk_parity/report text Converged - [] []
+two_blocks5/risk_parity/report/numbers ok 0000000000000000 3d154fbbf0d5960e 0000000000000000 0000000000000000
+two_blocks5/risk_parity/budgets/report text Converged - [] []
+two_blocks5/risk_parity/budgets/report/numbers ok 0000000000000000 3d892788464b3657 0000000000000000 0000000000000000
+two_blocks5/risk_parity/shrinkage/report text Converged - [] []
+two_blocks5/risk_parity/shrinkage/report/numbers ok 0000000000000000 3ce6fc03c96551b8 0000000000000000 0000000000000000
+two_blocks5/hrp/report text Rule - [] []
+two_blocks5/hrp/report/numbers ok
+two_blocks5/hrp/complete/report text Rule - [] []
+two_blocks5/hrp/complete/report/numbers ok
+two_blocks5/hrp/average/report text Rule - [] []
+two_blocks5/hrp/average/report/numbers ok
+two_blocks5/hrp/ward/report text Rule - [] []
+two_blocks5/hrp/ward/report/numbers ok
+two_blocks5/hrp/shrinkage/report text Rule - [] []
+two_blocks5/hrp/shrinkage/report/numbers ok
+two_blocks5/herc/report text Rule - [] []
+two_blocks5/herc/report/numbers ok
+two_blocks5/herc/complete/report text Rule - [] []
+two_blocks5/herc/complete/report/numbers ok
+two_blocks5/herc/average/report text Rule - [] []
+two_blocks5/herc/average/report/numbers ok
+two_blocks5/herc/ward/report text Rule - [] []
+two_blocks5/herc/ward/report/numbers ok
+two_blocks5/herc/two_clusters/report text Rule - [] []
+two_blocks5/herc/two_clusters/report/numbers ok
+two_blocks5/herc/at_most_one_cluster/report text Rule - [] []
+two_blocks5/herc/at_most_one_cluster/report/numbers ok
+two_blocks5/herc/shrinkage/report text Rule - [] []
+two_blocks5/herc/shrinkage/report/numbers ok
+two_blocks5/min_cvar/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor] []
+two_blocks5/min_cvar/report/numbers ok 3f85085ef6db7463 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f85085ef6db7463 3f6b6894116d7200 3f4f4162e395d520 3f3d9658ba3dbd60
+two_blocks5/min_cvar/confidence/report text Optimal Cvar [budget, 0's floor, 3's floor] []
+two_blocks5/min_cvar/confidence/report/numbers ok 3f84302b272e212f 0000000000000000 3c969b0b99d6dfeb 0000000000000000 3c9cb2b1b9b7e07d 3f84302b272e212e 3f63b03b5e058d44 3f535b83c5182350
+two_blocks5/min_cvar/capped/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor] []
+two_blocks5/min_cvar/capped/report/numbers ok 3f85085ef6db7463 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f85085ef6db7463 3f6b6894116d7200 3f4f4162e395d520 3f3d9658ba3dbd60
+two_blocks5/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0's floor, 2's floor, 3's floor] []
+two_blocks5/min_cvar/assets_and_groups/report/numbers ok 3f85601403e005cf 0000000000000000 0000000000000000 3c9c693a99c847db 0000000000000000 3f85085ef6db7463 3f6b6894116d7200 3f4f4162e395d520 3f3d9658ba3dbd60
+two_blocks5/min_cvar/target_return/report text Optimal Cvar [budget, target return, 2's floor, 3's floor] []
+two_blocks5/min_cvar/target_return/report/numbers ok 3f87eca72690498d 3c9dcb07e89920be 3c8c14a08d032e7b 0000000000000000 0000000000000000 3f86efc6f4fe49da c00b60f57248ed96 3f3f0ee18546a2a0 3f2926345437cb80
+two_blocks5/min_mad/report text Optimal Mad [budget, 0's floor, 2's floor] []
+two_blocks5/min_mad/report/numbers ok 3f75cff1fedde9b5 0000000000000000 3c9342517df3a69a 0000000000000000 3cb08a1af1063886 3f75cff1fedde9b4 3f402bebe506fea2 3f3a5b0d9eca4444
+two_blocks5/min_mad/downside/report text Optimal Mad [budget, 0's floor, 2's floor] []
+two_blocks5/min_mad/downside/report/numbers ok 3f655158ec1c7ba3 0000000000000000 0000000000000000 3c905044a462e46e 0000000000000000 3f655158ec1c7ba4 3f4d53460c459122 3f357316155ff933
+two_blocks5/min_mad/downside_threshold/report text Optimal Mad [budget, 0's floor, 2's floor] []
+two_blocks5/min_mad/downside_threshold/report/numbers ok 3f69a583270731e0 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f654bf0cc0fd584 3f4c269331666ca6 3f1dc772ae5a7600
+two_blocks5/min_mad/capped/report text Optimal Mad [budget, 0's floor, 2's floor] []
+two_blocks5/min_mad/capped/report/numbers ok 3f75cff1fedde9b5 0000000000000000 3ca342517df3a69a 0000000000000000 3ca08a1af1063886 3f75cff1fedde9b5 3f402bebe506fe91 3f3a5b0d9eca4422
+two_blocks5/min_mad/target_return/report text Optimal Mad [budget, target return, 1's floor, 2's floor] []
+two_blocks5/min_mad/target_return/report/numbers ok 3f7645ec55a083a5 3c7de7b09c05beaf 3caa57ce3ed337e4 0000000000000000 3ca092288429fafa 3f75f658012cd6a6 bfe13b67f766b56b 3f3caaf2f17ab766 3f2dfbd916d23c22
+two_blocks5/min_cdar/report text Optimal Cdar [budget, 0's floor, 1's floor, 2's floor] []
+two_blocks5/min_cdar/report/numbers ok 3f9babbc05c6bf61 0000000000000000 3c8d4d5bff6655c8 3c762607e19fae6b 3ca280d3fa1ff9c5 3f9babbc05c6bf60 3f8d19f8663a433c 3f75726ae9b40998 3f6267b14edf39f0
+two_blocks5/min_cdar/confidence/report text Optimal Cdar [budget, 0's floor, 1's floor, 2's floor] []
+two_blocks5/min_cdar/confidence/report/numbers ok 3f9c268f2cd40f90 0000000000000000 0000000000000000 3c64ef116a0f02c1 0000000000000000 3f9c268f2cd40f90 3f8b71e915a44510 3f770dc18746df38 3f622f7c02e28bd0
+two_blocks5/min_cdar/capped/report text Optimal Cdar [budget, 0's floor, 2's floor, 3's cap] []
+two_blocks5/min_cdar/capped/report/numbers ok 3f9c31885b7daf80 0000000000000000 0000000000000000 0000000000000000 3cb229045a63915c 3f9f064eda6e651e 3f8b06b6a14cdb54 3f56426c99eeae00 3f72dfd5f8ef6580
+two_blocks5/min_cdar/target_return/report text Optimal Cdar [budget, target return, 1's floor, 4's floor] []
+two_blocks5/min_cdar/target_return/report/numbers ok 3fa09a874176c326 3c892ccbaffa5c63 3c9b04f19c323201 3c9989732b95ce40 0000000000000000 3f9dda57200aff76 c0373e42f1fd31df 3f856eba1cf88c48 3f84daa7ba19a10c
+two_blocks5/min_variance/given_matrix/report text Optimal Variance [budget] []
+two_blocks5/min_variance/given_matrix/report/numbers ok 3f08edbc51f617bb 0000000000000000 3ca489e28f27ab48 0000000000000000 0000000000000000 3f18edbc51f617bc
 two_blocks5/estimate/exponentially_weighted_mean ok bf643067e7c5912f 3f4f497ed75b78f3 bf5cd4d270574b11 3f3686060882f1e7 bf602267b745f9cb
 two_blocks5/mean_variance/exponentially_weighted_mean ok 0000000000000000 3ff0000000000000 0000000000000000 0000000000000000 0000000000000000
 two_blocks5/estimate/exponentially_weighted_mean_decay ok bf63fcaa93ad6473 3f51334501717ef7 bf5c19802a0b46f5 3f3cb0c0fdb472b7 bf5ee4223c8d33cb

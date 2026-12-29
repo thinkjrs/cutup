@@ -1,5 +1,5 @@
-//! The golden corpus: what every method returns on every reference dataset, recorded bit for
-//! bit.
+//! The golden corpus: what every method returns on every reference dataset, and what its
+//! report says of it, recorded bit for bit.
 //!
 //! The reference tests check results against other implementations, to a tolerance. This
 //! checks that results don't move at all. Each case is written down as the exact bits of every
@@ -19,7 +19,7 @@ use std::fmt::Write as _;
 use cutup::{
     Allocation, BlackLitterman, CovarianceConfig, CutupError, EqualWeight, Herc, Hrp,
     InverseVariance, InverseVolatility, Linkage, MaxDiversification, MaxSharpe, MeanVariance,
-    MinCdar, MinCvar, MinMad, MinVariance, Returns, RiskParity, ShrinkageTarget, View,
+    MinCdar, MinCvar, MinMad, MinVariance, Report, Returns, RiskParity, ShrinkageTarget, View,
     WeightBounds, Weights,
 };
 use cutup_testkit::fixtures::{self, Kind};
@@ -201,6 +201,8 @@ fn ulps(a: f64, b: f64) -> String {
 /// Each case's line: its name, then `ok` and the bits of each number it returned in hex, or
 /// `err` and the error, or `text` and some text, such as labels. An `ok` with no numbers is a
 /// `None`.
+///
+/// A report is two lines, or its error on one: [`Corpus::report`].
 #[derive(Default)]
 struct Corpus {
     lines: Vec<String>,
@@ -228,6 +230,71 @@ impl Corpus {
 
     fn weights(&mut self, name: &str, result: Result<Weights, CutupError>) {
         self.record(name, result.map(|weights| weights.as_slice().to_vec()));
+    }
+
+    /// A report beside its weights, which the case's own line has. `{name}/report` is what
+    /// it says in words: its status, what it optimized or `-`, the constraints that bind in
+    /// their order, and its warnings. `{name}/report/numbers` is its numbers: the
+    /// objective's value, the four residuals, and each binding constraint's shadow price,
+    /// with whatever the report doesn't have left out. A run that fails is `{name}/report`
+    /// alone, with the error.
+    ///
+    /// The solvers' steps aren't recorded: a refactor may take another number of them to the
+    /// same result.
+    fn report(&mut self, name: &str, result: Result<Report, CutupError>) {
+        let name = format!("{name}/report");
+        let report = match result {
+            Ok(report) => report,
+            Err(error) => return self.record(&name, Err(error)),
+        };
+        // An objective prints as its kind and its value, which is among the numbers.
+        let objective = report.objective().map_or_else(
+            || "-".to_string(),
+            |objective| {
+                let printed = format!("{objective:?}");
+                let kind = printed.split('(').next().unwrap_or(&printed);
+                kind.to_string()
+            },
+        );
+        let binding: Vec<String> = report
+            .binding()
+            .iter()
+            .map(|binding| binding.constraint().to_string())
+            .collect();
+        let warnings: Vec<String> = report
+            .warnings()
+            .iter()
+            .map(|warning| format!("{warning:?}"))
+            .collect();
+        self.text(
+            &name,
+            &format!(
+                "{:?} {objective} [{}] [{}]",
+                report.status(),
+                binding.join(", "),
+                warnings.join(", "),
+            ),
+        );
+        let residuals = report.kkt().into_iter().flat_map(|kkt| {
+            [
+                kkt.primal(),
+                kkt.stationarity(),
+                kkt.dual(),
+                kkt.complementarity(),
+            ]
+        });
+        let prices = report
+            .binding()
+            .iter()
+            .map(|binding| binding.shadow_price());
+        let numbers = report
+            .objective()
+            .map(|objective| objective.value())
+            .into_iter()
+            .chain(residuals)
+            .chain(prices)
+            .collect();
+        self.record(&format!("{name}/numbers"), Ok(numbers));
     }
 }
 
@@ -701,6 +768,19 @@ impl Dataset {
             &name("min_variance/given_matrix"),
             CovarianceConfig::matrix(&given)
                 .and_then(|config| data.allocate(&MinVariance::default().covariance(config))),
+        );
+
+        // Each method's report, after the weights, so that a case's lines stay where they
+        // were.
+        for (case, method) in &methods {
+            corpus.report(&name(case), data.run(method.as_ref()).report());
+        }
+        corpus.report(
+            &name("min_variance/given_matrix"),
+            CovarianceConfig::matrix(&given).and_then(|config| {
+                data.run(&MinVariance::default().covariance(config))
+                    .report()
+            }),
         );
 
         // Expected-return estimates, and mean-variance on each.
