@@ -2366,3 +2366,39 @@ two_blocks5/clean/min_variance ok 0000000000000000 3fb60a6e589e2422 3fbab54bd612
 two_blocks5/labeled/min_variance/labels text a4 a3 a2 a1 a0
 two_blocks5/labeled/min_variance ok 0000000000000000 3fb60a6e589e23df 3fbab54bd6127122 3fd5b245d800cfa6 3fde1dcb9c530b19
 two_blocks5/labeled/mean_variance ok 3fe414535703c3c7 3fd7d75951f87871 0000000000000000 0000000000000000 0000000000000000
+degenerate/caps/min_variance ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/min_variance/report text Optimal Variance [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/min_variance/report/numbers ok 3f28b7f3d2e39e7c 0000000000000000 0000000000000000 3cb649431808a8b0 0000000000000000 3f56f9501ff1b1ca 3f539fdcc86749de 3f51b2315ec193d6 0000000000000000
+degenerate/caps/min_variance/given_matrix ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/min_variance/given_matrix/report text Optimal Variance [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/min_variance/given_matrix/report/numbers ok 3f199fe43675ddd3 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3f3ecd4aa10e021a 3f36f0068db8bac0 3f310a137f38c53c 3c20000000000000
+degenerate/caps/mean_variance ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/mean_variance/report text Optimal Utility [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/mean_variance/report/numbers ok bf43d6c90c6c99c4 0000000000000000 0000000000000000 0000000000000000 0000000000000000 bf50262922198b84 3f1733226c3b9268 0000000000000000 3f78ae19df67bb57
+degenerate/caps/min_cvar ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/min_cvar/report text Optimal Cvar [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/min_cvar/report/numbers ok 3f8e83e425aee633 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fa999999999999a 3fa5810624dd2f1b 3fa26e978d4fdf3c 0000000000000000
+degenerate/caps/min_mad ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/min_mad/report text Optimal Mad [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/min_mad/report/numbers ok 3f8a161e4f765fd9 0000000000000000 0000000000000000 3ca3a088aad58aed 0000000000000000 3fa851eb851eb851 3fa4cccccccccccc 3fa2c083126e978c 0000000000000000
+degenerate/caps/min_cdar ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/caps/min_cdar/report text Optimal Cdar [budget, A's cap, B's cap, C's floor] []
+degenerate/caps/min_cdar/report/numbers ok 3f8e83e425aee633 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3fa999999999999a 3fa5810624dd2f1b 3fa26e978d4fdf3c 0000000000000000
+degenerate/group/min_variance ok 3fdccccccccccccd 3fdccccccccccccb 3fb999999999999a
+degenerate/group/min_variance/report text Optimal Variance [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/min_variance/report/numbers ok 3f28b7f3d2e39e7b 3c8a1f58d0fac687 3c821f705fa28fee 0000000000000000 0000000000000000 3f351c7b04c077d0 0000000000000000 3f1edab69a5b607c 3f51b2315ec193d2
+degenerate/group/min_variance/given_matrix ok 3fdccccccccccccd 3fdcccccccccccce 3fb999999999999a
+degenerate/group/min_variance/given_matrix/report text Optimal Variance [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/min_variance/given_matrix/report/numbers ok 3f199fe43675ddd4 3c9a1f58d0fac687 3c944ace213f2b39 0000000000000000 0000000000000000 3f2b866e43aa79bb 3f1797cc39ffd60c 3bd0000000000000 3f36f0068db8bac8
+degenerate/group/mean_variance ok 3fdccccccccccccd 3fdccccccccccccd 3fb999999999999a
+degenerate/group/mean_variance/report text Optimal Utility [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/mean_variance/report/numbers ok bf43d6c90c6c99c4 0000000000000000 3c7f4344e9cd8d01 0000000000000000 0000000000000000 bf50262922198b85 0000000000000000 3f1733226c3b9278 3f78ae19df67bb57
+degenerate/group/min_cvar ok 3fdccccccccccccd 3fdcccccccccccca 3fb999999999999a
+degenerate/group/min_cvar/report text Optimal Cvar [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/min_cvar/report/numbers ok 3f8e83e425aee632 3c8a1f58d0fac687 0000000000000000 0000000000000000 0000000000000000 3f8cac083126e979 0000000000000000 3f789374bc6a7efa 3fa26e978d4fdf3c
+degenerate/group/min_mad ok 3fdccccccccccccd 3fdcccccccccccca 3fb999999999999a
+degenerate/group/min_mad/report text Optimal Mad [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/min_mad/report/numbers ok 3f8a161e4f765fd8 3c8a1f58d0fac687 0000000000000000 0000000000000000 0000000000000000 3f8645a1cac08313 0000000000000000 3f70624dd2f1a9fd 3fa2c083126e978c
+degenerate/group/min_cdar ok 3fdccccccccccccd 3fdcccccccccccce 3fb999999999999a
+degenerate/group/min_cdar/report text Optimal Cdar [budget, ends's cap, A's cap, C's floor] []
+degenerate/group/min_cdar/report/numbers ok 3f8e83e425aee633 3c9a1f58d0fac687 0000000000000000 0000000000000000 0000000000000000 3f8cac083126e979 0000000000000000 3f789374bc6a7efa 3fa26e978d4fdf3c

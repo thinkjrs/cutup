@@ -26,6 +26,8 @@ use cutup_testkit::fixtures::{self, Kind};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
+mod vertex;
+
 /// The committed corpus for the target the test runs on, with its file's name, or `None` for a
 /// target that has no file, or for x86_64 on a CPU without FMA and AVX2.
 fn committed() -> Option<(&'static str, &'static str)> {
@@ -303,7 +305,20 @@ fn corpus() -> Vec<String> {
     for dataset in datasets() {
         dataset.run(&mut corpus);
     }
+    degenerate(&mut corpus);
     corpus.lines
+}
+
+/// The problems of `tests/vertex/mod.rs`, whose optimum more than one set of shadow prices
+/// certifies: the set a report gives is the one the solver ends with, and this is what says
+/// if that changes.
+fn degenerate(corpus: &mut Corpus) {
+    let data = vertex::data();
+    for case in vertex::cases() {
+        let name = format!("degenerate/{}", case.name);
+        corpus.weights(&name, data.allocate(case.method.as_ref()));
+        corpus.report(&name, data.run(case.method.as_ref()).report());
+    }
 }
 
 /// A reference dataset, and its simple returns: as given, or from its prices.
