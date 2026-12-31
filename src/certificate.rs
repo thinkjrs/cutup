@@ -315,9 +315,10 @@ const MOST: usize = 128;
 
 /// The way a step is looked for along, and against: asset `i`'s part. No two are equal, and
 /// they aren't the budget's ones or a pattern the constraints would have, so a step that
-/// costs nothing has some of it unless the two happen to be at right angles.
+/// costs nothing has some of it unless the two happen to be at right angles. They're the
+/// multiples of √7 − 2, less their whole parts and a half.
 fn way(i: usize) -> f64 {
-    ((i + 1) as f64 * 0.618_033_988_749_894_9).fract() - 0.5
+    ((i + 1) as f64 * 0.645_751_311_064_590_6).fract() - 0.5
 }
 
 /// Whether some step from `solve`'s weights costs nothing: one that keeps them a portfolio
@@ -1162,9 +1163,9 @@ mod tests {
     #[test]
     fn a_step_is_looked_for_along_a_way_that_no_constraint_has() {
         let near = |way: f64, value: f64| (way - value).abs() < 1e-15;
-        assert!(near(way(0), 0.118_033_988_749_894_9), "{}", way(0));
-        assert!(near(way(1), -0.263_932_022_500_210_2), "{}", way(1));
-        assert!(near(way(2), 0.354_101_966_249_684_7), "{}", way(2));
+        assert!(near(way(0), 0.145_751_311_064_590_6), "{}", way(0));
+        assert!(near(way(1), -0.208_497_377_870_818_8), "{}", way(1));
+        assert!(near(way(2), 0.437_253_933_193_771_7), "{}", way(2));
         // Without a budget, and with C where it is, a measure that lets A and B move only
         // as `along` does, forward or back.
         let line = |along: [f64; 2], extra: bool| {
