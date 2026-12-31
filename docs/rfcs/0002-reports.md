@@ -162,7 +162,8 @@ A `#[non_exhaustive]` enum, to start with:
   It's reported where the solver can tell. In 1.1.0 that's a QP with a direction of zero
   curvature among the weights it leaves free, one that keeps every equality, every group at
   a limit and a turnover cap that has a price. An LP's other optima are another condition
-  than a vertex with several sets of shadow prices, and 1.1.2 has a task of their own.
+  than a vertex with several sets of shadow prices. 1.1.2 reports them for `MinCvar`,
+  `MinMad` and `MinCdar`, as the open questions' decision on it says.
 
 ### What each method reports
 
@@ -256,11 +257,27 @@ Settled with them, since the code can't leave them open:
 - **`Warning::TooFewPeriods`** replaces the draft's `FewerPeriodsThanAssets`: as many periods
   as assets leave the sample covariance singular too.
 - **`Warning::NotUnique`** is reported only where the solver can tell, which in 1.1.0 is a QP's
-  direction of zero curvature. An LP's other optima are 1.1.2's. A report makes the check
+  direction of zero curvature. An LP's other optima are 1.1.2's, below. A report makes the check
   itself, on the problem it certifies and by the solver's own measure of zero curvature, with
   the weights no bound holds as the free ones. The solver's last solve can't say: under a
   turnover cap it's flat along a trade the cap itself pins, which is no other optimum. A
-  weight at a bound that could leave it at no cost is a degenerate vertex, 1.1.2's too.
+  weight at a bound that could leave it at no cost isn't looked at for a QP.
+- **An LP's other optima are found by a small program of their own** (1.1.2). The CVaR, the
+  MAD and the CDaR are each made of linear pieces, so around the weights each is the
+  largest of a few linear functions: the losses level with the tail's edge, the deviations
+  that come to nothing, the peaks a drawdown falls from. A step from the weights reaches
+  another optimum exactly where it keeps them a portfolio and adds nothing to the measure,
+  and both are linear conditions on the step. So the report solves for such a step, the
+  least and the most it makes of a fixed direction, and warns where either isn't 0. A weight
+  a bound holds may move off it, so one that leaves its limit at no cost is told too, which
+  the QP check doesn't do. A simplex vertex is a corner of the optima, where no step goes
+  both ways, so a check that asks for a two-way direction, as the QP's does, finds almost
+  none of them. Two losses, deviations or sums within `1e-9` of each other count as equal,
+  which keeps a kink that rounding would hide. The program's pivots aren't in
+  `iterations()`. It isn't solved past 128 rows more than there are assets, which takes most
+  of the measure being level at the weights, as with an asset that never moves: such a
+  report doesn't warn. Each warning the tests see is checked by running the method again
+  with a weight held off where it was, and comparing the objectives.
 - **`run` takes whatever `allocate` takes,** an unsized method included, so `Run` carries the
   method's type.
 - **A constraint binds where it holds within the tolerance policy,** whether or not the solver

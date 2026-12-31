@@ -870,7 +870,7 @@ fn main() -> Result<(), CutupError> {
 
 `data.cvar(&weights, β)` measures any portfolio's CVaR, and [`data.stats(&weights)`](/docs/guides/statistics) has it beside the other statistics.
 
-- **Report:** `Status::Optimal` or `Inexact`, the weights' CVaR as its objective, the simplex method's pivots, and the budget, a target return, and each group and bound that binds with its [shadow price](/docs/reports/shadow-prices) in CVaR per unit. It has no warnings: it estimates no covariance.
+- **Report:** `Status::Optimal` or `Inexact`, the weights' CVaR as its objective, the simplex method's pivots, and the budget, a target return, and each group and bound that binds with its [shadow price](/docs/reports/shadow-prices) in CVaR per unit. It estimates no covariance, so it never warns of `TooFewPeriods`. It warns of `NotUnique` where a step from the weights keeps them a portfolio and adds nothing to the CVaR, a weight that could leave its limit at no cost included.
 - **Examples:** [`tail_risk`](/docs/examples/tail_risk), [`groups`](/docs/examples/groups), [`compare`](/docs/examples/compare) and [`report`](/docs/examples/report).
 - **Verified against:** [SciPy's `linprog` (HiGHS) on the primal program](/docs/validation#min-cvar), where cutup solves the dual, cross-checked against PyPortfolioOpt and riskfolio-lib. The optimum needn't be unique, so the check compares CVaR, not weights.
 
@@ -935,7 +935,7 @@ fn main() -> Result<(), CutupError> {
 ```
 
 - **Fuller page:** [Mean absolute deviation](/docs/risk-measures/mean-absolute-deviation).
-- **Report:** `Status::Optimal` or `Inexact`, the weights' MAD as its objective, or with `.downside(..)` their mean shortfall, the simplex method's pivots, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in that per unit. It has no warnings.
+- **Report:** `Status::Optimal` or `Inexact`, the weights' MAD as its objective, or with `.downside(..)` their mean shortfall, the simplex method's pivots, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in that per unit. It warns of `NotUnique` as min CVaR does.
 - **Examples:** [`drawdown`](/docs/examples/drawdown) and [`compare`](/docs/examples/compare).
 - **Verified against:** [SciPy's `linprog` (HiGHS) on the primal program](/docs/validation#min-mad), cross-checked against riskfolio-lib. The check compares the MAD or the shortfall, not weights.
 
@@ -1007,7 +1007,7 @@ fn main() -> Result<(), CutupError> {
 `data.cdar(&weights, β)` measures any portfolio's CDaR, and [`data.stats(&weights)`](/docs/guides/statistics) has it with the maximum and the average drawdown.
 
 - **Fuller page:** [Drawdown risk](/docs/risk-measures/drawdown).
-- **Report:** `Status::Optimal` or `Inexact`, by its last round of cuts: the weights' CDaR as its objective, the simplex method's pivots over every round, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in CDaR per unit. It has no warnings.
+- **Report:** `Status::Optimal` or `Inexact`, by its last round of cuts: the weights' CDaR as its objective, the simplex method's pivots over every round, and the same constraints as min CVaR with their [shadow prices](/docs/reports/shadow-prices) in CDaR per unit. It warns of `NotUnique` as min CVaR does.
 - **Examples:** [`drawdown`](/docs/examples/drawdown) and [`compare`](/docs/examples/compare).
 - **Verified against:** [SciPy's `linprog` (HiGHS) on the full program](/docs/validation#min-cdar), where cutup solves by cutting planes, cross-checked against riskfolio-lib. The check compares CDaR, not weights.
 
