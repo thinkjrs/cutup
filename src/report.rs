@@ -506,6 +506,10 @@ impl Report {
     /// where the bounds give it one: what the other assets' floors leave it of the budget is
     /// no limit of its own to relax.
     ///
+    /// Where more constraints hold the weights than it takes, more than one set of prices
+    /// certifies them, and the one listed is the one the solver ends with: see
+    /// [`Binding::shadow_price`].
+    ///
     /// [`MaxSharpe`](crate::MaxSharpe) and [`MaxDiversification`](crate::MaxDiversification)
     /// list the budget and, long-only, each asset at its floor of 0, priced in the ratio. A
     /// diversification ratio is the same at any multiple of the weights, so its budget's
@@ -774,8 +778,11 @@ impl Binding {
     ///   return net of them, and binds only where the net return is at it.
     ///
     /// Some optima have more than one set of prices: a vertex that more constraints hold than
-    /// it takes, or weights that costs hold where they are. A price is then one of those its
-    /// constraint can have, no less than what a unit of relaxing it gains and no more than
+    /// it takes, or weights that costs hold where they are. The prices reported are then the
+    /// multipliers the solver ends with. That's one set that certifies the optimum, and the
+    /// same one whenever the same input is run on the same target. Nothing picks the least
+    /// or the greatest of them, so a price is only one of those its constraint can have: no
+    /// less than what a unit of relaxing it gains, which may be nothing, and no more than
     /// what a unit of tightening it loses.
     #[must_use]
     pub fn shadow_price(&self) -> f64 {

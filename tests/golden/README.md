@@ -32,6 +32,10 @@ two_asset/min_variance/capped/report/numbers ok 3ef285253715fe37 000000000000000
 A run that fails is the `report` line alone, with its error. The solvers' steps aren't
 recorded, since a refactor may take another number of them to the same result.
 
+The cases named `degenerate/…` are the problems of `tests/vertex/mod.rs`, on data of their
+own. More than one set of shadow prices certifies each one's optimum, and a report gives the
+set the solver ends with, so these lines are what says if that set changes.
+
 The reference tests check results against other implementations, to a tolerance. This checks
 that results don't move at all, which is what a refactor needs: the 1.1 releases in
 `docs/ROADMAP.md` move the solvers, measures and constraints into new modules, and mustn't

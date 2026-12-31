@@ -81,11 +81,19 @@ The constraint's quantity is weight for a bound, a group, the budget and a turno
 
 ## When there's more than one price
 
-Some optima have more than one set of prices: a vertex of a linear program that more constraints hold than it takes to pin it down, or weights that transaction costs hold where they are. The slope to one side of the limit then differs from the slope to the other. The price reported is one of those the constraint can have: no less than what a unit of relaxing gains, and no more than what a unit of tightening loses.
+Some optima have more than one set of prices: a vertex that more constraints hold than it takes to pin it down, or weights that transaction costs hold where they are. The slope to one side of a limit then differs from the slope to the other, and any price between the two is a valid one.
+
+The rule there is that a report gives the multipliers the solver ends with:
+
+- **They're one valid set.** Together they certify the optimum, which is what `report.kkt()` measures. Each is a price its constraint can have: no less than what a unit of relaxing gains, and no more than what a unit of tightening loses.
+- **They're the same on every run.** The same input on the same target gives the same prices, bit for bit.
+- **They aren't the least or the greatest.** No further solve picks among the valid sets, so a price can be anywhere in its range, zero included.
+
+So at such a vertex a price bounds what a limit is worth and doesn't forecast it: raising a cap by a hundredth can gain less than a hundredth of its price, down to nothing. One sign of such a vertex is more constraints binding than there are assets. To know what moving one limit gains there, run again with the limit moved.
 
 Two cases are priced from one side only:
 
-- **A target return at the highest or the lowest its bounds allow** can move one way, and its price is the change per unit from inside that range.
+- **A target return at the highest or the lowest its bounds allow** can move one way, and its price is the change per unit from inside that range. For `MinCvar`, `MinMad` and `MinCdar` it's the price the linear program ends with there, by the rule above.
 - **A turnover cap of 0** leaves the current weights and nothing to solve, and is priced by the least that holds every weight where it is.
 
 ## The ratios
@@ -100,6 +108,7 @@ Two cases are priced from one side only:
 ## What isn't priced
 
 - **A cap the bounds didn't give an asset:** with the default bounds an asset at 100% isn't at a cap of its own. What holds it there is the budget and the other assets' floors.
+- **A group's limit the bounds already meet:** a cap of 0.9 on two of three assets, where the third's floor is 0.1, limits nothing the budget doesn't, and isn't listed.
 - **A target volatility the weights don't reach:** short of it, the weights are the most return the bounds allow, and it isn't listed.
 - **`RiskParity`, and the rules:** nothing is optimized against constraints, so nothing binds.
 
@@ -109,6 +118,8 @@ The reference suite checks 1,100 prices, on 133 cases of `MinVariance` and `Mean
 
 - **Against the slope.** Each case is solved again by the independent Python reference with the limit moved a step either way, and the price has to lie between the two slopes.
 - **Against HiGHS's duals.** For the linear programs, where the two slopes agree, the price also has to equal the dual HiGHS reports.
+
+Twelve more problems are built to have an optimum with several sets of prices, on `MinVariance`, `MeanVariance`, `MinCvar`, `MinMad` and `MinCdar`. Each price there has to lie between the objective's change with its limit relaxed and with it tightened, and the [golden corpus](https://github.com/thinkjrs/cutup/tree/main/tests/golden) records the prices bit for bit, so a change to which set is reported shows.
 
 [Validation](/docs/validation#shadow-prices) has the method in full.
 

@@ -205,7 +205,9 @@ None left. Settled in review:
   empty until then.
 - **At a degenerate vertex, the shadow prices are the multipliers the solver ends with.** They
   are one valid set of several, the same on every run, and cost nothing more to report. 1.1.2
-  documents the rule and tests it.
+  documents the rule, on `Binding::shadow_price` and the site's page on shadow prices, and
+  tests it in `tests/degenerate.rs`: each price lies between its limit's two slopes, and the
+  golden corpus records which set is reported.
 - **Frontiers and rolling windows** get a report per point and per window in a later RFC.
 - **Without a clock, a report says where the work went by iterations:** `iterations()` gives
   them in all and by solver, and `timings()` waits for 0003's clock.
@@ -225,8 +227,9 @@ Settled with them, since the code can't leave them open:
   that it's one, and that it makes all of the worst case at the weights. The scenarios' rows,
   one a period, aren't in the problem a report checks, which stays the size of the weights.
 - **A target at an end of its range, for those three, has the price the program ends with**
-  in 1.1.0. Pricing it from inside the range, as the variance methods do, waits for 1.1.2's
-  rule for degenerate vertices.
+  in 1.1.0. 1.1.2's rule for degenerate vertices keeps it: that price is one the target can
+  have, and pricing it from inside the range, as the variance methods do, would change what
+  a report says in a patch.
 - **A shortfall's threshold stays where it is when the budget is priced.**
   `MinMad::downside`'s program writes the threshold as that much of each asset, which is
   the same on portfolios that sum to 1. Its multiplier of the budget is then the price at a
