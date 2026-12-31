@@ -221,7 +221,7 @@ enum Found {
 }
 
 impl Found {
-    /// Whether it's a quadratic program's optimum, which can be one of several and say so.
+    /// Whether it's a quadratic program's optimum.
     fn quadratic(self) -> bool {
         matches!(
             self,
@@ -531,7 +531,8 @@ fn check_report(
                 assert_eq!((*counted, *assets), (periods, data.labels().len()));
                 assert!(counted <= assets, "{report:?}");
             }
-            Warning::NotUnique => assert!(expected.found.quadratic(), "{report:?}"),
+            // A program's optimum can be one of several, quadratic or linear.
+            Warning::NotUnique => assert!(priced, "{report:?}"),
             other => panic!("{other:?} isn't a warning this target knows"),
         }
     }
