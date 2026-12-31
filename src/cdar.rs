@@ -310,7 +310,8 @@ impl Ended<'_> {
     fn certify(&self, named: Named<'_>) -> Certified {
         // The weights' own cut measures their CDaR, on the scaled returns.
         let cdar = self.drawdowns.cut(&self.solved.point).value;
-        (self.portfolios).certify_cuts(self.solved, cdar, self.unit, named)
+        let pieces = self.drawdowns.pieces(&self.solved.point);
+        (self.portfolios).certify_cuts(self.solved, (cdar, &pieces), self.unit, named)
     }
 }
 
@@ -318,7 +319,7 @@ impl Ended<'_> {
 mod tests {
     use super::*;
     use crate::lp;
-    use crate::test_support::factor_returns;
+    use crate::test_support::{factor_returns, warns_only_of_another};
     use crate::{EqualWeight, MinCvar};
     use nalgebra::{DMatrix, DVector};
     #[cfg(target_arch = "wasm32")]
@@ -395,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_report_certifies_the_weights_on_every_dataset() {
-        let mut reports = 0;
+        let (mut reports, mut several) = (0, 0);
         for (name, data) in crate::test_support::datasets() {
             let n = data.labels().len();
             let mean = data.returns.row_mean().sum() / n as f64;
@@ -423,7 +424,10 @@ mod tests {
                     assert!(residual(&report) <= 1e-10, "{what} {report:?}");
                     let cdar = data.cdar(&weights, beta).unwrap();
                     assert_eq!(report.objective(), Some(Objective::Cdar(cdar)), "{what}");
-                    assert_eq!(report.warnings(), [], "{what}");
+                    // Told of another portfolio only where one does as well.
+                    let within = |bounds| method.clone().bounds(bounds);
+                    let told = warns_only_of_another(&data, &method.bounds, &report, within);
+                    several += usize::from(told);
                     let iterations = report.iterations().unwrap();
                     assert!(iterations.simplex() > 0, "{what}");
                     assert_eq!((iterations.active_set(), iterations.newton()), (0, 0));
@@ -432,6 +436,8 @@ mod tests {
             }
         }
         assert!(reports > 60, "{reports}");
+        // Some of the datasets have assets that move together, or a measure of nothing.
+        assert!(several > 0, "{several}");
     }
 
     #[test]

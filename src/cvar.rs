@@ -307,6 +307,7 @@ impl Returns {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::warns_only_of_another;
     use nalgebra::{DMatrix, dmatrix};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -335,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_report_certifies_the_weights_on_every_dataset() {
-        let mut reports = 0;
+        let (mut reports, mut several) = (0, 0);
         for (name, data) in crate::test_support::datasets() {
             let n = data.labels().len();
             let mean = data.returns.row_mean().sum() / n as f64;
@@ -361,7 +362,10 @@ mod tests {
                     assert!(residual(&report) <= 1e-12, "{what} {report:?}");
                     let cvar = data.cvar(&weights, beta).unwrap();
                     assert_eq!(report.objective(), Some(Objective::Cvar(cvar)), "{what}");
-                    assert_eq!(report.warnings(), [], "{what}");
+                    // Told of another portfolio only where one does as well.
+                    let within = |bounds| method.clone().bounds(bounds);
+                    let told = warns_only_of_another(&data, &method.bounds, &report, within);
+                    several += usize::from(told);
                     let iterations = report.iterations().unwrap();
                     assert!(iterations.simplex() > 0, "{what}");
                     assert_eq!((iterations.active_set(), iterations.newton()), (0, 0));
@@ -370,6 +374,8 @@ mod tests {
             }
         }
         assert!(reports > 60, "{reports}");
+        // Some of the datasets have assets that move together, or a measure of nothing.
+        assert!(several > 0, "{several}");
     }
 
     #[test]

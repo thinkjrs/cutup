@@ -269,6 +269,7 @@ impl<'a> Reporting<'a> {
     fn warnings(&self, several: bool) -> Vec<Warning> {
         match self.covariance {
             Some(covariance) => certificate::warnings(self.data, covariance, several),
+            None if several => vec![Warning::NotUnique],
             None => Vec::new(),
         }
     }
@@ -813,12 +814,23 @@ pub enum Warning {
         assets: usize,
     },
     /// Other portfolios reach the same objective, so these weights are one of several. It's
-    /// reported where the solver's own measure can tell: for a quadratic program with a
-    /// direction of zero curvature among the weights nothing holds where they are, one that
-    /// keeps the budget, a target, each group at a limit and a turnover cap that has a price.
-    /// A step along it changes nothing the method optimizes. Not every such optimum is told:
-    /// a weight at a limit that could leave it at no cost isn't looked at, and neither are a
-    /// linear program's other optima.
+    /// reported where the solver's own measure can tell.
+    ///
+    /// For a quadratic program, that's a direction of zero curvature among the weights
+    /// nothing holds where they are, one that keeps the budget, a target, each group at a
+    /// limit and a turnover cap that has a price. A step along it changes nothing the method
+    /// optimizes. Not every such optimum is told: a weight at a limit that could leave it at
+    /// no cost isn't looked at.
+    ///
+    /// For [`MinCvar`](crate::MinCvar), [`MinMad`](crate::MinMad) and
+    /// [`MinCdar`](crate::MinCdar), whose measures are made of linear pieces, it's a step
+    /// from the weights that keeps them a portfolio and adds nothing to the measure. A weight
+    /// that leaves a limit at no cost is such a step, so that's told too. The step is found
+    /// by a small linear program, to its rounding: losses, deviations or drawdowns within a
+    /// billionth of each other count as equal, and a portfolio that's only nearly as good
+    /// isn't told. Where most of the measure is level at the weights, as with an asset that
+    /// never moves over hundreds of periods, that program would be large, and it isn't
+    /// solved: such a report doesn't warn.
     NotUnique,
 }
 
