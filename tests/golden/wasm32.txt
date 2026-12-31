@@ -1401,25 +1401,25 @@ rank_deficient6/min_cvar/capped/report text Optimal Cvar [budget, 0's floor, 2's
 rank_deficient6/min_cvar/capped/report/numbers ok bf7fcc21d1c6ad3a 0000000000000000 3c82b6a458991129 0000000000000000 3caf9670bedc42c0 bf7fcc21d1c6ad3d 3f91adeeea08015d 3f9b5c29722051c3 3f6b2b0381c16968
 rank_deficient6/min_cvar/assets_and_groups/report text Optimal Cvar [budget, 0 + 1 + 2's floor, 0's floor, 2's floor, 5's floor] []
 rank_deficient6/min_cvar/assets_and_groups/report/numbers ok bf7b17588dd9ed8c 0000000000000000 3c8ca773a00eec80 0000000000000000 3c9040f20155a2b7 bf83354aa8d9f8b1 3f881f251a2749d6 3f80c3cb3de6ff06 3f873ad79c81225e 3f60cc8a89a0d1b4
-rank_deficient6/min_cvar/target_return/report text Optimal Cvar [budget, target return, 3's floor] []
+rank_deficient6/min_cvar/target_return/report text Optimal Cvar [budget, target return, 3's floor] [NotUnique]
 rank_deficient6/min_cvar/target_return/report/numbers ok bf716ededaec4a3e 3c90c5a0c469cca8 3c928ca7b8f5ca57 0000000000000000 3ca1883b62a50eeb 3c2308f4d306cdec bff0000000000000 3c48000000000000
-rank_deficient6/min_mad/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/report text Optimal Mad [budget, 3's floor, 4's floor] [NotUnique]
 rank_deficient6/min_mad/report/numbers ok 3c24000000000000 0000000000000000 3c9e21b0d6e8308a 3cc8000000000000 3c92fafc1c97bc75 3c18a17401580d14 0000000000000000 3bfd7a2ffa9fcbb0
-rank_deficient6/min_mad/downside/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/downside/report text Optimal Mad [budget, 3's floor, 4's floor] [NotUnique]
 rank_deficient6/min_mad/downside/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
-rank_deficient6/min_mad/downside_threshold/report text Optimal Mad [budget, 4's floor] []
+rank_deficient6/min_mad/downside_threshold/report text Optimal Mad [budget, 4's floor] [NotUnique]
 rank_deficient6/min_mad/downside_threshold/report/numbers ok 3c08000000000000 0000000000000000 0000000000000000 0000000000000000 3c85383711b06d7d 0000000000000000 0000000000000000
-rank_deficient6/min_mad/capped/report text Optimal Mad [budget, 3's floor, 4's floor] []
+rank_deficient6/min_mad/capped/report text Optimal Mad [budget, 3's floor, 4's floor] [NotUnique]
 rank_deficient6/min_mad/capped/report/numbers ok 3c24000000000000 0000000000000000 3c9e21b0d6e8308a 3cc8000000000000 3c92fafc1c97bc75 3c18a17401580d14 0000000000000000 3bfd7a2ffa9fcbb0
-rank_deficient6/min_mad/target_return/report text Optimal Mad [budget, target return, 3's floor] []
+rank_deficient6/min_mad/target_return/report text Optimal Mad [budget, target return, 3's floor] [NotUnique]
 rank_deficient6/min_mad/target_return/report/numbers ok 3c20000000000000 0000000000000000 3c9d0883d57ef92c 3cc8000000000000 3c57b310966d973d 3c18a17401580d14 3c71e1d55e491553 0000000000000000
-rank_deficient6/min_cdar/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] [NotUnique]
 rank_deficient6/min_cdar/report/numbers ok 0000000000000000 0000000000000000 3d9ff71a228a6a23 3d9cf6d0d9a734c1 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3bd2d666a98244e9
-rank_deficient6/min_cdar/confidence/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/confidence/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] [NotUnique]
 rank_deficient6/min_cdar/confidence/report/numbers ok 0000000000000000 0000000000000000 3d9ff71a228a6a23 3d9cf6d0d9a734c1 0000000000000000 0000000000000000 0000000000000000 0000000000000000 3bd2d666a98244e9
-rank_deficient6/min_cdar/capped/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] []
+rank_deficient6/min_cdar/capped/report text Optimal Cdar [budget, 0's floor, 2's floor, 5's floor] [NotUnique]
 rank_deficient6/min_cdar/capped/report/numbers ok 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
-rank_deficient6/min_cdar/target_return/report text Optimal Cdar [budget, target return, 2's floor, 3's floor] []
+rank_deficient6/min_cdar/target_return/report text Optimal Cdar [budget, target return, 2's floor, 3's floor] [NotUnique]
 rank_deficient6/min_cdar/target_return/report/numbers ok 0000000000000000 3c90d04307174fbe 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000 0000000000000000
 rank_deficient6/min_variance/given_matrix/report text Optimal Variance [budget] []
 rank_deficient6/min_variance/given_matrix/report/numbers ok 3f07c145442389e5 0000000000000000 3ca58dab01bcf15a 0000000000000000 0000000000000000 3f17c145442389e5

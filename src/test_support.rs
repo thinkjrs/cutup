@@ -1,6 +1,8 @@
 //! Fixtures and checks shared by the unit tests.
 
-use crate::{CovarianceConfig, MinVariance, Returns, Weights};
+use crate::{
+    Allocation, CovarianceConfig, MinVariance, Report, Returns, Warning, WeightBounds, Weights,
+};
 use nalgebra::{DMatrix, DVector, dmatrix};
 
 // The generators and the dataset loader. They don't depend on cutup, so `cutup-testkit` gives
@@ -28,6 +30,60 @@ pub(crate) fn assert_weights_close(a: &Weights, b: &Weights, tol: f64) {
     for (i, (wa, wb)) in a.iter().zip(b).enumerate() {
         assert!((wa - wb).abs() < tol, "asset {i}: {wa} vs {wb}");
     }
+}
+
+/// Whether a portfolio other than `report`'s does as well as it, for a method that's `within`
+/// its `bounds`: whether, with some asset held a millionth off its weight, to either side,
+/// the method reaches the same objective, to 1e-10 of it and the rounding of the largest
+/// return. A check of [`Warning::NotUnique`](crate::Warning::NotUnique) that asks the method
+/// itself, and nothing the warning is found by.
+///
+/// Where it's the only one, the objective is worse by the step times its slope, which only
+/// a slope under a ten-thousandth of the objective would hide. So it finds a portfolio that's
+/// nearly as good too, and says nothing of weights the warning is quiet on.
+pub(crate) fn another_does_as_well<M: Allocation>(
+    data: &Returns,
+    bounds: &WeightBounds,
+    report: &Report,
+    within: impl Fn(WeightBounds) -> M,
+) -> bool {
+    const STEP: f64 = 1e-6;
+    let resolved = bounds.resolve(data.labels()).unwrap();
+    let best = report.objective().unwrap().value();
+    let near = 1e-10 * best.abs() + 1e-15 * data.returns.amax();
+    let weights = report.weights().as_slice();
+    (0..weights.len()).any(|i| {
+        let sides = [
+            (resolved.lower[i], weights[i] - STEP),
+            (weights[i] + STEP, resolved.upper[i]),
+        ];
+        sides.into_iter().any(|(lower, upper)| {
+            let moved = within(bounds.clone().asset(i, lower, upper));
+            let Ok(moved) = data.run(&moved).report() else {
+                return false;
+            };
+            (moved.objective().unwrap().value() - best).abs() <= near
+        })
+    })
+}
+
+/// Whether `report` warns that its weights are one of several, having asserted that it warns
+/// of nothing else, and of that only where [another does as well](another_does_as_well).
+pub(crate) fn warns_only_of_another<M: Allocation + std::fmt::Debug>(
+    data: &Returns,
+    bounds: &WeightBounds,
+    report: &Report,
+    within: impl Fn(WeightBounds) -> M,
+) -> bool {
+    let method = within(bounds.clone());
+    let several = report.warnings() == [Warning::NotUnique];
+    assert!(
+        several || report.warnings().is_empty(),
+        "{method:?} {report:?}"
+    );
+    let another = several && another_does_as_well(data, bounds, report, within);
+    assert_eq!(several, another, "{method:?} {report:?}");
+    several
 }
 
 /// The rows of `m`, for `CovarianceConfig::matrix`.

@@ -1,10 +1,12 @@
 //! Drawdowns: how far a running sum of returns is below its highest so far, period by
 //! period, and the cuts CDaR, the tail of the drawdowns, is minimized by.
 
-use super::tail::{tail_loss, tail_weight};
+use super::tail::{Change, TIE, edge, tail_loss, tail_weight};
 use crate::CutupError;
+use crate::certificate::Pieces;
 use crate::problem::{Cut, Cuts};
 use nalgebra::{DMatrix, DVector};
+use std::collections::BTreeMap;
 
 /// The drawdown after each period of `returns`: how far their running sum, from 0 before the
 /// first, is below its highest so far.
@@ -57,6 +59,68 @@ impl<'a> Drawdowns<'a> {
             sums.set_row(k + 1, &next);
         }
         Self { returns, sums, cap }
+    }
+}
+
+impl Drawdowns<'_> {
+    /// The CDaR's [pieces](Pieces) around `weights`: what a small step from them adds to it.
+    ///
+    /// A drawdown is its peak's running sum less its period's, and the peak is the highest
+    /// sum so far. So a step changes it by the most of what it adds to each sum as high as
+    /// the peak, less what it adds to the period's. The CDaR is the [tail](edge) of the
+    /// drawdowns, by those changes.
+    ///
+    /// Two sums are equal within [`TIE`] of the terms they sum and of the largest of the
+    /// sums' entries, as two drawdowns are.
+    pub(crate) fn pieces(&self, weights: &[f64]) -> Pieces {
+        let w = DVector::from_column_slice(weights);
+        let sums = &self.sums * &w;
+        // A drawdown is one sum less another, each told by its terms and by the largest
+        // entry of the sums, as a scenario's is.
+        let size = 2.0 * (self.sums.abs() * w.abs()).max().max(self.sums.amax());
+        let periods = self.returns.nrows();
+        // Each period's drawdown, and the sums before it as high as its peak.
+        let (mut peak, mut high) = (0.0f64, vec![0]);
+        let (mut falls, mut peaks) = (Vec::with_capacity(periods), Vec::with_capacity(periods));
+        for k in 1..=periods {
+            peak = peak.max(sums[k]);
+            high.push(k);
+            high.retain(|&j| peak - sums[j] <= TIE * size);
+            falls.push(peak - sums[k]);
+            peaks.push(high.clone());
+        }
+        let edge = edge(&falls, self.cap, size);
+        let mut pieces = Pieces::default();
+        // What a step adds to each peak a drawdown at the edge falls from: so much of the
+        // step where one sum is the peak, or where those that are have the same in every
+        // asset, and otherwise an extra variable no less than any of theirs, one for all the
+        // periods that fall from the same sums.
+        let row = |k: usize| self.sums.row(k).transpose();
+        let mut shared: BTreeMap<Vec<usize>, usize> = BTreeMap::new();
+        let mut changes: Vec<Option<Change>> = vec![None; periods];
+        for &period in edge.above.iter().chain(&edge.level) {
+            let mut from: Vec<usize> = Vec::new();
+            for &peak in &peaks[period] {
+                if !from.iter().any(|&kept| row(kept) == row(peak)) {
+                    from.push(peak);
+                }
+            }
+            changes[period] = Some(if let [only] = from[..] {
+                (Some(row(only) - row(period + 1)), vec![])
+            } else {
+                let peak = *shared.entry(from.clone()).or_insert_with(|| {
+                    let peak = pieces.extra(false);
+                    for &k in &from {
+                        pieces.at_most_zero(Some(row(k)), vec![(peak, -1.0)]);
+                    }
+                    peak
+                });
+                (Some(-row(period + 1)), vec![(peak, 1.0)])
+            });
+        }
+        let change = |period: usize| changes[period].clone().expect("a period at the edge");
+        edge.pieces(&mut pieces, self.cap, change);
+        pieces
     }
 }
 
@@ -173,5 +237,49 @@ mod tests {
         let drawdowns = Drawdowns::new(&returns, tail_weight(0.5, 10).unwrap());
         let cut = drawdowns.cut(&[1.0, 0.0]).gradient;
         assert!(cut[1] > 1e183, "{}", cut[1]);
+    }
+
+    #[test]
+    fn a_drawdown_from_two_peaks_changes_by_the_more_of_theirs() {
+        // All in the first asset, the sums are 4, 3, 4 and 7e-9, then 2 and 7e-9: the last
+        // period's drawdown is the tail, and falls from the third sum or, within a billionth
+        // of the 8 they're told against, the first. The sums differ, so the step adds the
+        // more of the two, by a variable.
+        let high = 1.0 + 7e-9;
+        let returns = DMatrix::from_row_slice(4, 2, &[4.0, 0.0, -1.0, 0.0, high, 0.0, -2.0, 1.0]);
+        let pieces = Drawdowns::new(&returns, 1.0).pieces(&[1.0, 0.0]);
+        let third = 3.0 + high;
+        let row = |a: f64, b: f64| Some(DVector::from_vec(vec![a, b]));
+        assert_eq!(pieces.extra, [false, false, true]);
+        let rows = [
+            // Each peak's sums are at most the variable.
+            (row(4.0, 0.0), vec![(0, -1.0)]),
+            (row(third, 0.0), vec![(0, -1.0)]),
+            // The variable less the period's sums is at most the threshold and the excess,
+            // which are all of the tail.
+            (
+                row(-(third - 2.0), -1.0),
+                vec![(0, 1.0), (1, -1.0), (2, -1.0)],
+            ),
+            (None, vec![(1, 1.0), (2, 1.0)]),
+        ];
+        assert_eq!(pieces.rows, rows);
+    }
+
+    #[test]
+    fn a_drawdown_from_one_peak_or_from_equal_sums_changes_by_its_slope() {
+        // Nothing moves in the second period, so the first two sums are the same in both
+        // assets: one peak, and the last period's drawdown is its sums less the period's.
+        let returns = DMatrix::from_row_slice(3, 2, &[1.0, 0.0, 0.0, 0.0, -1.0, -1.0]);
+        let pieces = Drawdowns::new(&returns, 1.0).pieces(&[1.0, 0.0]);
+        assert_eq!(pieces.extra, [false, true]);
+        let rows = [
+            (
+                Some(DVector::from_vec(vec![1.0, 1.0])),
+                vec![(0, -1.0), (1, -1.0)],
+            ),
+            (None, vec![(0, 1.0), (1, 1.0)]),
+        ];
+        assert_eq!(pieces.rows, rows);
     }
 }

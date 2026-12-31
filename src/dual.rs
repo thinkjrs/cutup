@@ -14,7 +14,7 @@
 //! optimum. A group limit the bounds already meet has no multiplier. That program has a row
 //! per asset rather than per scenario, and a row more if the weighting must sum to 1.
 
-use crate::certificate::{self, Certified, Named, Solve};
+use crate::certificate::{self, Certified, Named, Pieces, Slope, Solve};
 use crate::constraints::feasibility::{ReturnRange, feasible_start};
 use crate::kkt::{self, Support};
 use crate::measures::Scenarios;
@@ -240,10 +240,12 @@ impl Portfolios {
         units: (f64, f64),
         named: Named<'_>,
     ) -> Certified {
+        let pieces = form.pieces(&DVector::from_column_slice(&solved.weights));
         let ended = Ended {
             weights: &solved.weights,
             weighting: &solved.weighting,
             multipliers: &solved.multipliers,
+            pieces: &pieces,
         };
         self.certify_at(form, ended, worst, units, named)
     }
@@ -276,7 +278,11 @@ impl Portfolios {
             weights,
             multipliers: solved.multipliers.clone(),
         };
-        let mut certified = certificate::certify_among(&solve, named, scale, Some(&terms));
+        let slope = Slope {
+            terms: &terms,
+            pieces: solved.pieces,
+        };
+        let mut certified = certificate::certify_among(&solve, named, scale, Some(slope));
         certified.kkt = kkt::with_support(certified.kkt, &support);
         let level = form.level * solved.weighting.sum() * scale;
         for binding in &mut certified.binding {
@@ -304,10 +310,13 @@ impl Portfolios {
     /// that certificate's slack, measured against the terms the cuts sum at the point.
     ///
     /// The cuts are in units `unit` times the data's, which the objective is reported in.
+    ///
+    /// The cuts only bound the function from below, so its `pieces` around the point are
+    /// the function's own, for the caller to find, and not the cuts'.
     pub(crate) fn certify_cuts(
         &self,
         solved: &cuts::Solved,
-        value: f64,
+        (value, pieces): (f64, &Pieces),
         unit: f64,
         named: Named<'_>,
     ) -> Certified {
@@ -333,6 +342,7 @@ impl Portfolios {
             weights: &solved.point,
             weighting: &weighting,
             multipliers: &multipliers,
+            pieces,
         };
         self.certify_at(&form, ended, (value, 0.0), (unit, 1.0 / unit), named)
     }
@@ -415,6 +425,8 @@ struct Ended<'a> {
     weighting: &'a DVector<f64>,
     /// The multipliers of [`Portfolios::problem`]'s equalities and rows.
     multipliers: &'a Multipliers,
+    /// The pieces around the weights of what's minimized: see [`Slope::pieces`].
+    pieces: &'a Pieces,
 }
 
 /// A min-max program's portfolio, with what the program ends with.
@@ -629,7 +641,9 @@ mod tests {
             labels: data.labels(),
             bounds: Some(&names),
         };
-        let certify = |solved: &cuts::Solved| portfolios.certify_cuts(solved, worst, unit, named);
+        let certify = |solved: &cuts::Solved| {
+            portfolios.certify_cuts(solved, (worst, &Pieces::default()), unit, named)
+        };
         let sound = certify(&solved);
         let residuals = |kkt: &crate::report::Kkt| {
             [

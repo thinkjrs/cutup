@@ -31,9 +31,11 @@
 
 use crate::constraints::bounds::Names;
 use crate::kkt::{self, Held, Standing};
-use crate::problem::{Multipliers, Origin, Problem};
+use crate::problem::{Constraints, Equalities, Multipliers, Objective, Origin, Problem};
 use crate::report::{Binding, Kkt, Warning};
+use crate::solver::Steps;
 use crate::solver::active_set;
+use crate::solver::simplex::{self, Outcome, Start};
 use crate::{Constraint, CovarianceConfig, CutupError, Returns, Side, WeightBounds};
 use nalgebra::{DMatrix, DVector};
 
@@ -112,13 +114,22 @@ pub(crate) fn certify(solve: &Solve, named: Named<'_>, scale: f64) -> Certified 
     certify_among(solve, named, scale, None)
 }
 
-/// [`certify`], for a linear cost each of whose entries is a sum of `terms` in size, which
-/// its residuals are measured against: see [`kkt::standing_among`].
+/// A linear cost that's the slope, at the weights, of a measure made of linear pieces.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Slope<'a> {
+    /// The size of the terms each of the cost's entries sums, which its residuals are
+    /// measured against: see [`kkt::standing_among`].
+    pub(crate) terms: &'a DVector<f64>,
+    /// The measure's pieces around the weights.
+    pub(crate) pieces: &'a Pieces,
+}
+
+/// [`certify`], for a linear cost that's a measure's [slope](Slope) at the weights.
 pub(crate) fn certify_among(
     solve: &Solve,
     named: Named<'_>,
     scale: f64,
-    terms: Option<&DVector<f64>>,
+    slope: Option<Slope<'_>>,
 ) -> Certified {
     let Solve {
         problem,
@@ -126,6 +137,7 @@ pub(crate) fn certify_among(
         multipliers,
     } = solve;
     let constraints = &problem.constraints;
+    let terms = slope.map(|slope| slope.terms);
     let standing = kkt::standing_among(problem, weights, multipliers, terms);
     let size = scale.abs();
     let n = weights.len();
@@ -205,7 +217,10 @@ pub(crate) fn certify_among(
         );
     }
     Certified {
-        several: one_of_several(solve, &standing),
+        several: match slope {
+            Some(slope) => a_step_costs_nothing(solve, &standing, slope.pieces),
+            None => one_of_several(solve, &standing),
+        },
         kkt: standing.kkt,
         binding,
     }
@@ -222,8 +237,9 @@ pub(crate) fn certify_among(
 /// a step along it, which the free weights have room for, is as good. Without a multiplier
 /// the cap needn't be kept: one way along the direction turns over no more.
 ///
-/// A linear program has other optima too, where a weight its vertex holds could move at no
-/// cost. That's another condition, and it isn't told here.
+/// A quadratic program has other optima too, where a weight a bound holds could leave it at
+/// no cost. That's another condition, and it isn't told here. A linear cost is looked at
+/// only as a measure's slope, by [`a_step_costs_nothing`].
 fn one_of_several(solve: &Solve, standing: &Standing) -> bool {
     let Solve {
         problem,
@@ -251,6 +267,162 @@ fn one_of_several(solve: &Solve, standing: &Standing) -> bool {
     }
     let kept = DMatrix::from_fn(free.len(), kept.len(), |i, j| kept[j][free[i]]);
     active_set::flat(&q.select_rows(&free).select_columns(&free), &kept)
+}
+
+/// A measure made of linear pieces, as it is around some weights: what a small step `d` from
+/// them adds to it, as the least a few `extra` variables can make of it.
+///
+/// Each row is a sum over the step and the extra variables that's at most 0. The step adds
+/// nothing to the measure exactly where some values of the extra variables meet every row.
+/// The rows are all of sums against 0, so a step that meets them does at any length: they
+/// say which ways cost nothing, not how far.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Pieces {
+    /// Whether each extra variable is at least 0, or free.
+    pub(crate) extra: Vec<bool>,
+    /// Each row's sum.
+    pub(crate) rows: Vec<Sum>,
+}
+
+/// A sum over a step and some [extra variables](Pieces::extra): its entries over the step,
+/// if it has any, and over the extra variables by their place.
+pub(crate) type Sum = (Option<DVector<f64>>, Vec<(usize, f64)>);
+
+/// A [`Sum`] with its entries over the step in full.
+type Row = (DVector<f64>, Vec<(usize, f64)>);
+
+impl Pieces {
+    /// A new extra variable's place: one that's at least 0 if `positive`, or free.
+    pub(crate) fn extra(&mut self, positive: bool) -> usize {
+        self.extra.push(positive);
+        self.extra.len() - 1
+    }
+
+    /// Adds a row: `step`'s product with the step, if there's one, and each of `extra`'s
+    /// entries times its variable come to at most 0.
+    pub(crate) fn at_most_zero(&mut self, step: Option<DVector<f64>>, extra: Vec<(usize, f64)>) {
+        self.rows.push((step, extra));
+    }
+}
+
+/// How far a step that costs nothing must go along [`way`] to be told from none, with each
+/// weight moving at most 1.
+const SOME: f64 = 1e-6;
+
+/// The most rows, past one for each weight, of a program a step is looked for in. At
+/// that many the program takes a few tens of milliseconds.
+const MOST: usize = 128;
+
+/// The way a step is looked for along, and against: asset `i`'s part. No two are equal, and
+/// they aren't the budget's ones or a pattern the constraints would have, so a step that
+/// costs nothing has some of it unless the two happen to be at right angles. They're the
+/// multiples of √7 − 2, less their whole parts and a half.
+fn way(i: usize) -> f64 {
+    ((i + 1) as f64 * 0.645_751_311_064_590_6).fract() - 0.5
+}
+
+/// Whether some step from `solve`'s weights costs nothing: one that keeps them a portfolio
+/// and adds nothing to the measure whose [pieces](Pieces) around the weights are `pieces`.
+/// The weights are an optimum, so no step takes anything off the measure, and a step that
+/// adds nothing reaches another portfolio as good.
+///
+/// A step keeps the weights a portfolio where it keeps every equality, moves a weight a
+/// bound holds only away from it, and a row a limit holds likewise. That and the pieces' rows
+/// are a linear program's, over the step with each weight moving at most 1: it has such a
+/// step exactly where the least a step makes of [`way`], or the most, isn't 0. So this is
+/// every other optimum a linear program has, one a bound's weight leaves at no cost among
+/// them, but for a step at right angles to the way, and as far as a weight or a piece
+/// taken for held is: one within [rounding](kkt::standing) of its limit can't move past it
+/// here, though it has that much room.
+///
+/// The program's pivots aren't the solve's, and don't count in its steps. One that doesn't
+/// end at an optimum tells of no step, and neither does one of more than [`MOST`] rows
+/// past the weights' number, which isn't solved: the pieces are that many only where
+/// most of the measure is level at the weights, and the program would take longer than
+/// the solve it's a check of.
+fn a_step_costs_nothing(solve: &Solve, standing: &Standing, pieces: &Pieces) -> bool {
+    let constraints = &solve.problem.constraints;
+    let n = solve.weights.len();
+    // Each row, with its largest entry 1: against 0, that changes nothing but its size.
+    let mut rows: Vec<Row> = Vec::new();
+    let mut equal = Vec::new();
+    for column in constraints.equalities.e.column_iter() {
+        equal.push(rows.len());
+        rows.push((column.into_owned(), vec![]));
+    }
+    for (row, held) in constraints.rows.a.column_iter().zip(&standing.rows) {
+        match held {
+            Some(Held::Lower) => rows.push((-row, vec![])),
+            Some(Held::Upper) => rows.push((row.into_owned(), vec![])),
+            Some(Held::Both) => {
+                equal.push(rows.len());
+                rows.push((row.into_owned(), vec![]));
+            }
+            None => {}
+        }
+    }
+    if rows.len() + pieces.rows.len() > n + MOST {
+        return false;
+    }
+    let whole = |step: &Option<DVector<f64>>| step.clone().unwrap_or_else(|| DVector::zeros(n));
+    rows.extend(
+        pieces
+            .rows
+            .iter()
+            .map(|(step, extra)| (whole(step), extra.clone())),
+    );
+    for (step, extra) in &mut rows {
+        let largest = extra
+            .iter()
+            .fold(step.amax(), |most, (_, e)| most.max(e.abs()));
+        if largest > 0.0 {
+            *step /= largest;
+            extra.iter_mut().for_each(|(_, e)| *e /= largest);
+        }
+    }
+    // The columns: the step, the extra variables, and for each row that isn't an equality
+    // what it's short of 0 by.
+    let extras = pieces.extra.len();
+    let slack: Vec<usize> = (0..rows.len()).filter(|j| !equal.contains(j)).collect();
+    let columns = n + extras + slack.len();
+    let mut e = DMatrix::zeros(columns, rows.len());
+    for (j, (step, extra)) in rows.iter().enumerate() {
+        e.view_mut((0, j), (n, 1)).copy_from(step);
+        for &(k, entry) in extra {
+            e[(n + k, j)] += entry;
+        }
+    }
+    for (k, &j) in slack.iter().enumerate() {
+        e[(n + extras + k, j)] = 1.0;
+    }
+    let mut lower = DVector::from_element(columns, 0.0);
+    let mut upper = DVector::from_element(columns, f64::INFINITY);
+    for i in 0..n {
+        (lower[i], upper[i]) = match standing.bounds[i] {
+            Some((Held::Lower, _)) => (0.0, 1.0),
+            Some((Held::Upper, _)) => (-1.0, 0.0),
+            Some((Held::Both, _)) => (0.0, 0.0),
+            None => (-1.0, 1.0),
+        };
+    }
+    for (k, &positive) in pieces.extra.iter().enumerate() {
+        if !positive {
+            lower[n + k] = f64::NEG_INFINITY;
+        }
+    }
+    let mut bounded = Constraints::bounds(lower, upper);
+    bounded.equalities = Equalities {
+        b: DVector::zeros(rows.len()),
+        origins: vec![Origin::Formulation; rows.len()],
+        e,
+    };
+    // The least a step makes of the way, and of the way reversed.
+    [1.0, -1.0].into_iter().any(|sign| {
+        let cost = DVector::from_fn(columns, |i, _| if i < n { sign * way(i) } else { 0.0 });
+        let program = Problem::new(Objective::linear(cost), bounded.clone());
+        let solved = simplex::solve(&program, Start::Cold(&[]), &mut Steps::default());
+        matches!(solved, Ok((Outcome::Optimal(step), _)) if step.objective < -SOME)
+    })
 }
 
 /// What a report warns of: in `data`, for a method that leans on its covariance, no more
@@ -801,5 +973,224 @@ mod tests {
         );
         assert!(!kkt.within_tolerance(), "{kkt:?}");
         assert_eq!(prices, []);
+    }
+
+    /// A [`Sum`] as the tests write one.
+    type Given<'a> = (Option<[f64; 3]>, &'a [(usize, f64)]);
+
+    /// A measure's pieces: its extra variables, and a row for each of `rows`.
+    fn pieces(extra: &[bool], rows: &[Given<'_>]) -> Pieces {
+        let step = |step: [f64; 3]| DVector::from_column_slice(&step);
+        Pieces {
+            extra: extra.to_vec(),
+            rows: rows
+                .iter()
+                .map(|(row, extra)| (row.map(step), extra.to_vec()))
+                .collect(),
+        }
+    }
+
+    /// Whether some step from `solve`'s weights costs nothing, for a measure of `pieces`.
+    fn steps(mut solve: Solve, pieces: &Pieces) -> bool {
+        solve.problem.objective.quadratic = None;
+        let terms = dvector![1.0, 1.0, 1.0];
+        let slope = Slope {
+            terms: &terms,
+            pieces,
+        };
+        let labels = &labels();
+        let named = Named {
+            labels,
+            bounds: None,
+        };
+        certify_among(&solve, named, 1.0, Some(slope)).several
+    }
+
+    /// [`steps`] from `weights`, over a budget of 1 within `bounds`.
+    fn budgeted(bounds: (&[f64], &[f64]), weights: [f64; 3], pieces: &Pieces) -> bool {
+        steps(two_alike([0.0; 3], bounds, weights, 0.0), pieces)
+    }
+
+    const UNIT: (&[f64], &[f64]) = (&[0.0; 3], &[1.0; 3]);
+    const INSIDE: [f64; 3] = [0.25, 0.25, 0.5];
+
+    /// A measure B can't move without adding to, and that A adds to as it rises, with
+    /// `sign` 1, or as it falls, with −1.
+    fn one_way(sign: f64) -> Pieces {
+        pieces(
+            &[],
+            &[
+                (Some([0.0, 1.0, 0.0]), &[]),
+                (Some([0.0, -1.0, 0.0]), &[]),
+                (Some([sign, 0.0, 0.0]), &[]),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_step_costs_nothing_where_a_weight_is_free_to_take_it() {
+        // A measure with no pieces adds nothing any way, and weights inside their bounds
+        // can move. Held at both of them, none can.
+        assert!(budgeted(UNIT, INSIDE, &Pieces::default()));
+        assert!(!budgeted((&INSIDE, &INSIDE), INSIDE, &Pieces::default()));
+        // Where only A's fall costs nothing, with C taking it up, A must be off its floor:
+        // at its cap it can still fall.
+        let falls = one_way(1.0);
+        assert!(budgeted(UNIT, INSIDE, &falls));
+        assert!(!budgeted(UNIT, [0.0, 0.5, 0.5], &falls));
+        assert!(budgeted((&[0.0; 3], &[0.25, 1.0, 1.0]), INSIDE, &falls));
+        // And where only its rise does, off its cap: at its floor it leaves it at no cost.
+        let rises = one_way(-1.0);
+        assert!(budgeted(UNIT, INSIDE, &rises));
+        assert!(!budgeted((&[0.0; 3], &[0.25, 1.0, 1.0]), INSIDE, &rises));
+        assert!(budgeted(UNIT, [0.0, 0.5, 0.5], &rises));
+    }
+
+    #[test]
+    fn a_step_that_costs_nothing_moves_a_row_only_off_the_limit_that_holds_it() {
+        // A group of A alone, between `limits`.
+        let grouped = |limits: (f64, f64), pieces: &Pieces| {
+            let mut solve = two_alike([0.0; 3], UNIT, INSIDE, 0.0);
+            solve.problem.constraints.rows = Rows {
+                a: DMatrix::from_column_slice(3, 1, &[1.0, 0.0, 0.0]),
+                lower: dvector![limits.0],
+                upper: dvector![limits.1],
+                origins: vec![Origin::Group(0)],
+            };
+            solve.multipliers.rows = dvector![0.0];
+            steps(solve, pieces)
+        };
+        let (falls, rises) = (one_way(1.0), one_way(-1.0));
+        // At its floor the group can rise, at its cap fall, at both neither, and off both
+        // either.
+        assert_eq!(
+            (grouped((0.25, 1.0), &falls), grouped((0.25, 1.0), &rises)),
+            (false, true)
+        );
+        assert_eq!(
+            (grouped((0.0, 0.25), &falls), grouped((0.0, 0.25), &rises)),
+            (true, false)
+        );
+        assert_eq!(
+            (grouped((0.25, 0.25), &falls), grouped((0.25, 0.25), &rises)),
+            (false, false)
+        );
+        assert_eq!(
+            (grouped((0.0, 1.0), &falls), grouped((0.0, 1.0), &rises)),
+            (true, true)
+        );
+    }
+
+    /// A measure B can't move without adding to, which changes by an extra variable that's
+    /// A's step, and is `positive` or free: the variable times `sign` is at most 0.
+    fn tracked(positive: bool, sign: f64) -> Pieces {
+        pieces(
+            &[positive],
+            &[
+                (Some([0.0, 1.0, 0.0]), &[]),
+                (Some([0.0, -1.0, 0.0]), &[]),
+                (Some([1.0, 0.0, 0.0]), &[(0, -1.0)]),
+                (Some([-1.0, 0.0, 0.0]), &[(0, 1.0)]),
+                (None, &[(0, sign)]),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_step_costs_nothing_by_extra_variables_that_are_free_or_at_least_zero() {
+        // A's fall costs nothing by a variable that falls with it, which a free one can and
+        // one that's at least 0 can't.
+        assert!(budgeted(UNIT, INSIDE, &tracked(false, 1.0)));
+        assert!(!budgeted(UNIT, INSIDE, &tracked(true, 1.0)));
+        // Its rise does by one that rises, which either can.
+        assert!(budgeted(UNIT, INSIDE, &tracked(false, -1.0)));
+        assert!(budgeted(UNIT, INSIDE, &tracked(true, -1.0)));
+        // Each variable is its own: after one that's at least 0 and in no row, the one
+        // that falls is as free as it was, and after a free one, as held.
+        let second = |first: bool, positive: bool| {
+            let mut pieces = tracked(positive, 1.0);
+            pieces.extra.insert(0, first);
+            for (_, extra) in &mut pieces.rows {
+                extra.iter_mut().for_each(|(place, _)| *place += 1);
+            }
+            budgeted(UNIT, INSIDE, &pieces)
+        };
+        assert!(second(true, false));
+        assert!(!second(false, true));
+    }
+
+    #[test]
+    fn a_step_costs_nothing_whatever_size_the_pieces_rows_are() {
+        // Each row is a sum against 0, so its size says nothing: a trillionth of one, or a
+        // trillion of them, lets the same steps through. A row of nothing lets every step.
+        let scaled = |pieces: &Pieces, by: f64| {
+            let mut scaled = pieces.clone();
+            for (step, extra) in &mut scaled.rows {
+                *step = step.take().map(|step| step * by);
+                extra.iter_mut().for_each(|(_, entry)| *entry *= by);
+            }
+            scaled.rows.push((Some(DVector::zeros(3)), vec![]));
+            scaled
+        };
+        for by in [1e-12, 1.0, 1e12] {
+            let falls = scaled(&one_way(1.0), by);
+            assert!(budgeted(UNIT, INSIDE, &falls), "{by}");
+            assert!(!budgeted(UNIT, [0.0, 0.5, 0.5], &falls), "{by}");
+            assert!(
+                budgeted(UNIT, INSIDE, &scaled(&tracked(false, 1.0), by)),
+                "{by}"
+            );
+            assert!(
+                !budgeted(UNIT, INSIDE, &scaled(&tracked(true, 1.0), by)),
+                "{by}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_step_isnt_looked_for_in_a_program_of_too_many_rows() {
+        // The budget's row and the pieces': with three weights, 131 are solved and 132
+        // aren't, though rows of nothing let every step through.
+        let nothing = |rows: usize| Pieces {
+            extra: vec![],
+            rows: vec![(None, vec![]); rows],
+        };
+        assert_eq!(MOST, 128);
+        assert!(budgeted(UNIT, INSIDE, &nothing(130)));
+        assert!(!budgeted(UNIT, INSIDE, &nothing(131)));
+    }
+
+    #[test]
+    fn a_step_is_looked_for_along_a_way_that_no_constraint_has() {
+        let near = |way: f64, value: f64| (way - value).abs() < 1e-15;
+        assert!(near(way(0), 0.145_751_311_064_590_6), "{}", way(0));
+        assert!(near(way(1), -0.208_497_377_870_818_8), "{}", way(1));
+        assert!(near(way(2), 0.437_253_933_193_771_7), "{}", way(2));
+        // Without a budget, and with C where it is, a measure that lets A and B move only
+        // as `along` does, forward or back.
+        let line = |along: [f64; 2], extra: bool| {
+            let mut solve = two_alike([0.0; 3], UNIT, INSIDE, 0.0);
+            solve.problem.constraints.equalities = Equalities::none(3);
+            solve.multipliers.equalities = DVector::zeros(0);
+            let across = [along[1], -along[0], 0.0];
+            let rows: [Given<'_>; 5] = [
+                (Some([0.0, 0.0, 1.0]), &[]),
+                (Some([0.0, 0.0, -1.0]), &[]),
+                (Some(across), &[]),
+                (Some(across.map(|entry| -entry)), &[]),
+                // An extra variable, at least 0, that's at most A's step.
+                (Some([-1.0, 0.0, 0.0]), &[(0, 1.0)]),
+            ];
+            let rows = &rows[..if extra { 5 } else { 4 }];
+            steps(solve, &pieces(&[true][..usize::from(extra)], rows))
+        };
+        // A step along the way itself is found, and so is one along most others.
+        assert!(line([way(0), way(1)], false));
+        assert!(line([way(0), -way(1)], false));
+        assert!(line([1.0, 1.0], false));
+        // One at right angles to the way has none of it either way, and isn't, whatever
+        // an extra variable it moves comes to: the way is over the weights alone.
+        assert!(!line([way(1), -way(0)], false));
+        assert!(!line([way(1), -way(0)], true));
     }
 }
